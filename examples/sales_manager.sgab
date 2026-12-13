@@ -789,7 +789,7 @@
     {
       "name": "Insights",
       "language": "cpp",
-      "code": "// C++ module: fills the insights list from the analysis engine.\n#include <iostream>\n#include <vector>\n#include <string>\nusing namespace std;\n\nvoid btnInsights_clicked() {\n    app.showForm(\"Reports\");\n    lstInsights->clear();\n    auto insights = analysis.insights(\"Sales\");\n    for (auto s : insights) lstInsights->addItem(s);\n    auto recs = analysis.recommendations(\"Sales\");\n    for (auto r : recs) lstInsights->addItem(\"[\" + r[\"severity\"] + \"] \" + r[\"message\"]);\n    cout << \"Insights: \" << insights.size() << \", recommendations: \" << recs.size() << endl;\n}\n"
+      "code": "// C++ module: fills the insights list from the analysis engine.\n#include <iostream>\n#include <vector>\n#include <string>\nusing namespace std;\n\nvoid btnInsights_clicked() {\n    app.showForm(\"Reports\");\n    lstInsights->clear();\n    auto insights = analysis.insights(\"Sales\");\n    for (auto s : insights) lstInsights->addItem(s);\n    auto recs = analysis.recommendations(\"Sales\");\n    for (auto r : recs) lstInsights->addItem(r);\n    cout << \"Insights: \" << insights.size() << \", recommendations: \" << recs.size() << endl;\n}\n"
     },
     {
       "name": "SheetMacros",

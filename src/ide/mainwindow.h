@@ -33,6 +33,7 @@ public:
     DesignerCanvas *currentCanvas() const;
     DesignerCanvas *canvas(const QString &formName) const;
     CodePanel *codePanel() const { return m_code; }
+    void discardChanges() { m_dirty = false; }   // e.g. after documentation screenshots
     LayoutCodePanel *layoutCodePanel() const { return m_layout; }
     QTabWidget *codeTabs() const { return m_codeTabs; }
     DataPanel *dataPanel() const { return m_data; }

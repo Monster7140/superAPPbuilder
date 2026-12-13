@@ -61,9 +61,53 @@ def _call(target, method, *args):
         if msg.get("type") == "result" and msg.get("id") == my_id:
             if msg.get("error"):
                 raise SgabError(msg["error"])
-            return msg.get("value")
+            return _wrap(msg.get("value"))
         if msg.get("type") == "stop":
             sys.exit(0)
+
+
+class Row(dict):
+    """A database row: row['Amount'] and row.Amount both work."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(name)
+
+    def __setattr__(self, name, value):
+        self[name] = value
+
+
+def _wrap(v):
+    if isinstance(v, dict):
+        return Row((k, _wrap(x)) for k, x in v.items())
+    if isinstance(v, list):
+        return [_wrap(x) for x in v]
+    return v
+
+
+class _JsPath(object):
+    """js.Format(x, "0.00"), js.String.format(...): functions and values of the JavaScript
+    runtime that VBA, C#, Java and C++ code use (also used by converted code)."""
+
+    def __init__(self, path):
+        object.__setattr__(self, "_path", path)
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        path = object.__getattribute__(self, "_path")
+        return _JsPath(path + "." + name if path else name)
+
+    def __call__(self, *args):
+        return _call("js", object.__getattribute__(self, "_path"), *args)
+
+    def value(self):
+        return _call("js", object.__getattribute__(self, "_path"))
+
+
+js = _JsPath("")
 
 
 class _Api(object):
@@ -123,6 +167,99 @@ class App(_Api):
         print(*args)
 
 
+# Excel-style sheets, the same model as in VBA: Worksheets("name").Cells(r, c).Value,
+# Range("B3").Value, Cells(Rows.Count, 1).End(xlUp).Row. A worksheet is a tab of a
+# Spreadsheet widget or a database table (imported or custom sheet).
+xlUp, xlDown, xlToLeft, xlToRight = -4162, -4121, -4159, -4161
+vbCrLf, vbNewLine, vbLf, vbCr, vbTab = "\r\n", "\n", "\n", "\r", "\t"
+vbOKOnly, vbOKCancel, vbYesNoCancel, vbYesNo = 0, 1, 3, 4
+vbCritical, vbQuestion, vbExclamation, vbInformation = 16, 32, 48, 64
+vbOK, vbCancel, vbYes, vbNo = 1, 2, 6, 7
+
+
+def _cell_ref(ref):
+    col, row = 0, ""
+    for ch in str(ref).replace("$", "").strip():
+        if ch.isalpha():
+            col = col * 26 + (ord(ch.upper()) - 64)
+        else:
+            row += ch
+    return int(row), col
+
+
+class _Cell(object):
+    def __init__(self, sheet, row, col):
+        object.__setattr__(self, "_s", sheet)
+        object.__setattr__(self, "Row", row)
+        object.__setattr__(self, "Column", col)
+
+    @property
+    def Value(self):
+        return _call("js", "__xlGet", self._s, self.Row, self.Column)
+
+    @Value.setter
+    def Value(self, v):
+        _call("js", "__xlSet", self._s, self.Row, self.Column, v)
+
+    def __setattr__(self, name, value):
+        if name == "Value":
+            _call("js", "__xlSet", self._s, self.Row, self.Column, value)
+        else:
+            raise AttributeError(name)
+
+    def End(self, direction):
+        rc = _call("js", "__xlEnd", self._s, self.Row, self.Column, direction)
+        return _Cell(self._s, rc[0], rc[1])
+
+    def Offset(self, rows=0, cols=0):
+        return _Cell(self._s, self.Row + rows, self.Column + cols)
+
+    def ClearContents(self):
+        self.Value = ""
+
+    def __str__(self):
+        return str(self.Value)
+
+
+class _Count(object):
+    def __init__(self, sheet, what):
+        self._s, self._w = sheet, what
+
+    @property
+    def Count(self):
+        return _call("js", "__xlCount", self._s, self._w)
+
+
+class Worksheet(object):
+    def __init__(self, name):
+        self.Name = name
+        self.Rows = _Count(name, "rows")
+        self.Columns = _Count(name, "columns")
+
+    def Cells(self, row, col):
+        return _Cell(self.Name, int(row), int(col))
+
+    def Range(self, ref):
+        r, c = _cell_ref(ref)
+        return _Cell(self.Name, r, c)
+
+
+def Worksheets(name):
+    return Worksheet(name)
+
+
+Sheets = Worksheets
+
+
+def MsgBox(prompt, buttons=0, title=""):
+    if buttons & 4:
+        return vbYes if app.confirm(str(prompt), title) else vbNo
+    if buttons & 1:
+        return vbOK if app.confirm(str(prompt), title) else vbCancel
+    app.message(str(prompt), title)
+    return vbOK
+
+
 app = App("app")
 db = _Api("db")
 excel = _Api("excel")
@@ -130,7 +267,13 @@ analysis = _Api("analysis")
 report = _Api("report")
 
 _ns = {"__name__": "__sgab__", "app": app, "db": db, "excel": excel, "analysis": analysis,
-       "report": report, "Widget": Widget, "SgabError": SgabError}
+       "report": report, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
+       "Worksheets": Worksheets, "Sheets": Sheets, "Worksheet": Worksheet, "MsgBox": MsgBox,
+       "xlUp": xlUp, "xlDown": xlDown, "xlToLeft": xlToLeft, "xlToRight": xlToRight,
+       "vbCrLf": vbCrLf, "vbNewLine": vbNewLine, "vbLf": vbLf, "vbCr": vbCr, "vbTab": vbTab,
+       "vbOKOnly": vbOKOnly, "vbOKCancel": vbOKCancel, "vbYesNoCancel": vbYesNoCancel, "vbYesNo": vbYesNo,
+       "vbCritical": vbCritical, "vbQuestion": vbQuestion, "vbExclamation": vbExclamation, "vbInformation": vbInformation,
+       "vbOK": vbOK, "vbCancel": vbCancel, "vbYes": vbYes, "vbNo": vbNo}
 _reserved = set(_ns.keys())
 
 

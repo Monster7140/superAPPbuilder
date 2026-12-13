@@ -563,6 +563,25 @@ void convertNew(QString &t)
         }
         from = m.capturedStart() + 1;
     }
+    // Dictionaries with initializers, innermost (last) first so nested ones are already converted.
+    {
+        QList<int> starts;
+        QRegularExpressionMatchIterator it = mapRe.globalMatch(t);
+        while (it.hasNext()) {
+            QRegularExpressionMatch m = it.next();
+            if (!m.captured(4).isEmpty()) starts << m.capturedStart();
+        }
+        for (int k = starts.size() - 1; k >= 0; --k) {
+            QRegularExpressionMatch m = mapRe.match(t, starts.at(k));
+            if (!m.hasMatch() || m.capturedStart() != starts.at(k) || m.captured(4).isEmpty()) continue;
+            int open = m.capturedEnd() - 1;
+            int close = matching(t, open, '{', '}');
+            if (close < 0) continue;
+            QString inner = t.mid(open + 1, close - open - 1);
+            inner.replace('{', '[').replace('}', ']');
+            t.replace(m.capturedStart(), close + 1 - m.capturedStart(), QStringLiteral("__mapOf([") + inner + QStringLiteral("])"));
+        }
+    }
     from = 0;
     for (;;) {
         QRegularExpressionMatch m = mapRe.match(t, from);
@@ -650,6 +669,13 @@ Result fromCFamily(const QString &code, const QString &language, const QStringLi
     convertFunctions(t);
     int counter = 0;
     convertForeach(t, language, counter);
+    if (language == QLatin1String("cpp")) {
+        // C++11 temporaries: vector<QVariant>{ 1, 2 }, map<string, QVariant>{ { "k", v } } -> same as with "new"
+        static const QRegularExpression temp(QStringLiteral(
+            "(^|[^\\w:>.])((?:std::)?(?:vector|list|deque|set|map|unordered_map)\\s*<[^;(){}]*>\\s*(?:\\{|\\(\\s*\\)))"),
+            QRegularExpression::MultilineOption);
+        t.replace(temp, QStringLiteral("\\1new \\2"));
+    }
     convertNew(t);
     convertCasts(t);
 

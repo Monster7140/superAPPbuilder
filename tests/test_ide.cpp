@@ -1,11 +1,17 @@
 // Designer (IDE) tests: drives the real main window with simulated mouse/keyboard input.
 #include <QtTest>
+#include <QDialog>
+#include <QPushButton>
+#include <QComboBox>
+#include <QMessageBox>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <QProcess>
 #include <QAbstractButton>
 #include <QLabel>
 
 #include "codeeditor.h"
+#include "pythonbridge.h"
 #include "exportexedialog.h"
 #include "onefile.h"
 #include "payload.h"
@@ -305,8 +311,8 @@ private slots:
         m.flags = OneFile::MainProgram | OneFile::Executable;
         entries << m;
         QByteArray random;
-        qsrand(7);
-        for (int i = 0; i < 1500000; ++i) random.append(char(qrand() & 0xFF));
+        quint32 seed = 7;
+        for (int i = 0; i < 1500000; ++i) { seed = seed * 1103515245u + 12345u; random.append(char((seed >> 16) & 0xFF)); }
         QByteArray text;
         for (int i = 0; i < 60000; ++i) text += "Region,North,Revenue," + QByteArray::number(i % 977) + "\n";
         QFile self(QCoreApplication::applicationFilePath());
@@ -409,6 +415,75 @@ private slots:
         p.start(exe, QStringList() << QStringLiteral("--data-path"));
         QVERIFY(p.waitForFinished(120000));
         QCOMPARE(p.exitCode(), 0);
+    }
+
+    // Switching a module's language converts its code: the dialog shows both versions, Apply
+    // switches the module, and the converted macro runs in the app.
+    void convertModuleLanguage()
+    {
+        QTemporaryDir tmp;
+        QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
+        QFile::copy(dir + "/sales_manager.sgab", tmp.filePath("s.sgab"));
+        QFile::copy(dir + "/sales_manager.db", tmp.filePath("sales_manager.db"));
+        QFile::copy(dir + "/sales_data.xlsx", tmp.filePath("sales_data.xlsx"));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openProject(tmp.filePath("s.sgab")));
+        CodePanel *cp = w.codePanel();
+        cp->selectModule("SheetMacros");
+        QCOMPARE(cp->editor()->language(), QStringLiteral("vba"));
+        // Cancel: nothing changes
+        bool seen = false;
+        QTimer::singleShot(200, [&seen]() {
+            QDialog *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (!d) return;
+            seen = d->findChild<CodeEditor *>("convertedCode") && d->findChild<CodeEditor *>("convertedCode")->toPlainText().contains("def MarkTargets(");
+            d->reject();
+        });
+        QVERIFY(!cp->convertModule("python"));
+        QVERIFY(seen);
+        QCOMPARE(cp->editor()->language(), QStringLiteral("vba"));
+        // Through the language box: the question, then the dialog, then Apply
+        QStringList steps;
+        QTimer *t = new QTimer(&w);
+        connect(t, &QTimer::timeout, [&steps]() {
+            QWidget *m = QApplication::activeModalWidget();
+            if (!m) return;
+            if (QMessageBox *box = qobject_cast<QMessageBox *>(m)) {
+                foreach (QAbstractButton *b, box->buttons())
+                    if (b->text() == QLatin1String("Convert the code")) { steps << "question"; b->click(); return; }
+            }
+            if (m->objectName() == QLatin1String("convertDialog")) {
+                steps << "preview";
+                m->findChild<QPushButton *>("applyConversion")->click();
+            }
+        });
+        t->start(100);
+        QComboBox *lang = 0;
+        foreach (QComboBox *c, cp->findChildren<QComboBox *>()) if (c->findData("python") >= 0) lang = c;
+        QVERIFY(lang);
+        lang->setCurrentIndex(lang->findData("python"));
+        t->stop();
+        QCOMPARE(steps, QStringList() << "question" << "preview");
+        QCOMPARE(cp->editor()->language(), QStringLiteral("python"));
+        const ScriptModule *mod = 0;
+        foreach (const ScriptModule &m, w.project().scripts) if (m.name == "SheetMacros") mod = &m;
+        QVERIFY(mod && mod->language == "python");
+        QVERIFY2(mod->code.contains("def MarkTargets():") && mod->code.contains("ws = Worksheets('RegionSummary')"), qPrintable(mod->code));
+        QVERIFY(mod->code.contains("# VBA macros working on sheets like in Excel."));   // comments kept
+        if (!PythonBridge::isAvailable()) return;
+        // the converted Python macro does what the VBA one did
+        SheetBuilder::rebuildAll(*w.database());
+        RuntimeWindow *rw = w.runApp();
+        QVERIFY(rw);
+        QVERIFY(rw->runtime()->runMacro("MarkTargets"));
+        QVERIFY(rw->runtime()->scripts()->waitForPython(20000));
+        QApplication::processEvents();
+        Database *db = rw->runtime()->database();
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM RegionSummary WHERE Status = '-'").toInt(), 0);
+        QVERIFY(db->scalar("SELECT COUNT(*) FROM RegionSummary WHERE Status LIKE 'BELOW %' OR Status = 'OK' OR Status = 'no target'").toInt() > 0);
+        QVERIFY2(!rw->runtime()->outputLog().join("\n").contains("ERROR"), qPrintable(rw->runtime()->outputLog().join("\n")));
+        rw->close();
     }
 
     void exampleOpensInDesigner()

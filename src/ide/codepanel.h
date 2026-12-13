@@ -21,6 +21,10 @@ public:
     void insertHandler(const QString &widget, const QString &event);
     void showError(const QString &module, int line);
     CodeEditor *editor() const { return m_editor; }
+    // Converts the current module's code to another language after showing the result
+    // (original and converted side by side, plus anything that could not be converted).
+    // Returns true when the converted code was applied.
+    bool convertModule(const QString &language);
 
 signals:
     void modified();
@@ -36,6 +40,7 @@ private slots:
     void showTranslation();
     void buildSnippetMenu();
     void buildHandlerMenu();
+    void buildConvertMenu();
 
 private:
     ScriptModule *module();
@@ -50,6 +55,7 @@ private:
     QToolButton *m_snippets;
     QToolButton *m_handlers;
     QToolButton *m_translate;
+    QToolButton *m_convert;
     CodeEditor *m_editor;
     QLabel *m_hint;
 };

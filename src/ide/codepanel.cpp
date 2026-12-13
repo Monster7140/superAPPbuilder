@@ -1,4 +1,5 @@
 #include "codepanel.h"
+#include "codeconverter.h"
 #include "codeeditor.h"
 #include "snippets.h"
 #include "transpiler.h"
@@ -10,6 +11,9 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSplitter>
 #include <QMenu>
 #include <QMessageBox>
 #include <QRegExp>
@@ -47,6 +51,13 @@ CodePanel::CodePanel(QWidget *parent) : QWidget(parent)
     foreach (const QString &l, Project::languages()) m_language->addItem(Project::languageLabel(l), l);
     m_language->setToolTip(tr("Language of this module"));
 
+    m_convert = toolButton(tr("Convert to"), tr("Convert this module's code to another language (you see the result before it is applied)"), this,
+                           style()->standardIcon(QStyle::SP_BrowserReload));
+    m_convert->setObjectName(QStringLiteral("convertButton"));
+    m_convert->setPopupMode(QToolButton::InstantPopup);
+    m_convert->setMenu(new QMenu(m_convert));
+    connect(m_convert->menu(), SIGNAL(aboutToShow()), this, SLOT(buildConvertMenu()));
+
     m_snippets = toolButton(tr("Code blocks"), tr("Insert ready-made code blocks for Excel, database, widgets, charts and reports"), this,
                             style()->standardIcon(QStyle::SP_FileDialogContentsView));
     m_snippets->setPopupMode(QToolButton::InstantPopup);
@@ -72,6 +83,7 @@ CodePanel::CodePanel(QWidget *parent) : QWidget(parent)
     bar->addSpacing(12);
     bar->addWidget(new QLabel(tr("Language"), this));
     bar->addWidget(m_language);
+    bar->addWidget(m_convert);
     bar->addSpacing(12);
     bar->addWidget(m_snippets);
     bar->addWidget(m_handlers);
@@ -182,12 +194,27 @@ void CodePanel::languageChosen(int index)
     if (lang == m->language) return;
     commit();
     if (!m->code.trimmed().isEmpty()) {
-        QMessageBox::StandardButton b = QMessageBox::question(this, tr("Change language"),
-            tr("Module \"%1\" already contains code. Code is not converted between languages.\n\n"
-               "Yes = change the language of this module\nNo = create a new %2 module instead")
-                .arg(m->name, Project::languageLabel(lang)), QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
-        if (b == QMessageBox::Cancel) { loadEditor(); return; }
-        if (b == QMessageBox::No) {
+        QMessageBox box(QMessageBox::Question, tr("Change language"),
+                        tr("Module \"%1\" is written in %2. Convert its code to %3?")
+                            .arg(m->name, Project::languageLabel(m->language), Project::languageLabel(lang)),
+                        QMessageBox::NoButton, this);
+        box.setInformativeText(tr("You see the converted code next to the original before anything changes. "
+                                  "Anything that has no equivalent in %1 is kept as a TODO comment with the original line.")
+                                   .arg(Project::languageLabel(lang)));
+        QPushButton *convert = box.addButton(tr("Convert the code"), QMessageBox::AcceptRole);
+        QPushButton *newModule = box.addButton(tr("New empty %1 module").arg(Project::languageLabel(lang)), QMessageBox::ActionRole);
+        QPushButton *keep = box.addButton(tr("Keep the text as it is"), QMessageBox::ActionRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(convert);
+        box.exec();
+        QAbstractButton *b = box.clickedButton();
+        if (b == convert) {
+            convertModule(lang);
+            loadEditor();
+            return;
+        }
+        if (b != newModule && b != keep) { loadEditor(); return; }
+        if (b == newModule) {
             ScriptModule nm;
             nm.language = lang;
             QString base = Project::languageLabel(lang).remove(QRegExp(QStringLiteral("[^A-Za-z0-9]")));
@@ -205,6 +232,90 @@ void CodePanel::languageChosen(int index)
     m->language = lang;
     loadEditor();
     emit modified();
+}
+
+void CodePanel::buildConvertMenu()
+{
+    QMenu *menu = m_convert->menu();
+    menu->clear();
+    ScriptModule *m = module();
+    foreach (const QString &l, Project::languages()) {
+        if (m && l == m->language) continue;
+        QAction *a = menu->addAction(Project::languageLabel(l));
+        a->setData(l);
+        connect(a, &QAction::triggered, this, [this, l]() { commit(); convertModule(l); loadEditor(); });
+    }
+}
+
+bool CodePanel::convertModule(const QString &language)
+{
+    ScriptModule *m = module();
+    if (!m || language == m->language) return false;
+    commit();
+    CodeConverter::Result r = CodeConverter::convert(m->code, m->language, language, m_project ? m_project->widgetNames() : QStringList(), m->name);
+    if (!r.ok) {
+        QMessageBox::warning(this, tr("Convert code"),
+                             tr("The %1 code could not be converted, so nothing was changed.\n\n%2")
+                                 .arg(Project::languageLabel(m->language), r.error));
+        return false;
+    }
+    QDialog dlg(this);
+    dlg.setObjectName(QStringLiteral("convertDialog"));
+    dlg.setWindowTitle(tr("Convert module %1: %2 to %3").arg(m->name, Project::languageLabel(m->language), Project::languageLabel(language)));
+    dlg.resize(1100, 680);
+    QVBoxLayout *l = new QVBoxLayout(&dlg);
+    QLabel *intro = new QLabel(r.warnings.isEmpty()
+        ? tr("Everything was converted. Check the result, then apply it. Handlers keep their names, so the widgets stay connected.")
+        : tr("%n part(s) could not be converted. They are kept as TODO comments with the original code, listed below.", "", r.warnings.size()),
+        &dlg);
+    intro->setWordWrap(true);
+    l->addWidget(intro);
+    QSplitter *split = new QSplitter(Qt::Horizontal, &dlg);
+    QWidget *left = new QWidget(split), *right = new QWidget(split);
+    QVBoxLayout *ll = new QVBoxLayout(left), *rl = new QVBoxLayout(right);
+    ll->setContentsMargins(0, 0, 0, 0);
+    rl->setContentsMargins(0, 0, 0, 0);
+    ll->addWidget(new QLabel(tr("<b>Now: %1</b>").arg(Project::languageLabel(m->language)), left));
+    rl->addWidget(new QLabel(tr("<b>After: %1</b>").arg(Project::languageLabel(language)), right));
+    CodeEditor *before = new CodeEditor(left);
+    before->setObjectName(QStringLiteral("originalCode"));
+    before->setLanguage(m->language);
+    before->setPlainText(m->code);
+    before->setReadOnly(true);
+    CodeEditor *after = new CodeEditor(right);
+    after->setObjectName(QStringLiteral("convertedCode"));
+    after->setLanguage(language);
+    after->setPlainText(r.code);
+    ll->addWidget(before);
+    rl->addWidget(after);
+    split->addWidget(left);
+    split->addWidget(right);
+    l->addWidget(split, 1);
+    if (!r.warnings.isEmpty()) {
+        QListWidget *w = new QListWidget(&dlg);
+        w->setObjectName(QStringLiteral("conversionWarnings"));
+        w->addItems(r.warnings);
+        w->setMaximumHeight(110);
+        l->addWidget(w);
+    }
+    QLabel *note = new QLabel(tr("You can still edit the converted code on the right before applying it."), &dlg);
+    note->setStyleSheet(QStringLiteral("color: #666;"));
+    l->addWidget(note);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Cancel, &dlg);
+    QPushButton *apply = bb->addButton(tr("Apply: switch to %1").arg(Project::languageLabel(language)), QDialogButtonBox::AcceptRole);
+    apply->setObjectName(QStringLiteral("applyConversion"));
+    apply->setDefault(true);
+    connect(bb, SIGNAL(accepted()), &dlg, SLOT(accept()));
+    connect(bb, SIGNAL(rejected()), &dlg, SLOT(reject()));
+    l->addWidget(bb);
+    if (dlg.exec() != QDialog::Accepted) return false;
+    m = module();
+    if (!m) return false;
+    m->language = language;
+    m->code = after->toPlainText();
+    loadEditor();
+    emit modified();
+    return true;
 }
 
 void CodePanel::addModule()

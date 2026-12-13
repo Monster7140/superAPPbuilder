@@ -207,10 +207,14 @@ void PythonBridge::handle(const QVariantMap &msg)
         reply["type"] = QStringLiteral("result");
         reply["id"] = msg.value("id");
         QString target = msg.value("target").toString();
-        QObject *obj = m_resolver ? m_resolver(m_ctx, target) : 0;
         QVariant result;
         QString error;
-        if (!obj) error = QStringLiteral("Unknown object '%1'").arg(target.startsWith(QLatin1String("w:")) ? target.mid(2) : target);
+        QObject *obj = 0;
+        if (target == QLatin1String("js")) {
+            if (!m_jsCaller || !m_jsCaller(m_ctx, msg.value("method").toString(), msg.value("args").toList(), &result, &error)) {
+                if (error.isEmpty()) error = QStringLiteral("The JavaScript runtime is not available");
+            }
+        } else if (!(obj = m_resolver ? m_resolver(m_ctx, target) : 0)) error = QStringLiteral("Unknown object '%1'").arg(target.startsWith(QLatin1String("w:")) ? target.mid(2) : target);
         else ScriptApi::invoke(obj, msg.value("method").toString(), msg.value("args").toList(), &result, &error);
         if (!error.isEmpty()) reply["error"] = error;
         else {

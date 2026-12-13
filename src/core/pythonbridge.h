@@ -25,6 +25,10 @@ public:
     static bool isAvailable() { return !findPython().isEmpty(); }
 
     void setResolver(Resolver r, void *ctx) { m_resolver = r; m_ctx = ctx; }
+    // Calls into the JavaScript runtime for Python's js.<name>(...) (functions of the runtime
+    // that VBA/C#/Java/C++ code uses, and the Excel sheet model).
+    typedef bool (*JsCaller)(void *ctx, const QString &path, const QVariantList &args, QVariant *result, QString *error);
+    void setJsCaller(JsCaller c) { m_jsCaller = c; }
     // modules: [{name, code}]; returns false when Python could not be started.
     bool start(const QVariantList &modules, const QStringList &widgetNames, QString *error = 0);
     void stop();
@@ -54,6 +58,7 @@ private:
     QProcess *m_proc = 0;
     QByteArray m_buffer;
     Resolver m_resolver = 0;
+    JsCaller m_jsCaller = 0;
     void *m_ctx = 0;
     bool m_ready = false;
     bool m_busy = false;

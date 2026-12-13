@@ -262,7 +262,7 @@ void btnInsights_clicked() {
     auto insights = analysis.insights("Sales");
     for (auto s : insights) lstInsights->addItem(s);
     auto recs = analysis.recommendations("Sales");
-    for (auto r : recs) lstInsights->addItem("[" + r["severity"] + "] " + r["message"]);
+    for (auto r : recs) lstInsights->addItem(r);
     cout << "Insights: " << insights.size() << ", recommendations: " << recs.size() << endl;
 }
 '''

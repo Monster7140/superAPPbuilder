@@ -733,8 +733,8 @@ Object.defineProperty(Worksheet.prototype, 'Name', { get: function () { return t
 Object.defineProperty(Worksheet.prototype, 'UsedRange', { get: function () {
     return new __Range(this, 1, 1, Math.max(1, this.__b.__rows()), Math.max(1, this.__b.__cols()));
 } });
-Object.defineProperty(Worksheet.prototype, 'Rows', { get: function () { return { Count: 1048576 }; } });
-Object.defineProperty(Worksheet.prototype, 'Columns', { get: function () { return { Count: 16384 }; } });
+Object.defineProperty(Worksheet.prototype, 'Rows', { get: function () { return { Count: 1048576, length: 1048576 }; } });
+Object.defineProperty(Worksheet.prototype, 'Columns', { get: function () { return { Count: 16384, length: 16384 }; } });
 __actionProp(Worksheet.prototype, 'Activate', function () { __activeSheet = this; this.__b.__activate(); });
 __actionProp(Worksheet.prototype, 'Select', function () { __activeSheet = this; this.__b.__activate(); });
 __actionProp(Worksheet.prototype, 'Calculate', function () {});
@@ -766,8 +766,8 @@ Object.defineProperty(__Range.prototype, 'Text', { get: function () { var v = th
 Object.defineProperty(__Range.prototype, 'Row', { get: function () { return this.__r1; } });
 Object.defineProperty(__Range.prototype, 'Column', { get: function () { return this.__c1; } });
 Object.defineProperty(__Range.prototype, 'Count', { get: function () { return (this.__r2 - this.__r1 + 1) * (this.__c2 - this.__c1 + 1); } });
-Object.defineProperty(__Range.prototype, 'Rows', { get: function () { var s = this; return { Count: s.__r2 - s.__r1 + 1 }; } });
-Object.defineProperty(__Range.prototype, 'Columns', { get: function () { var s = this; return { Count: s.__c2 - s.__c1 + 1 }; } });
+Object.defineProperty(__Range.prototype, 'Rows', { get: function () { var s = this, n = s.__r2 - s.__r1 + 1; return { Count: n, length: n }; } });
+Object.defineProperty(__Range.prototype, 'Columns', { get: function () { var s = this, n = s.__c2 - s.__c1 + 1; return { Count: n, length: n }; } });
 Object.defineProperty(__Range.prototype, 'Address', { get: function () {
     var a = '$' + __colName(this.__c1) + '$' + this.__r1;
     return this.__single() ? a : a + ':$' + __colName(this.__c2) + '$' + this.__r2;
@@ -842,6 +842,11 @@ function Worksheets(which) {
     throw new Error('Worksheet "' + name + '" not found (no Spreadsheet tab or table with that name)');
 }
 var Sheets = Worksheets;
+// Used by Python code (Worksheets(...) in Python calls these through the bridge).
+function __xlGet(sheet, r, c) { return Worksheets(sheet).Cells(r, c).Value; }
+function __xlSet(sheet, r, c, v) { Worksheets(sheet).Cells(r, c).Value = v; }
+function __xlEnd(sheet, r, c, dir) { var x = Worksheets(sheet).Cells(r, c).End(dir); return [x.Row, x.Column]; }
+function __xlCount(sheet, what) { return what === 'columns' ? 16384 : 1048576; }
 function __activeWorksheet() {
     if (__activeSheet) return __activeSheet;
     var sheets = __spreadsheets();
@@ -864,3 +869,7 @@ function __activeWorksheet() {
 })(this);
 function Range(a, b) { return __activeWorksheet().Range(a, b); }
 function Cells(r, c) { return __activeWorksheet().Cells(r, c); }
+
+// Key/value objects from converted code: MapOf("name", "x", "from", "Sales") in VBA, mapOf(...) in Java.
+function MapOf() { var m = new __Map(); for (var i = 0; i + 1 < arguments.length; i += 2) m[__str(arguments[i])] = arguments[i + 1]; return m; }
+var mapOf = MapOf;

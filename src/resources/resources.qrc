@@ -2,5 +2,7 @@
     <qresource prefix="/sgab">
         <file>prelude.js</file>
         <file>sgab_bridge.py</file>
+        <file>acorn.js</file>
+        <file>convert.js</file>
     </qresource>
 </RCC>

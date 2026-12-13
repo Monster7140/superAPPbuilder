@@ -190,6 +190,39 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         rep->close();
         rw->close();
     }
+
+    // Converting a module to another language: the VBA macro module becomes Python
+    if (w.canvas(QStringLiteral("Sheets"))) {
+        w.showFormTab(QStringLiteral("Sheets"));
+        w.setDesignSplit(420, 520);
+        w.codePanel()->selectModule(QStringLiteral("SheetMacros"));
+        QApplication::processEvents();
+        QTimer::singleShot(300, [&dir]() {
+            QWidget *dlg = QApplication::activeModalWidget();
+            if (!dlg) return;
+            dlg->resize(1240, 720);
+            QApplication::processEvents();
+            save(dlg->grab().toImage(), dir, QStringLiteral("convert_dialog.png"));
+            if (QDialog *d = qobject_cast<QDialog *>(dlg)) d->accept();
+        });
+        if (w.codePanel()->convertModule(QStringLiteral("python"))) {
+            QApplication::processEvents();
+            save(w.grab().toImage(), dir, QStringLiteral("converted_code.png"));
+            // run the converted macro: the custom sheet is rebuilt first so Status starts as "-"
+            SheetBuilder::rebuildAll(*w.database());
+            RuntimeWindow *rw2 = w.runApp();
+            if (rw2) {
+                rw2->resize(1240, 860);
+                rw2->runtime()->showForm(QStringLiteral("Sheets"));
+                rw2->runtime()->runMacro(QStringLiteral("MarkTargets"));
+                rw2->runtime()->scripts()->waitForPython(20000);
+                QApplication::processEvents();
+                save(rw2->grab().toImage(), dir, QStringLiteral("converted_macro_run.png"));
+                rw2->close();
+            }
+        }
+        w.discardChanges();   // the conversion was only for the screenshots
+    }
     return 0;
 }
 

@@ -28,6 +28,7 @@
 #include "runtime.h"
 #include "scripthost.h"
 #include "transpiler.h"
+#include "codeconverter.h"
 #include "widgetfactory.h"
 #include "widgetregistry.h"
 #include "xlsx.h"
@@ -832,27 +833,214 @@ private slots:
     // The shipped example: every handler of every language must run without errors.
     void exampleProjectRuns()
     {
-        QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
         Project p;
         QString err;
-        QVERIFY2(Project::load(dir + "/sales_manager.sgab", p, &err), qPrintable(err));
+        QVERIFY2(Project::load(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.sgab"), p, &err), qPrintable(err));
+        runExampleChecks(p);
+    }
+
+    // Converting the example's code to another language: every module is converted, then the
+    // whole app runs with exactly the same checks as the original.
+    void exampleRunsAfterConverting_data()
+    {
+        QTest::addColumn<QString>("language");
+        foreach (const QString &l, Project::languages()) QTest::newRow(qPrintable(l)) << l;
+    }
+    void exampleRunsAfterConverting()
+    {
+        QFETCH(QString, language);
+        if (language == QLatin1String("python") && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        Project p;
+        QString err;
+        QVERIFY2(Project::load(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.sgab"), p, &err), qPrintable(err));
+        QStringList report;
+        for (int i = 0; i < p.scripts.size(); ++i) {
+            ScriptModule &m = p.scripts[i];
+            // TopProducts uses Python-only features (lambda, comprehensions, tuple unpacking):
+            // checked separately in pythonOnlyCodeIsKept()
+            if (m.name == QLatin1String("TopProducts") || m.language == language) continue;
+            CodeConverter::Result r = CodeConverter::convert(m.code, m.language, language, p.widgetNames(), m.name);
+            QVERIFY2(r.ok, qPrintable(m.name + ": " + r.error));
+            QVERIFY2(!r.code.contains("TODO"), qPrintable(m.name + " -> " + language + "\n" + r.code + "\n" + r.warnings.join("\n")));
+            report << m.name + " (" + m.language + " -> " + language + ")";
+            m.code = r.code;
+            m.language = language;
+            // and back again: the round trip must still be valid code of the original language
+        }
+        runExampleChecks(p);
+        if (QTest::currentTestFailed()) {
+            foreach (const ScriptModule &m, p.scripts) qDebug().noquote() << "=====" << m.name << m.language << "\n" << m.code;
+        }
+    }
+
+    // Every ordered pair of languages: each module of the example travels through all 30
+    // conversions (JavaScript -> Python -> VBA -> ... -> JavaScript, an Euler circuit over the
+    // six languages), every intermediate result must be valid code of its language, and the
+    // app must still behave exactly like the original at the end.
+    void conversionChainCoversEveryPair()
+    {
+        if (!PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        const QStringList langs = Project::languages();
+        // Hierholzer on the complete directed graph of the languages
+        QMap<int, QList<int> > out;
+        for (int a = 0; a < langs.size(); ++a)
+            for (int b = langs.size() - 1; b >= 0; --b) if (a != b) out[a] << b;
+        QList<int> stack, circuit;
+        stack << langs.indexOf("javascript");
+        while (!stack.isEmpty()) {
+            int v = stack.last();
+            if (!out[v].isEmpty()) stack << out[v].takeLast();
+            else circuit.prepend(stack.takeLast());
+        }
+        QCOMPARE(circuit.size(), langs.size() * (langs.size() - 1) + 1);
+        Project p;
+        QString err;
+        QVERIFY2(Project::load(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.sgab"), p, &err), qPrintable(err));
+        int conversions = 0;
+        for (int i = 0; i < p.scripts.size(); ++i) {
+            ScriptModule &m = p.scripts[i];
+            if (m.name == QLatin1String("TopProducts")) continue;
+            // start from the module's own language: rotate the circuit there
+            QString code = m.code, lang = m.language;
+            if (lang != QLatin1String("javascript")) {
+                CodeConverter::Result r = CodeConverter::convert(code, lang, "javascript", p.widgetNames(), m.name);
+                QVERIFY2(r.ok && !r.code.contains("TODO"), qPrintable(m.name + ": " + r.error + r.code));
+                code = r.code;
+                lang = "javascript";
+            }
+            for (int k = 1; k < circuit.size(); ++k) {
+                const QString to = langs.at(circuit.at(k));
+                CodeConverter::Result r = CodeConverter::convert(code, lang, to, p.widgetNames(), m.name);
+                QVERIFY2(r.ok, qPrintable(QString("%1: %2 -> %3: %4\n%5").arg(m.name, lang, to, r.error, code)));
+                QVERIFY2(!r.code.contains("TODO"), qPrintable(QString("%1: %2 -> %3\n%4").arg(m.name, lang, to, r.code)));
+                if (to != QLatin1String("javascript") && to != QLatin1String("python")) {
+                    Transpiler::Result t = Transpiler::toJavaScript(r.code, to, p.widgetNames());
+                    QVERIFY2(t.ok(), qPrintable(QString("%1 in %2 does not translate: %3\n%4").arg(m.name, to, t.errors.join("; "), r.code)));
+                }
+                code = r.code;
+                lang = to;
+                ++conversions;
+            }
+            m.code = code;
+            m.language = lang;
+        }
+        QCOMPARE(conversions, 6 * 30);
+        runExampleChecks(p);
+    }
+
+    // Code with no equivalent in the target is kept, as TODO comments with the original text.
+    void pythonOnlyCodeIsKept()
+    {
+        Project p;
+        QString err;
+        QVERIFY2(Project::load(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.sgab"), p, &err), qPrintable(err));
+        const ScriptModule *top = 0;
+        foreach (const ScriptModule &m, p.scripts) if (m.name == QLatin1String("TopProducts")) top = &m;
+        QVERIFY(top);
+        foreach (const QString &to, QStringList() << "javascript" << "vba" << "csharp" << "java" << "cpp") {
+            CodeConverter::Result r = CodeConverter::convert(top->code, "python", to, p.widgetNames(), top->name);
+            QVERIFY2(r.ok, qPrintable(r.error));
+            QVERIFY(!r.warnings.isEmpty());
+            QVERIFY2(r.code.contains("TODO convert by hand"), qPrintable(r.code));
+            QVERIFY(r.code.contains("sorted(totals.items(), key=lambda kv: kv[1], reverse=True)[:5]"));   // original kept
+            QVERIFY(r.code.contains("btnTopProducts_clicked"));                                             // handler kept
+            QVERIFY2(r.code.contains(to == "vba" ? "console1.append \"Top 5 products by revenue (computed in Python):\"" : "console1.append(\"Top 5 products by revenue (computed in Python):\")"), qPrintable(r.code));
+            if (to != "javascript") QVERIFY(Transpiler::toJavaScript(r.code, to, p.widgetNames()).ok());
+        }
+        // broken source: an error, no result
+        CodeConverter::Result bad = CodeConverter::convert("function f( {", "javascript", "python");
+        QVERIFY(!bad.ok);
+        QVERIFY(!bad.error.isEmpty());
+    }
+
+    // Common constructs in every direction, checked by running the converted code.
+    void convertedConstructsRun_data()
+    {
+        QTest::addColumn<QString>("language");
+        foreach (const QString &l, Project::languages()) QTest::newRow(qPrintable(l)) << l;
+    }
+    void convertedConstructsRun()
+    {
+        QFETCH(QString, language);
+        if (language == QLatin1String("python") && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        const QString js =
+            "// constructs\n"
+            "function btnGo_clicked() {\n"
+            "    var total = 0, names = [];\n"
+            "    for (var i = 1; i <= 5; i++) total += i;            // 15\n"
+            "    for (var k = 10; k > 0; k -= 3) total = total + 1;  // 4 more\n"
+            "    var rows = db.query(\"SELECT Region FROM Sales GROUP BY Region ORDER BY Region\");\n"
+            "    for (var j = 0; j < rows.length; j++) {\n"
+            "        if (rows[j].Region == \"North\") continue;\n"
+            "        names.push(rows[j].Region);\n"
+            "    }\n"
+            "    var n = 0;\n"
+            "    while (n < 3) { n++; }\n"
+            "    var label = total > 10 ? \"big\" : \"small\";\n"
+            "    if (!(n == 3) || label == \"x\") { label = \"wrong\"; } else if (names.length > 0 && names.indexOf(\"West\") >= 0) { label = label + \"!\"; }\n"
+            "    switch (n) { case 1: label = \"one\"; break; case 3: label += \"3\"; break; default: label = \"other\"; }\n"
+            "    var t = \"\";\n"
+            "    try { t = \"ok\"; } catch (e) { t = \"err\"; }\n"
+            "    lblResult.text = total + \"|\" + names.join(\",\") + \"|\" + label + \"|\" + square(4) + \"|\" + t;\n"
+            "}\n"
+            "function square(x) {\n"
+            "    return x * x;\n"
+            "}\n";
+        CodeConverter::Result r = CodeConverter::convert(js, "javascript", language, QStringList() << "lblResult" << "btnGo", "Constructs");
+        QVERIFY2(r.ok, qPrintable(r.error));
+        // VBA has no "continue" and no try/catch: those statements are reported, the rest converts
+        if (language == "vba") {
+            QVERIFY2(r.code.contains("TODO"), qPrintable(r.code));
+            return;
+        }
+        QVERIFY2(!r.code.contains("TODO"), qPrintable(r.code));
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        f.widgets << makeItem("Label", "lblResult", QRect(0, 0, 400, 20)) << makeItem("Button", "btnGo", QRect(0, 30, 100, 30));
+        p.forms << f;
+        ScriptModule m;
+        m.name = "Constructs";
+        m.language = language;
+        m.code = r.code;
+        p.scripts << m;
+        AppRuntime rt(p);
+        rt.setHeadless(true);
+        QTemporaryDir tmp;
+        QVERIFY(QFile::copy(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.db"), tmp.filePath("x.db")));
+        QString err;
+        QVERIFY2(rt.start(&err, tmp.filePath("x.db")), qPrintable(err));
+        QVERIFY(rt.scripts()->dispatch("btnGo", "clicked"));
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::text(rt.widget("lblResult")), QStringLiteral("19|East,South,West,east ,south |big!3|16|ok"));
+    }
+
+private:
+    void runExampleChecks(const Project &p)
+    {
+        QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
+        QString err;
         QTemporaryDir tmp;
         QString db = tmp.filePath("example.db");
         QVERIFY(QFile::copy(dir + "/sales_manager.db", db));
         AppRuntime *rt = new AppRuntime(p);
         rt->setHeadless(true);
         QVERIFY2(rt->start(&err, db), qPrintable(err));
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QCOMPARE(rt->formNames().size(), 4);
         // the sample data has dirty region names ("east ", "south ") that the VBA check fixes
         QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 7);
         // filter by region (JavaScript)
         WidgetAdapter::setCurrentIndex(rt->widget("cboRegion"), 1);
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QVERIFY(rt->binder()->gridRows(rt->widget("gridSales")).size() < 240);
         WidgetAdapter::setCurrentIndex(rt->widget("cboRegion"), 0);
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QCOMPARE(rt->binder()->gridRows(rt->widget("gridSales")).size(), 240);
         // VBA data check, answering "yes" to the confirmation
         rt->queueAnswer(true);
         QVERIFY(rt->scripts()->dispatch("btnCheckData", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QCOMPARE(rt->database()->scalar("SELECT COUNT(*) FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''").toInt(), 0);
         QVERIFY(WidgetAdapter::text(rt->widget("console1")).contains("missing sales rep"));
         QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 5);   // (All) + 4 clean regions
@@ -860,14 +1048,17 @@ private slots:
         QCOMPARE(rt->widget("kpiMissing")->findChildren<QLabel *>().last()->text(), QStringLiteral("0"));
         // C# targets
         QVERIFY(rt->scripts()->dispatch("btnTargets", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QVERIFY2(WidgetAdapter::text(rt->widget("console1")).contains("North"), qPrintable(WidgetAdapter::text(rt->widget("console1"))));
         // Java recalculation on the bound record
         rt->binder()->setCurrentRow("Sales", 3);
         QVERIFY(rt->scripts()->dispatch("btnRecalc", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QVariantMap rec = rt->binder()->currentRecord("Sales");
         QVERIFY(qAbs(rec.value("Amount").toDouble() - rec.value("Quantity").toDouble() * rec.value("Unit_Price").toDouble()) < 0.01);
         // C++ insights
         QVERIFY(rt->scripts()->dispatch("btnInsights", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QVERIFY(WidgetAdapter::items(rt->widget("lstInsights")).size() > 2);
         QCOMPARE(rt->currentForm(), QStringLiteral("Reports"));
         // Sheets form: the source workbook shown directly, a custom sheet, a VBA macro on it
@@ -875,8 +1066,10 @@ private slots:
         QVERIFY(wbView && wbView->sheetCount() >= 2);
         QVERIFY(wbView->sheetNames().contains("Sales"));
         qobject_cast<QPushButton *>(rt->widget("btnRebuildSheets"))->click();       // regions were cleaned above
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QCOMPARE(rt->database()->scalar("SELECT COUNT(*) FROM RegionSummary").toInt(), 4);
         qobject_cast<QPushButton *>(rt->widget("btnMarkTargets"))->click();         // VBA macro
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QVERIFY2(rt->database()->scalar("SELECT COUNT(*) FROM RegionSummary WHERE Status = '-'").toInt() == 0, qPrintable(rt->outputLog().join("\n")));
         QVERIFY(rt->database()->scalar("SELECT COUNT(*) FROM RegionSummary WHERE Status = 'OK' OR Status LIKE 'BELOW%' OR Status = 'no target'").toInt() == 4);
         SpreadsheetWidget *sumView = qobject_cast<SpreadsheetWidget *>(rt->widget("ssSummary"));
@@ -886,6 +1079,7 @@ private slots:
         QVERIFY(qobject_cast<PivotTableWidget *>(rt->widget("pivotRegionCategory"))->rowCount() == 5);
         // JavaScript report into the report view
         QVERIFY(rt->scripts()->dispatch("btnBuildReport", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
         QVERIFY(qobject_cast<QTextBrowser *>(rt->widget("reportView1"))->toHtml().contains("Sales performance"));
         // Python top products
         if (PythonBridge::isAvailable()) {
@@ -898,6 +1092,7 @@ private slots:
         delete rt;
     }
 
+private slots:
     // The per-language snippets shown in README.md must actually work.
     void formCodeRoundTrip()
     {

@@ -43,6 +43,7 @@ set(CORE_SOURCES
   src/core/extrawidgets.cpp
   src/core/sheetbuilder.cpp
   src/core/onefile.cpp
+  src/core/codeconverter.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )

@@ -1,4 +1,5 @@
 #include "scripthost.h"
+#include "compat.h"
 #include "pythonbridge.h"
 #include "runtime.h"
 #include "scriptapi.h"
@@ -13,6 +14,34 @@ static void initSgabResources() { Q_INIT_RESOURCE(resources); }
 static QObject *resolveTarget(void *ctx, const QString &target)
 {
     return static_cast<ScriptHost *>(ctx)->apiObject(target);
+}
+
+// Python's js.<path>(args): a function (or value) of the JavaScript runtime.
+static bool callJs(void *ctx, const QString &path, const QVariantList &args, QVariant *result, QString *error)
+{
+    QJSEngine *e = static_cast<ScriptHost *>(ctx)->engine();
+    QJSValue self = e->globalObject(), v = self;
+    foreach (const QString &part, path.split(QLatin1Char('.'), SGAB_SKIP_EMPTY)) {
+        self = v;
+        v = v.property(part);
+        if (v.isUndefined()) {
+            *error = QStringLiteral("js.%1 does not exist").arg(path);
+            return false;
+        }
+    }
+    if (!v.isCallable()) {
+        *result = v.toVariant();
+        return true;
+    }
+    QJSValueList jsArgs;
+    foreach (const QVariant &a, args) jsArgs << e->toScriptValue(a);
+    QJSValue r = v.callWithInstance(self, jsArgs);
+    if (r.isError()) {
+        *error = r.toString();
+        return false;
+    }
+    *result = r.toVariant();
+    return true;
 }
 
 ScriptHost::ScriptHost(AppRuntime *runtime, QObject *parent) : QObject(parent), m_rt(runtime)
@@ -154,6 +183,7 @@ bool ScriptHost::load(const QList<ScriptModule> &modules, QStringList *errors)
     if (!pyModules.isEmpty()) {
         m_python = new PythonBridge(this);
         m_python->setResolver(&resolveTarget, this);
+        m_python->setJsCaller(&callJs);
         connect(m_python, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
         QString err;
         if (!m_python->start(pyModules, names, &err)) {
@@ -249,6 +279,8 @@ QString ScriptHost::evaluate(const QString &code, const QString &language, bool 
         if (!m_python) {
             m_python = new PythonBridge(this);
             m_python->setResolver(&resolveTarget, this);
+            m_python->setJsCaller(&callJs);
+        m_python->setJsCaller(&callJs);
             connect(m_python, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
             QString err;
             if (!m_python->start(QVariantList(), m_rt->widgetNames(), &err) || !m_python->waitForReady()) {
