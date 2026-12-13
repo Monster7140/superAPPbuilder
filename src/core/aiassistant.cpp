@@ -1313,11 +1313,19 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             continue;
         }
         static const QRegularExpression avgWord(QStringLiteral("averag|avg|mean|per (order|sale|item|row)|typical"), QRegularExpression::CaseInsensitiveOption);
-        if (attempt < 2 && sql.contains(QRegularExpression(QStringLiteral("\\bAVG\\s*\\("), QRegularExpression::CaseInsensitiveOption))
-            && !avgWord.match(AiText::applyCorrections(a.question, fixes)).hasMatch()) {
-            // small models like AVG for "most units sold": the user asked for a total
+        static const QRegularExpression maxWord(QStringLiteral("\\b(max|maximum|min|minimum|single|biggest order|largest order|per order)\\b"),
+                                                QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression totalAsk(QStringLiteral("\\b(most|least|fewest)\\b.*\\b(sold|sell|sells|units|sales|revenue|amount|orders|quantity)\\b"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+        const QString fixedQ = AiText::applyCorrections(a.question, fixes);
+        const bool usesAvg = sql.contains(QRegularExpression(QStringLiteral("\\bAVG\\s*\\("), QRegularExpression::CaseInsensitiveOption));
+        const bool usesMax = sql.contains(QRegularExpression(QStringLiteral("\\b(MAX|MIN)\\s*\\("), QRegularExpression::CaseInsensitiveOption))
+                             && sql.contains(QRegularExpression(QStringLiteral("\\bGROUP\\s+BY\\b"), QRegularExpression::CaseInsensitiveOption));
+        if (attempt < 2 && ((usesAvg && !avgWord.match(fixedQ).hasMatch())
+                            || (usesMax && totalAsk.match(fixedQ).hasMatch() && !maxWord.match(fixedQ).hasMatch()))) {
+            // small models like AVG or MAX for "sold the most units": the user asked for a total
             prevSql = sql;
-            prevErr = QStringLiteral("the user did not ask for an average; use SUM (or COUNT) instead of AVG");
+            prevErr = QStringLiteral("the user asked for a total, not an average, maximum or minimum: use SUM (or COUNT) per group");
             sql.clear();
             continue;
         }

@@ -46,7 +46,7 @@ def plan(user):
     if "drop" in q:
         return out("sql", 'DROP TABLE "Sales"')
     if "most units" in q:
-        if "average" in text and retry:
+        if "not an average" in text and retry:
             return out("sql", 'SELECT "Product", SUM("Quantity") AS Units FROM "Sales" GROUP BY "Product" ORDER BY Units DESC LIMIT 1')
         return out("sql", 'SELECT "Product", AVG("Quantity") AS Units FROM "Sales" GROUP BY "Product" ORDER BY Units DESC LIMIT 1')
     if "region" in q and "east" in q:
