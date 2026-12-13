@@ -28,10 +28,10 @@ dashboard = {
         W("Label", "lblRegion", 24, 196, 60, 28, text="Region"),
         W("ComboBox", "cboRegion", 84, 196, 160, 28, items=["(All)"]),
         W("SearchBox", "txtSearch", 260, 196, 220, 28, placeholder="Search product, rep...", targetGrid="gridSales"),
-        W("Button", "btnTopProducts", 496, 196, 160, 28, text="Top 5 (Python)", toolTip="Top products computed by the Python module"),
-        W("Button", "btnCheckData", 664, 196, 160, 28, text="Check data (VBA)", toolTip="Data quality check written in VBA"),
-        W("Button", "btnTargets", 832, 196, 160, 28, text="Targets (C#)", toolTip="Revenue vs targets written in C#"),
-        W("Button", "btnInsights", 1000, 196, 156, 28, text="Insights (C++)", toolTip="Analysis insights written in C++"),
+        W("Button", "btnTopProducts", 496, 196, 160, 28, text="Top 5 products", toolTip="Lists the 5 best-selling products and charts them. Code: Python module TopProducts"),
+        W("Button", "btnCheckData", 664, 196, 160, 28, text="Check && fix data", toolTip="Finds missing sales reps, inconsistent region names and invalid amounts, and offers to fix them. Code: VBA module DataQuality"),
+        W("Button", "btnTargets", 832, 196, 160, 28, text="Revenue vs target", toolTip="Compares each region's revenue with its yearly target. Code: C# module Targets"),
+        W("Button", "btnInsights", 1000, 196, 156, 28, text="Insights && tips", toolTip="Shows automatic findings and recommendations about the data. Code: C++ module Insights"),
 
         W("DataGrid", "gridSales", 24, 236, 660, 330, bindTable="Sales", editable=True, alternatingRows=True, sortable=True),
         W("Chart", "chartRegion", 700, 236, 456, 330, chartType="bar", title="Revenue by region",
@@ -62,7 +62,7 @@ editor = {
         W("DoubleSpinBox", "spnAmount", 160, 312, 120, 26, bindTable="Sales", bindColumn="Amount", decimals=2),
         W("Label", "lblRep", 40, 348, 110, 26, text="Sales rep"),
         W("LineEdit", "txtRep", 160, 348, 280, 26, bindTable="Sales", bindColumn="Sales_Rep", placeholder="(missing)"),
-        W("Button", "btnRecalc", 160, 396, 280, 32, text="Recalculate amount (Java)"),
+        W("Button", "btnRecalc", 160, 396, 280, 32, text="Recalculate amount", toolTip="Amount = Quantity x Unit price for this record. Code: Java module Editor"),
         W("Label", "lblEditStatus", 40, 440, 400, 26, text="", textColor="#555555"),
         W("DataGrid", "gridEditor", 484, 56, 672, 680, bindTable="Sales", editable=True),
     ],
@@ -71,7 +71,7 @@ editor = {
 reports = {
     "name": "Reports", "title": "Reports", "width": 1180, "height": 760, "background": "",
     "widgets": [
-        W("Button", "btnBuildReport", 24, 16, 200, 32, text="Build report (JavaScript)"),
+        W("Button", "btnBuildReport", 24, 16, 200, 32, text="Build report", toolTip="Builds the report with KPIs, charts, tables and analysis. Code: JavaScript module Main"),
         W("Button", "btnSavePdf", 236, 16, 140, 32, text="Save as PDF..."),
         W("Button", "btnExportSummary", 388, 16, 200, 32, text="Export summary workbook"),
         W("ListBox", "lstInsights", 24, 60, 360, 680),

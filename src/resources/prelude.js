@@ -624,10 +624,14 @@ function __rowify(o) {
     if (typeof db === 'undefined' || db === null) return;
     var raw = db, wrapped = {};
     var names = ['rows', 'table', 'scalar', 'exec', 'insert', 'update', 'remove', 'tables', 'columns', 'count', 'hasTable',
-                 'createTable', 'dropTable', 'begin', 'commit', 'rollback', 'setCurrent', 'lastError', 'path'];
-    names.forEach(function (n) { wrapped[n] = function () { return raw[n].apply(raw, arguments); }; });
+                 'createTable', 'dropTable', 'begin', 'commit', 'rollback', 'setCurrent', 'lastError', 'path',
+                 'buildSheet', 'previewSheet', 'rebuildSheet', 'rebuildSheets', 'customSheets', 'removeSheet', 'formulaSql',
+                 'BuildSheet', 'PreviewSheet', 'RebuildSheet', 'RebuildSheets'];
+    for (var k in raw) if (typeof raw[k] === 'function' && names.indexOf(k) < 0 && k !== 'query' && k !== 'current') names.push(k);
+    names.forEach(function (n) { if (typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); }; });
     wrapped.query = function () { return raw.query.apply(raw, arguments).map(__rowify); };
     wrapped.current = function (t) { return __rowify(raw.current(t)); };
+    wrapped.previewSheet = function () { return raw.previewSheet.apply(raw, arguments).map(__rowify); };
     db = wrapped;
 })();
 

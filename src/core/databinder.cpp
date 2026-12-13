@@ -141,6 +141,9 @@ DataBinder::TableContext *DataBinder::context(const QString &table, bool create)
 
 void DataBinder::reloadContext(const QString &table, TableContext *ctx)
 {
+    // a table that was re-created with other columns (custom sheets are rebuilt) needs a new record layout
+    if (m_db && ctx->model->record().count() != m_db->columnNames(ctx->model->tableName(), true).size())
+        ctx->model->setTable(ctx->model->tableName());
     Q_UNUSED(table);
     if (!ctx->model->select()) {
         m_lastError = ctx->model->lastError().text();

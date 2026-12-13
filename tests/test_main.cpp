@@ -20,6 +20,7 @@
 #include "payload.h"
 #include "formcode.h"
 #include "extrawidgets.h"
+#include "sheetbuilder.h"
 #include <QLCDNumber>
 #include "project.h"
 #include "pythonbridge.h"
@@ -1056,6 +1057,106 @@ private slots:
                  QStringLiteral("true|42|13:45:00|2026-03-04T08:30:00|a.xlsx;b.xlsx|%1|true").arg(rows));
         emit pv->cellPicked("North", "Widget", 5.0);
         QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("North/Widget=5"));
+        delete rt;
+    }
+
+    // ------------------------------------------------------------ custom sheets
+    void formulaTranslation()
+    {
+        bool agg = false;
+        QString err;
+        QCOMPARE(SheetBuilder::formulaToSql("=ROUND([Amount] * 1.2, 2)", &agg), QStringLiteral("ROUND(\"Amount\" * 1.2, 2)"));
+        QVERIFY(!agg);
+        QCOMPARE(SheetBuilder::formulaToSql("=IF([Qty] > 10, \"Big\", \"Small\")"), QStringLiteral("(CASE WHEN \"Qty\" > 10 THEN 'Big' ELSE 'Small' END)"));
+        QCOMPARE(SheetBuilder::formulaToSql("=[First] & \" \" & [Last]"), QStringLiteral("\"First\" || ' ' || \"Last\""));
+        QCOMPARE(SheetBuilder::formulaToSql("=SUM([Sales.Amount])", &agg), QStringLiteral("SUM(\"Sales\".\"Amount\")"));
+        QVERIFY(agg);
+        QCOMPARE(SheetBuilder::formulaToSql("Region <> 'North' AND YEAR([Date]) = 2024"),
+                 QStringLiteral("\"Region\" <> 'North' AND CAST(strftime('%Y', \"Date\") AS INTEGER) = 2024"));
+        QVERIFY(SheetBuilder::formulaToSql("=FOO([a])", 0, &err).isEmpty());
+        QVERIFY(err.contains("FOO"));
+        QVERIFY(SheetBuilder::formulaToSql("=ROUND([a], 2", 0, &err).isEmpty());
+    }
+
+    void customSheetFromManySources_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("javascript") << "javascript" <<
+            "function btnCalc_clicked() {\n"
+            "  var n = db.buildSheet({ name: 'RegionScore', from: 'Sales', joins: [{ table: 'Targets', on: 'Region = Region' }],\n"
+            "    columns: [ { expr: '[Sales.Region]' }, { title: 'Orders', expr: '=COUNT()' }, { title: 'Revenue', expr: '=ROUND(SUM([Amount]), 2)' },\n"
+            "               { title: 'Target', expr: '=MAX([Q1] + [Q2] + [Q3] + [Q4])' } ],\n"
+            "    filter: '[Amount] > 0', sort: 'Revenue desc' });\n"
+            "  lblResult.text = n + '|' + db.customSheets().length;\n"
+            "}\n";
+        QTest::newRow("vba") << "vba" <<
+            "Sub btnCalc_Click()\n"
+            "  Dim d, n\n"
+            "  d = \"{\"\"name\"\":\"\"RegionScore\"\",\"\"from\"\":\"\"Sales\"\",\"\"joins\"\":[{\"\"table\"\":\"\"Targets\"\",\"\"on\"\":\"\"Region = Region\"\"}],\"\"columns\"\":[\" & _\n"
+            "      \"{\"\"expr\"\":\"\"[Sales.Region]\"\"},{\"\"title\"\":\"\"Orders\"\",\"\"expr\"\":\"\"=COUNT()\"\"},{\"\"title\"\":\"\"Revenue\"\",\"\"expr\"\":\"\"=ROUND(SUM([Amount]), 2)\"\"},\" & _\n"
+            "      \"{\"\"title\"\":\"\"Target\"\",\"\"expr\"\":\"\"=MAX([Q1] + [Q2] + [Q3] + [Q4])\"\"}],\"\"filter\"\":\"\"[Amount] > 0\"\",\"\"sort\"\":\"\"Revenue desc\"\"}\"\n"
+            "  n = db.BuildSheet(d)\n"
+            "  lblResult.Text = n & \"|\" & (UBound(db.CustomSheets()) + 1)\n"
+            "End Sub\n";
+        QTest::newRow("python") << "python" <<
+            "def btnCalc_clicked():\n"
+            "    n = db.buildSheet({'name': 'RegionScore', 'from': 'Sales', 'joins': [{'table': 'Targets', 'on': 'Region = Region'}],\n"
+            "        'columns': [{'expr': '[Sales.Region]'}, {'title': 'Orders', 'expr': '=COUNT()'}, {'title': 'Revenue', 'expr': '=ROUND(SUM([Amount]), 2)'},\n"
+            "                    {'title': 'Target', 'expr': '=MAX([Q1] + [Q2] + [Q3] + [Q4])'}],\n"
+            "        'filter': '[Amount] > 0', 'sort': 'Revenue desc'})\n"
+            "    lblResult.text = '%s|%d' % (n, len(db.customSheets()))\n";
+    }
+
+    void customSheetFromManySources()
+    {
+        QFETCH(QString, language);
+        QFETCH(QString, code);
+        if (language == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        ScriptModule m;
+        m.language = language;
+        m.name = "Custom";
+        m.code = code;
+        QVariantMap grid;
+        grid["bindTable"] = "RegionScore";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m, QList<WidgetItem>() << makeItem("DataGrid", "gridScore", QRect(10, 600, 400, 200), grid));
+        Database *db = rt->database();
+        int logStart = rt->outputLog().size();   // (the grid's "table does not exist yet" note comes before the build)
+        QVERIFY(rt->scripts()->dispatch("btnCalc", "clicked"));
+        if (language == "python") QVERIFY(rt->scripts()->waitForPython(20000));
+        QApplication::processEvents();
+        QString log = rt->outputLog().mid(logStart).join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + rt->scripts()->translatedSource("Custom")));
+        int regions = db->scalar("SELECT COUNT(DISTINCT Region) FROM Sales WHERE Amount > 0").toInt();
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("%1|1").arg(regions));
+        // a real table: columns in the chosen order, joined target, sorted by revenue
+        QCOMPARE(db->columnNames("RegionScore"), QStringList() << "Region" << "Orders" << "Revenue" << "Target");
+        QueryResult r = db->query("SELECT Region, Orders, Revenue, Target FROM RegionScore ORDER BY _id");
+        QCOMPARE(r.rows.size(), regions);
+        for (int i = 1; i < r.rows.size(); ++i) QVERIFY(r.rows.at(i - 1).at(2).toDouble() >= r.rows.at(i).at(2).toDouble());
+        QString top = r.rows.first().first().toString();
+        QCOMPARE(r.rows.first().at(1).toInt(), db->scalar("SELECT COUNT(*) FROM Sales WHERE Amount > 0 AND Region = ?", QVariantList() << top).toInt());
+        QVariant target = db->scalar("SELECT Q1 + Q2 + Q3 + Q4 FROM Targets WHERE Region = ?", QVariantList() << top);
+        if (target.isValid() && !target.isNull()) QCOMPARE(r.rows.first().at(3).toDouble(), target.toDouble());
+        // widgets bound to the sheet show it
+        QTableView *g = qobject_cast<QTableView *>(rt->widget("gridScore"));
+        QVERIFY(g && g->model() && g->model()->rowCount() == regions);
+        // source data changes -> rebuild keeps the sheet current; export to Excel works
+        db->exec("UPDATE Sales SET Amount = Amount + 1000 WHERE Region = ?", QVariantList() << top);
+        QVERIFY(SheetBuilder::rebuildAll(*db) == 1);
+        QVERIFY(db->scalar("SELECT Revenue FROM RegionScore WHERE Region = ?", QVariantList() << top).toDouble() > r.rows.first().at(2).toDouble());
+        QString xl = m_tmp.filePath("custom_" + language + ".xlsx");
+        QVERIFY(Importer::exportTables(*db, QStringList() << "RegionScore", xl));
+        WorkbookData wb;
+        QVERIFY(Xlsx::read(xl, wb));
+        QCOMPARE(wb.sheets.first().rows.first().first().toString(), QStringLiteral("Region"));
+        // imported tables are never overwritten
+        SheetDefinition bad;
+        bad.name = "Targets";
+        bad.from = "Sales";
+        QString err;
+        QCOMPARE(SheetBuilder::build(*db, bad, &err), -1);
+        QVERIFY(err.contains("already exists"));
         delete rt;
     }
 

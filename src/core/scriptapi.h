@@ -74,6 +74,19 @@ public:
     Q_INVOKABLE void setCurrent(const QVariant &table, const QVariant &row);
     Q_INVOKABLE QVariant lastError();
     Q_INVOKABLE QVariant path();
+    // custom sheets designed from imported data (see SheetBuilder): definition object
+    // { name, from, joins: [{table, on, type}], columns: [{title, expr}], filter, sort, limit, distinct }
+    Q_INVOKABLE QVariant buildSheet(const QVariant &definition);
+    Q_INVOKABLE QVariant previewSheet(const QVariant &definition, const QVariant &maxRows = QVariant());
+    Q_INVOKABLE QVariant rebuildSheet(const QVariant &name);
+    Q_INVOKABLE QVariant rebuildSheets();
+    Q_INVOKABLE QVariant customSheets();
+    Q_INVOKABLE bool removeSheet(const QVariant &name, const QVariant &dropTable = QVariant());
+    Q_INVOKABLE QVariant formulaSql(const QVariant &formula);
+    Q_INVOKABLE QVariant BuildSheet(const QVariant &d) { return buildSheet(d); }
+    Q_INVOKABLE QVariant RebuildSheet(const QVariant &n) { return rebuildSheet(n); }
+    Q_INVOKABLE QVariant RebuildSheets() { return rebuildSheets(); }
+    Q_INVOKABLE QVariant PreviewSheet(const QVariant &d, const QVariant &m = QVariant()) { return previewSheet(d, m); }
 private:
     AppRuntime *m_rt;
     QString m_lastError;

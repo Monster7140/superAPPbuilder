@@ -41,6 +41,7 @@ set(CORE_SOURCES
   src/core/payload.cpp
   src/core/formcode.cpp
   src/core/extrawidgets.cpp
+  src/core/sheetbuilder.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )

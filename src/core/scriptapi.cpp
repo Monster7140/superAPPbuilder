@@ -5,6 +5,7 @@
 #include "databinder.h"
 #include "extrawidgets.h"
 #include "importer.h"
+#include "sheetbuilder.h"
 #include "runtime.h"
 #include "scripthost.h"
 #include "widgetfactory.h"
@@ -16,6 +17,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QJSValue>
+#include <QJsonDocument>
 #include <QMetaMethod>
 #include <QStandardPaths>
 #include <QTableView>
@@ -338,6 +340,67 @@ QVariant DbApi::current(const QVariant &table) { return m_rt->binder() ? m_rt->b
 void DbApi::setCurrent(const QVariant &table, const QVariant &row) { if (m_rt->binder()) m_rt->binder()->setCurrentRow(str(table), normalize(row).toInt()); }
 QVariant DbApi::lastError() { return m_lastError; }
 QVariant DbApi::path() { return m_rt->database()->path(); }
+
+static SheetDefinition defFrom(const QVariant &v)
+{
+    QVariant n = normalize(v);
+    if (n.type() == QVariant::String) return SheetDefinition::fromJson(QJsonDocument::fromJson(n.toString().toUtf8()).object());
+    return SheetDefinition::fromVariant(n);
+}
+
+QVariant DbApi::buildSheet(const QVariant &definition)
+{
+    SheetDefinition d = defFrom(definition);
+    int n = SheetBuilder::build(*m_rt->database(), d, &m_lastError);
+    if (n < 0) { m_rt->reportError(QStringLiteral("db.buildSheet: ") + m_lastError); return QVariant(); }
+    m_lastError.clear();
+    if (m_rt->binder()) m_rt->binder()->refreshAll();
+    return n;
+}
+
+QVariant DbApi::previewSheet(const QVariant &definition, const QVariant &maxRows)
+{
+    QVariant m = normalize(maxRows);
+    QueryResult r = SheetBuilder::preview(*m_rt->database(), defFrom(definition), m.isValid() && !m.isNull() ? m.toInt() : 200, &m_lastError);
+    if (!r.ok()) { m_rt->reportError(QStringLiteral("db.previewSheet: ") + r.error); return QVariantList(); }
+    return r.toMaps();
+}
+
+QVariant DbApi::rebuildSheet(const QVariant &name)
+{
+    int n = SheetBuilder::rebuild(*m_rt->database(), str(name), &m_lastError);
+    if (n < 0) { m_rt->reportError(QStringLiteral("db.rebuildSheet: ") + m_lastError); return QVariant(); }
+    if (m_rt->binder()) m_rt->binder()->refreshAll();
+    return n;
+}
+
+QVariant DbApi::rebuildSheets()
+{
+    QStringList errors;
+    int n = SheetBuilder::rebuildAll(*m_rt->database(), &errors);
+    foreach (const QString &e, errors) m_rt->reportError(QStringLiteral("db.rebuildSheets: ") + e);
+    if (m_rt->binder()) m_rt->binder()->refreshAll();
+    return n;
+}
+
+QVariant DbApi::customSheets()
+{
+    QVariantList out;
+    foreach (const SheetDefinition &d, SheetBuilder::definitions(*m_rt->database())) out << d.toJson().toVariantMap();
+    return out;
+}
+
+bool DbApi::removeSheet(const QVariant &name, const QVariant &dropTable)
+{
+    return SheetBuilder::removeDefinition(*m_rt->database(), str(name), normalize(dropTable).toBool());
+}
+
+QVariant DbApi::formulaSql(const QVariant &formula)
+{
+    QString sql = SheetBuilder::formulaToSql(str(formula), 0, &m_lastError);
+    if (sql.isEmpty()) m_rt->reportError(QStringLiteral("db.formulaSql: ") + m_lastError);
+    return sql;
+}
 
 // ---------------------------------------------------------------- excel
 static QVariant cellForScript(const QVariant &v)

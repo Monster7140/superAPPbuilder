@@ -190,8 +190,8 @@
           "w": 160,
           "h": 28,
           "props": {
-            "text": "Top 5 (Python)",
-            "toolTip": "Top products computed by the Python module"
+            "text": "Top 5 products",
+            "toolTip": "Lists the 5 best-selling products and charts them. Code: Python module TopProducts"
           }
         },
         {
@@ -203,8 +203,8 @@
           "w": 160,
           "h": 28,
           "props": {
-            "text": "Check data (VBA)",
-            "toolTip": "Data quality check written in VBA"
+            "text": "Check && fix data",
+            "toolTip": "Finds missing sales reps, inconsistent region names and invalid amounts, and offers to fix them. Code: VBA module DataQuality"
           }
         },
         {
@@ -216,8 +216,8 @@
           "w": 160,
           "h": 28,
           "props": {
-            "text": "Targets (C#)",
-            "toolTip": "Revenue vs targets written in C#"
+            "text": "Revenue vs target",
+            "toolTip": "Compares each region's revenue with its yearly target. Code: C# module Targets"
           }
         },
         {
@@ -229,8 +229,8 @@
           "w": 156,
           "h": 28,
           "props": {
-            "text": "Insights (C++)",
-            "toolTip": "Analysis insights written in C++"
+            "text": "Insights && tips",
+            "toolTip": "Shows automatic findings and recommendations about the data. Code: C++ module Insights"
           }
         },
         {
@@ -522,7 +522,8 @@
           "w": 280,
           "h": 32,
           "props": {
-            "text": "Recalculate amount (Java)"
+            "text": "Recalculate amount",
+            "toolTip": "Amount = Quantity x Unit price for this record. Code: Java module Editor"
           }
         },
         {
@@ -569,7 +570,8 @@
           "w": 200,
           "h": 32,
           "props": {
-            "text": "Build report (JavaScript)"
+            "text": "Build report",
+            "toolTip": "Builds the report with KPIs, charts, tables and analysis. Code: JavaScript module Main"
           }
         },
         {

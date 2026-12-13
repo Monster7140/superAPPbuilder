@@ -11,6 +11,7 @@
 #include "databinder.h"
 #include "importer.h"
 #include "scripthost.h"
+#include "sheetbuilder.h"
 #include "widgetfactory.h"
 #include "xlsx.h"
 
@@ -80,6 +81,9 @@ bool AppRuntime::start(QString *error, const QString &databasePath, bool runScri
         if (error) *error = QStringLiteral("Cannot open database %1: %2").arg(dbPath, m_db->lastError());
         return false;
     }
+    QStringList sheetErrors;
+    if (m_db->query(QStringLiteral("SELECT 1 FROM _sgab_sheets LIMIT 1")).ok())
+        SheetBuilder::rebuildAll(*m_db, &sheetErrors);   // custom sheets always show the current source data
     m_binder = new DataBinder(m_db, false, this);
     connect(m_binder, &DataBinder::error, this, [this](const QString &e) { reportError(e); });
     buildForms();
@@ -87,6 +91,7 @@ bool AppRuntime::start(QString *error, const QString &databasePath, bool runScri
     m_scripts = new ScriptHost(this, this);
     connect(m_scripts, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
     connect(m_scripts, &ScriptHost::output, this, [this](const QString &t, bool err) { m_log << (err ? QStringLiteral("ERROR: ") : QString()) + t; });
+    foreach (const QString &e, sheetErrors) reportError(QStringLiteral("Custom sheet ") + e);
     if (runScripts) m_scripts->load(m_project.scripts);
 
     foreach (const FormModel &f, m_project.forms)
@@ -520,6 +525,13 @@ QStringList AppRuntime::importExcel(const QString &path, const QStringList &shee
     if (!problems.isEmpty()) {
         reportError(problems.join('\n'));
         if (error) *error = problems.join('\n');
+    }
+    // custom sheets built from the imported tables follow the new data
+    if (!tables.isEmpty() && !SheetBuilder::definitions(*m_db).isEmpty()) {
+        QStringList sheetErrors;
+        int n = SheetBuilder::rebuildAll(*m_db, &sheetErrors);
+        if (n > 0) print(QStringLiteral("Rebuilt %1 custom sheet(s)").arg(n));
+        foreach (const QString &e, sheetErrors) reportError(QStringLiteral("Custom sheet ") + e);
     }
     if (m_binder) m_binder->refreshAll();
     return tables;
