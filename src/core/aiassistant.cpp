@@ -1255,9 +1255,9 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             return a;
         }
         static const QRegularExpression analysisWords(QStringLiteral("analy|insight|recommend|quality|outlier|overview|summar|duplicate|"
-                                                                     "anomal|problem|issue|improve|suggest|review|check the data|explore"),
+                                                                     "anomal|problem|issue|improve|suggest|review|check the data|explore|analis|anali|reccom|recom"),
                                                       QRegularExpression::CaseInsensitiveOption);
-        if (intent == QLatin1String("analysis") && !analysisWords.match(a.question + QLatin1Char(' ') + a.understood).hasMatch()) {
+        if (intent == QLatin1String("analysis") && !analysisWords.match(AiText::applyCorrections(a.question, fixes)).hasMatch()) {
             // a plain question (a count, a total) must be answered with a query, not with a general analysis
             prevSql.clear();
             prevErr = QStringLiteral("this is a specific question, not a request for a general analysis: answer it with intent \"sql\" and one "
@@ -1310,6 +1310,23 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
         if (sql.isEmpty()) {
             prevSql = p.value(QStringLiteral("sql")).toString();
             prevErr = err;
+            continue;
+        }
+        static const QRegularExpression avgWord(QStringLiteral("averag|avg|mean|per (order|sale|item|row)|typical"), QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression maxWord(QStringLiteral("\\b(max|maximum|min|minimum|single|biggest order|largest order|per order)\\b"),
+                                                QRegularExpression::CaseInsensitiveOption);
+        static const QRegularExpression totalAsk(QStringLiteral("\\b(most|least|fewest)\\b.*\\b(sold|sell|sells|units|sales|revenue|amount|orders|quantity)\\b"),
+                                                 QRegularExpression::CaseInsensitiveOption);
+        const QString fixedQ = AiText::applyCorrections(a.question, fixes);
+        const bool usesAvg = sql.contains(QRegularExpression(QStringLiteral("\\bAVG\\s*\\("), QRegularExpression::CaseInsensitiveOption));
+        const bool usesMax = sql.contains(QRegularExpression(QStringLiteral("\\b(MAX|MIN)\\s*\\("), QRegularExpression::CaseInsensitiveOption))
+                             && sql.contains(QRegularExpression(QStringLiteral("\\bGROUP\\s+BY\\b"), QRegularExpression::CaseInsensitiveOption));
+        if (attempt < 2 && ((usesAvg && !avgWord.match(fixedQ).hasMatch())
+                            || (usesMax && totalAsk.match(fixedQ).hasMatch() && !maxWord.match(fixedQ).hasMatch()))) {
+            // small models like AVG or MAX for "sold the most units": the user asked for a total
+            prevSql = sql;
+            prevErr = QStringLiteral("the user asked for a total, not an average, maximum or minimum: use SUM (or COUNT) per group");
+            sql.clear();
             continue;
         }
         QStringList valueFixes, unknownNames;

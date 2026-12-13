@@ -222,6 +222,13 @@ private slots:
         QCOMPARE(int(a.status), int(AiAnswer::Answered));
         QVERIFY2(a.sql.contains("COUNT"), qPrintable(a.sql));
 
+        // AVG where the user asked for "most units": redone with SUM
+        a = ai.ask("which product sold the most units");
+        QCOMPARE(int(a.status), int(AiAnswer::Answered));
+        QVERIFY2(a.sql.contains("SUM"), qPrintable(a.sql));
+        QCOMPARE(a.result.rows.first().first().toString(),
+                 db.scalar("SELECT Product FROM Sales GROUP BY Product ORDER BY SUM(Quantity) DESC LIMIT 1").toString());
+
         // misspelled quoted names in the model's SQL are fixed
         a = ai.ask("count of orders by regoin");
         QCOMPARE(int(a.status), int(AiAnswer::Answered));
