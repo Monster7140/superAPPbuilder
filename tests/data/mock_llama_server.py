@@ -22,11 +22,11 @@ KEY = arg("--api-key", "")
 
 def plan(user):
     text = user.lower()
-    q = text
+    q = text.splitlines()[0]
     for line in text.splitlines():
         if line.startswith("the question with spelling fixed may be:"):
             q = line.split(":", 1)[1]
-    retry = "previous query failed" in text
+    retry = "previous query failed" in text or "not accepted" in text
 
     def out(intent, sql="", table="Sales", reason="", understood=None):
         return {"understood": understood or q.strip().capitalize(), "intent": intent, "table": table, "sql": sql, "reason": reason}
@@ -35,6 +35,8 @@ def plan(user):
         return out("off_topic", table="", reason="Not about the data.")
     if "profit margin" in q:
         return out("unanswerable", reason="There is no cost column, so profit margin cannot be computed.")
+    if "how many orders" in q and not retry:
+        return out("analysis", table="Sales")   # a small model may do this: the app must insist on SQL
     if "analy" in q or "recommend" in q:
         return out("analysis", table="sales")
     if "broken" in q and not retry:

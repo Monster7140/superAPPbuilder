@@ -217,6 +217,11 @@ private slots:
         QCOMPARE(int(a.status), int(AiAnswer::Answered));
         QVERIFY2(a.sql.contains("COUNT"), qPrintable(a.sql + " " + a.text));
 
+        // a plain count answered as "analysis" by the model is redone as a query
+        a = ai.ask("how many orders are there");
+        QCOMPARE(int(a.status), int(AiAnswer::Answered));
+        QVERIFY2(a.sql.contains("COUNT"), qPrintable(a.sql));
+
         // misspelled quoted names in the model's SQL are fixed
         a = ai.ask("count of orders by regoin");
         QCOMPARE(int(a.status), int(AiAnswer::Answered));

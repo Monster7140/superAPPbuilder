@@ -969,6 +969,10 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
         "Text values must be written exactly as listed (same spelling and capitals). Dates are text 'YYYY-MM-DD': use strftime('%Y', \"Date\") "
         "for the year and strftime('%Y-%m', \"Date\") for the month. Use ROUND(x, 2) for averages and money. Give every computed column a "
         "short alias. Use ORDER BY and LIMIT for top/bottom questions. Never change data.\n"
+        "  Words like most, highest, top, total, sold, how much, how many units mean SUM (or COUNT(*) for \"how many orders/rows\") per group; "
+        "use AVG only when the user says average or mean.\n"
+        "  If the question needs a value the data does not hold (for example profit, margin, cost or tax without such a column), use "
+        "intent \"unanswerable\"; never invent a formula from other columns.\n"
         "- \"reason\": one short sentence for the user: what you will compute, or why it is off topic / cannot be answered / what is unclear.\n\n"
         "Example: question \"totl amount by regoin\" -> {\"understood\":\"Total Amount by Region\",\"intent\":\"sql\",\"table\":\"Sales\","
         "\"sql\":\"SELECT \\\"Region\\\", ROUND(SUM(\\\"Amount\\\"), 2) AS \\\"Total_Amount\\\" FROM \\\"Sales\\\" GROUP BY \\\"Region\\\" ORDER BY "
@@ -987,8 +991,11 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
         }
         user += QStringLiteral("\nSpelling hints: %1.\nThe question with spelling fixed may be: %2").arg(hints.join(QStringLiteral("; ")), understood);
     }
-    if (!previousError.isEmpty())
-        user += QStringLiteral("\nYour previous query failed.\nQuery: %1\nSQLite error: %2\nWrite a corrected query.").arg(previousSql, previousError);
+    if (!previousError.isEmpty() && previousSql.isEmpty())
+        user += QStringLiteral("\nYour previous answer was not accepted: %1.").arg(previousError);
+    else if (!previousError.isEmpty())
+        user += QStringLiteral("\nYour previous query failed.\nQuery: %1\nSQLite error: %2\nWrite a corrected query, or use intent "
+                               "\"unanswerable\" if the data cannot answer it.").arg(previousSql, previousError);
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system) << msg(QStringLiteral("user"), user);
     QString content = m_engine->chat(messages, planSchema(), 500, error);
@@ -1010,9 +1017,10 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
 QString AiAssistant::explain(const QString &question, const QString &context, QString *error)
 {
     const QString system = QStringLiteral(
-        "You explain results from the user's own data in 1 to 3 short, plain sentences. Use ONLY the facts and numbers given; copy every "
-        "number exactly as written (you may add thousands separators). Do not calculate new numbers, do not round, do not guess, do not "
-        "add information that is not given. No markdown tables, no code.");
+        "You answer the user's question from results of their own data, in 1 or 2 short, plain sentences (up to 4 for an analysis). "
+        "Use ONLY the facts and numbers given; copy every number exactly as written (you may add thousands separators). Do not calculate "
+        "new numbers, do not round, do not guess, do not add information that is not given, and do not describe the query or how it was "
+        "computed. When there are many rows, name the top few and say the full list is in the table. No markdown, no code.");
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system) << msg(QStringLiteral("user"), QStringLiteral("Question: %1\n\n%2").arg(question, context));
     return m_engine->chat(messages, QJsonObject(), 300, error);
@@ -1246,6 +1254,16 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             a.text = reason.isEmpty() ? tr("The question is not clear. Please say which table or column you mean.") : reason;
             return a;
         }
+        static const QRegularExpression analysisWords(QStringLiteral("analy|insight|recommend|quality|outlier|overview|summar|duplicate|"
+                                                                     "anomal|problem|issue|improve|suggest|review|check the data|explore"),
+                                                      QRegularExpression::CaseInsensitiveOption);
+        if (intent == QLatin1String("analysis") && !analysisWords.match(a.question + QLatin1Char(' ') + a.understood).hasMatch()) {
+            // a plain question (a count, a total) must be answered with a query, not with a general analysis
+            prevSql.clear();
+            prevErr = QStringLiteral("this is a specific question, not a request for a general analysis: answer it with intent \"sql\" and one "
+                                     "SELECT query, or with intent \"unanswerable\" if no column holds what is asked");
+            continue;
+        }
         if (intent == QLatin1String("analysis")) {
             QString t = matchTable(cat.tables, a.table);
             if (t.isEmpty()) t = cat.tables.first();
@@ -1271,7 +1289,6 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             QString text = explain(a.question, QStringLiteral("Findings of the analysis of table %1:\n- %2").arg(t, facts.join(QStringLiteral("\n- "))), &err);
             QList<double> allowed = AiText::numbersIn(facts.join(QLatin1Char('\n')));
             allowed << AiText::numbersIn(a.question) << double(an.rows) << double(an.duplicateRows);
-            collectNumbers(an.toMap(), allowed);
             a.result = r;
             a.status = AiAnswer::Answered;
             QStringList bad;
@@ -1282,6 +1299,11 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
                 if (!bad.isEmpty()) a.note = tr("The AI wording used numbers that are not in the data (%1), so the findings are shown directly.").arg(bad.join(QStringLiteral(", ")));
             }
             a.verified = true;
+            return a;
+        }
+        if (p.value(QStringLiteral("sql")).toString().trimmed().isEmpty() && attempt > 0) {
+            a.status = AiAnswer::Unanswerable;
+            a.text = tr("This cannot be answered from the data. %1").arg(reason);
             return a;
         }
         sql = AiText::safeSql(p.value(QStringLiteral("sql")).toString(), &err);
