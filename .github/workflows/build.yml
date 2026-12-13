@@ -23,11 +23,12 @@ jobs:
         run: cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
       - name: Screenshots
         run: |
-          mkdir -p shots/work && cp examples/sales_manager.* shots/work/
+          mkdir -p shots/work && cp examples/* shots/work/
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --screenshots shots shots/work/sales_manager.sgab
       - name: Export the example as a stand-alone app and start it
         run: |
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab out/SalesManager
+          cp examples/sales_data.xlsx out/
           QT_QPA_PLATFORM=offscreen out/SalesManager --screenshot shots/exported_app.png
       - uses: actions/upload-artifact@v4
         with:
@@ -94,9 +95,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force shots/work, out | Out-Null
-          Copy-Item examples/sales_manager.* shots/work/
+          Copy-Item examples/* shots/work/
           Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots", "shots/work/sales_manager.sgab"
           Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "out/SalesManager.exe"
+          Copy-Item examples/sales_data.xlsx out/
           Start-Process -Wait -FilePath out/SalesManager.exe -ArgumentList "--screenshot", "shots/exported_app.png"
           Get-ChildItem shots, out | Out-Host
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }

@@ -520,11 +520,12 @@ void GaugeWidget::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    QRectF r = rect().adjusted(8, 8, -8, -8);
-    double titleH = m_title.isEmpty() ? 0 : qMin(22.0, r.height() * 0.18);
-    double side = qMin(r.width(), (r.height() - titleH) * 2.0 - 10);
+    QRectF r = rect().adjusted(6, 4, -6, -4);
+    double titleH = m_title.isEmpty() ? 0 : qMin(20.0, r.height() * 0.2);
+    double textH = qMax(14.0, qMin(26.0, r.height() * 0.2));
+    double side = qMin(r.width(), (r.height() - titleH - textH) * 2.0);
     if (side < 20) side = 20;
-    double thick = qMax(6.0, side * 0.12);
+    double thick = qMax(5.0, side * 0.11);
     QRectF arc(r.center().x() - side / 2 + thick / 2, r.top() + titleH + thick / 2, side - thick, side - thick);
     double frac = qBound(0.0, (m_value - m_min) / (m_max - m_min), 1.0);
     QPen bg(QColor(0xE5, 0xE8, 0xEB), thick, Qt::SolidLine, Qt::FlatCap);
@@ -551,11 +552,11 @@ void GaugeWidget::paintEvent(QPaintEvent *)
         p.drawText(QRectF(r.left(), r.top(), r.width(), titleH), Qt::AlignCenter, m_title);
     }
     f.setBold(true);
-    f.setPointSizeF(qMax(8.0, side / 9));
+    f.setPixelSize(int(qMax(10.0, textH * 0.8)));
     p.setFont(f);
     p.setPen(c.darker(120));
     QString txt = QLocale::c().toString(m_value, 'f', m_decimals) + m_suffix;
-    p.drawText(QRectF(r.left(), centre.y() + 2, r.width(), qMax(16.0, side / 6)), Qt::AlignHCenter | Qt::AlignTop, txt);
+    p.drawText(QRectF(r.left(), centre.y() + thick / 3, r.width(), textH), Qt::AlignHCenter | Qt::AlignVCenter, txt);
     QFont sf = font();
     sf.setPointSizeF(qMax(6.5, sf.pointSizeF() - 1));
     p.setFont(sf);

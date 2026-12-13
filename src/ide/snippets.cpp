@@ -267,6 +267,99 @@ QList<Snippet> forLanguage(const QString &lang)
                "}\n"
                "// timer1.start(5000);\n");
     }
+    // ---- UI built by code, spreadsheets, custom sheets, macros
+    if (lang == QLatin1String("python")) {
+        l << S("UI by code: create, change, move and remove widgets",
+               "b = app.createWidget('Button', 'btnNew', 20, 20, 140, 32, {'text': 'Created by code'})\n"
+               "b.fontSize = 12\n"
+               "b.x = 200                      # move\n"
+               "k = app.createWidget('KpiCard', 'kpiRows', 20, 70, 180, 90, {'title': 'Rows', 'bindQuery': 'SELECT COUNT(*) FROM Sales'})\n"
+               "app.removeWidget('btnOld')\n"
+               "def btnNew_clicked():\n"
+               "    print('the new button works')\n")
+          << S("Spreadsheet: show Excel files (every tab) and edit cells",
+               "ss = app.createWidget('Spreadsheet', 'ss1', 10, 10, 600, 320)\n"
+               "ss.load(['C:/data/budget.xlsx', 'C:/data/staff.xlsx'])\n"
+               "ss.selectSheet('Budget')\n"
+               "print(ss.cell('B2'), ss.rowCount())\n"
+               "ss.setCell(2, 4, 999)          # row 2, column D\n"
+               "ss.toTable('Budget2026', 'Budget')   # sheet -> SQLite table\n"
+               "ss.save('C:/data/budget_new.xlsx')\n")
+          << S("Custom sheet: build a new sheet from imported data",
+               "db.buildSheet({'name': 'RegionSummary', 'from': 'Sales',\n"
+               "    'joins': [{'table': 'Targets', 'on': 'Region = Region'}],\n"
+               "    'columns': [{'expr': '[Sales.Region]'}, {'title': 'Revenue', 'expr': '=ROUND(SUM([Amount]), 2)'},\n"
+               "                {'title': 'Target', 'expr': '=MAX([Q1] + [Q2] + [Q3] + [Q4])'}],\n"
+               "    'filter': '[Amount] > 0', 'sort': 'Revenue desc'})\n"
+               "grid1.setTable('RegionSummary')\n");
+    } else if (lang == QLatin1String("vba")) {
+        l << S("Macro: fill a column on a sheet (Range / Cells / End(xlUp))",
+               "Sub FillTotals()\n"
+               "    Dim ws, r, lastRow\n"
+               "    Set ws = Worksheets(\"Budget\")      ' a Spreadsheet tab or a table / custom sheet\n"
+               "    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row\n"
+               "    For r = 2 To lastRow\n"
+               "        ws.Cells(r, 4) = ws.Cells(r, 2).Value + ws.Cells(r, 3).Value\n"
+               "    Next r\n"
+               "    ws.Range(\"A\" & (lastRow + 1)).Value = \"Total\"\n"
+               "End Sub\n")
+          << S("Macro: loop over a range with For Each",
+               "Sub SumColumn()\n"
+               "    Dim c, total\n"
+               "    For Each c In ActiveSheet.Range(\"B2:B100\")\n"
+               "        If c.Value <> \"\" Then total = total + c.Value\n"
+               "    Next c\n"
+               "    MsgBox \"Total: \" & total\n"
+               "End Sub\n")
+          << S("UI by code: create, change, move and remove widgets",
+               "Sub btnBuild_Click()\n"
+               "    Dim b\n"
+               "    Set b = app.CreateWidget(\"Button\", \"btnNew\", 20, 20, 140, 32)\n"
+               "    b.Text = \"Created by code\"\n"
+               "    b.FontSize = 12\n"
+               "    b.Left = 200\n"
+               "    app.RemoveWidget \"btnOld\"\n"
+               "End Sub\n"
+               "Sub btnNew_Click()\n"
+               "    MsgBox \"The new button works\"\n"
+               "End Sub\n")
+          << S("Custom sheet: rebuild after new Excel data",
+               "Sub RefreshSheets()\n"
+               "    db.RebuildSheets\n"
+               "    app.Refresh\n"
+               "End Sub\n")
+          << S("Run another macro",
+               "Sub RunAll()\n"
+               "    Application.Run \"FillTotals\"\n"
+               "End Sub\n");
+    } else if (lang == QLatin1String("javascript")) {
+        l << S("UI by code: create, change, move and remove widgets",
+               "var b = app.createWidget('Button', 'btnNew', 20, 20, 140, 32, { text: 'Created by code' });\n"
+               "b.fontSize = 12;\n"
+               "b.x = 200;                       // move\n"
+               "app.createWidget({ type: 'Gauge', name: 'gRate', x: 20, y: 70, width: 200, height: 140, title: 'Rate', bindQuery: 'SELECT 72' });\n"
+               "app.removeWidget('btnOld');\n"
+               "function btnNew_clicked() { print('the new button works'); }\n")
+          << S("Spreadsheet: show Excel files (every tab) and edit cells",
+               "var ss = app.createWidget('Spreadsheet', 'ss1', 10, 10, 600, 320);\n"
+               "ss.load(['C:/data/budget.xlsx', 'C:/data/staff.xlsx']);\n"
+               "ss.selectSheet('Budget');\n"
+               "print(ss.cell('B2') + ' / ' + ss.rowCount());\n"
+               "ss.setCell(2, 4, 999);          // row 2, column D\n"
+               "ss.toTable('Budget2026', 'Budget');\n"
+               "ss.save('C:/data/budget_new.xlsx');\n")
+          << S("Custom sheet: build a new sheet from imported data",
+               "db.buildSheet({ name: 'RegionSummary', from: 'Sales',\n"
+               "  joins: [{ table: 'Targets', on: 'Region = Region' }],\n"
+               "  columns: [{ expr: '[Sales.Region]' }, { title: 'Revenue', expr: '=ROUND(SUM([Amount]), 2)' },\n"
+               "            { title: 'Target', expr: '=MAX([Q1] + [Q2] + [Q3] + [Q4])' }],\n"
+               "  filter: '[Amount] > 0', sort: 'Revenue desc' });\n"
+               "grid1.setTable('RegionSummary');\n")
+          << S("Excel object model: Range / Cells like VBA",
+               "var ws = Worksheets('Budget');\n"
+               "var last = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row;\n"
+               "for (var r = 2; r <= last; r++) ws.Cells(r, 4).Value = ws.Cells(r, 2).Value + ws.Cells(r, 3).Value;\n");
+    }
     return l;
 }
 

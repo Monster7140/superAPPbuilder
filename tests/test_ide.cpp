@@ -294,7 +294,7 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(w.openProject(tmp.filePath("s.sgab")));
-        QCOMPARE(w.project().forms.size(), 3);
+        QCOMPARE(w.project().forms.size(), 4);
         QVERIFY(w.checkScripts());
         // the designer previews real data
         DesignerCanvas *c = w.canvas("Dashboard");

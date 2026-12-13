@@ -619,13 +619,152 @@
           "props": {}
         }
       ]
+    },
+    {
+      "name": "Sheets",
+      "title": "Sheets and macros",
+      "width": 1180,
+      "height": 760,
+      "background": "",
+      "widgets": [
+        {
+          "id": "w0046",
+          "type": "Label",
+          "name": "lblSheetsTitle",
+          "x": 24,
+          "y": 12,
+          "w": 700,
+          "h": 28,
+          "props": {
+            "text": "The source workbook shown directly, a custom sheet built from it, and a VBA macro",
+            "fontSize": 12,
+            "bold": true
+          }
+        },
+        {
+          "id": "w0047",
+          "type": "Spreadsheet",
+          "name": "ssWorkbook",
+          "x": 24,
+          "y": 48,
+          "w": 560,
+          "h": 330,
+          "props": {
+            "filePath": "sales_data.xlsx",
+            "editable": true,
+            "toolTip": "sales_data.xlsx as it is: every tab, merged cells, editable"
+          }
+        },
+        {
+          "id": "w0048",
+          "type": "Label",
+          "name": "lblSummary",
+          "x": 600,
+          "y": 48,
+          "w": 556,
+          "h": 24,
+          "props": {
+            "text": "Custom sheet RegionSummary (Sales joined with Targets, built with formulas)",
+            "bold": true
+          }
+        },
+        {
+          "id": "w0049",
+          "type": "Spreadsheet",
+          "name": "ssSummary",
+          "x": 600,
+          "y": 76,
+          "w": 556,
+          "h": 196,
+          "props": {
+            "bindTable": "RegionSummary",
+            "editable": false
+          }
+        },
+        {
+          "id": "w0050",
+          "type": "Button",
+          "name": "btnMarkTargets",
+          "x": 600,
+          "y": 284,
+          "w": 200,
+          "h": 32,
+          "props": {
+            "text": "Mark targets (macro)",
+            "action": "runMacro",
+            "actionArg": "MarkTargets",
+            "toolTip": "Runs the VBA macro MarkTargets: loops over the custom sheet with Cells()/Range() and writes the Status column"
+          }
+        },
+        {
+          "id": "w0051",
+          "type": "Button",
+          "name": "btnRebuildSheets",
+          "x": 812,
+          "y": 284,
+          "w": 200,
+          "h": 32,
+          "props": {
+            "text": "Rebuild custom sheets",
+            "action": "rebuildSheets",
+            "toolTip": "Re-runs every custom sheet definition on the current data"
+          }
+        },
+        {
+          "id": "w0052",
+          "type": "Gauge",
+          "name": "gaugeTarget",
+          "x": 1020,
+          "y": 270,
+          "w": 136,
+          "h": 116,
+          "props": {
+            "title": "% of target",
+            "maximum": 150.0,
+            "suffix": "%",
+            "bindQuery": "SELECT ROUND(100.0 * (SELECT SUM(Amount) FROM Sales) / (SELECT SUM(Q1 + Q2 + Q3 + Q4) FROM Targets), 1)"
+          }
+        },
+        {
+          "id": "w0053",
+          "type": "PivotTable",
+          "name": "pivotRegionCategory",
+          "x": 24,
+          "y": 392,
+          "w": 700,
+          "h": 348,
+          "props": {
+            "bindTable": "Sales",
+            "rowField": "Region",
+            "columnField": "Category",
+            "valueField": "Amount",
+            "aggregate": "sum",
+            "decimals": 0,
+            "showTotals": true
+          }
+        },
+        {
+          "id": "w0054",
+          "type": "TreeView",
+          "name": "treeRegions",
+          "x": 740,
+          "y": 392,
+          "w": 416,
+          "h": 348,
+          "props": {
+            "bindTable": "Sales",
+            "groupColumns": "Region, Sales_Rep",
+            "valueField": "Amount"
+          }
+        }
+      ]
     }
   ],
   "scripts": [
     {
       "name": "Main",
       "language": "javascript",
-      "code": "// Main module (JavaScript). Widgets are available by name; app, db, excel, analysis, report are built in.\n\nfunction Dashboard_load() {\n    fillRegions();\n    print(\"Welcome! \" + db.count(\"Sales\") + \" orders loaded from Excel into SQLite.\");\n}\n\nfunction fillRegions() {\n    var items = [\"(All)\"];\n    var rows = db.query(\"SELECT DISTINCT Region FROM Sales WHERE Region IS NOT NULL ORDER BY Region\");\n    for (var i = 0; i < rows.length; i++) items.push(rows[i].Region);\n    cboRegion.setItems(items);\n}\n\n// Filter the grid and the category chart by region\nfunction cboRegion_changed(value) {\n    var where = (value === \"(All)\" || value === \"\") ? \"\" : \"Region = '\" + value.replace(/'/g, \"''\") + \"'\";\n    gridSales.setFilter(where);\n    chartCategory.setQuery(\"SELECT Category, SUM(Amount) FROM Sales\" + (where ? \" WHERE \" + where : \"\") + \" GROUP BY Category\");\n    app.setStatus(value === \"(All)\" ? \"All regions\" : \"Region: \" + value + \" (\" + db.count(\"Sales\", where) + \" orders)\");\n}\n\nfunction gridSales_selected(row) {\n    if (row) app.setStatus(\"Order \" + row.Order_ID + \": \" + row.Product + \" x \" + row.Quantity + \" = \" + row.Amount);\n}\n\nfunction btnImport_imported(tables) {\n    fillRegions();\n    print(\"Imported: \" + tables);\n}\n\nfunction btnBuildReport_clicked() {\n    report.clear();\n    report.title(\"Sales performance\");\n    report.kpi(\"Revenue\", \"$ \" + Math.round(db.scalar(\"SELECT SUM(Amount) FROM Sales\")).toLocaleString());\n    report.kpi(\"Orders\", db.count(\"Sales\"));\n    report.kpi(\"Regions\", db.scalar(\"SELECT COUNT(DISTINCT Region) FROM Sales\"));\n    report.chart(\"SELECT Region, SUM(Amount) FROM Sales GROUP BY Region ORDER BY 2 DESC\", \"bar\", \"Revenue by region\");\n    report.chart(\"SELECT substr(Date, 1, 7) AS Month, SUM(Amount) FROM Sales GROUP BY Month ORDER BY Month\", \"line\", \"Revenue by month\");\n    report.table(\"SELECT Product, COUNT(*) AS Orders, ROUND(SUM(Amount), 2) AS Revenue FROM Sales GROUP BY Product ORDER BY Revenue DESC\", \"Products\");\n    report.analysis(\"Sales\");\n    report.showIn(\"reportView1\");\n    print(\"Report built.\");\n}\n\nfunction btnSavePdf_clicked() {\n    var path = app.saveFile(\"PDF (*.pdf)\", \"sales_report.pdf\");\n    if (path) {\n        if (report.toHtml() === \"\") btnBuildReport_clicked();\n        report.savePdf(path);\n        app.message(\"Saved \" + path);\n    }\n}\n\nfunction btnExportSummary_clicked() {\n    var path = app.saveFile(\"Excel (*.xlsx)\", \"sales_summary.xlsx\");\n    if (!path) return;\n    excel.writeSheets(path, {\n        \"By region\": db.table(\"SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Revenue FROM Sales GROUP BY Region\"),\n        \"By product\": db.table(\"SELECT Product, SUM(Quantity) AS Units, SUM(Amount) AS Revenue FROM Sales GROUP BY Product\"),\n        \"Missing rep\": db.table(\"SELECT * FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''\")\n    });\n    app.message(\"Summary workbook saved:\\n\" + path);\n}\n"
+      "code": "// Main module (JavaScript). Widgets are available by name; app, db, excel, analysis, report are built in.\n\nfunction Dashboard_load() {\n    fillRegions();\n    if (!db.hasTable(\"RegionSummary\")) buildSummarySheet();\n    print(\"Welcome! \" + db.count(\"Sales\") + \" orders loaded from Excel into SQLite.\");\n}\n\n// A custom sheet designed from the imported data (also possible in Data > Design custom sheet...).\n// It is stored in the database and rebuilt automatically when the data changes.\nfunction buildSummarySheet() {\n    db.buildSheet({\n        name: \"RegionSummary\", from: \"Sales\",\n        joins: [{ table: \"Targets\", on: \"Region = Region\" }],\n        columns: [\n            { expr: \"[Sales.Region]\" },\n            { title: \"Orders\", expr: \"=COUNT()\" },\n            { title: \"Revenue\", expr: \"=ROUND(SUM([Amount]), 0)\" },\n            { title: \"Target\", expr: \"=MAX([Q1] + [Q2] + [Q3] + [Q4])\" },\n            { title: \"Status\", expr: \"=\\\"-\\\"\" }\n        ],\n        sort: \"Revenue desc\"\n    });\n}\nfunction fillRegions() {\n    var items = [\"(All)\"];\n    var rows = db.query(\"SELECT DISTINCT Region FROM Sales WHERE Region IS NOT NULL ORDER BY Region\");\n    for (var i = 0; i < rows.length; i++) items.push(rows[i].Region);\n    cboRegion.setItems(items);\n}\n\n// Filter the grid and the category chart by region\nfunction cboRegion_changed(value) {\n    var where = (value === \"(All)\" || value === \"\") ? \"\" : \"Region = '\" + value.replace(/'/g, \"''\") + \"'\";\n    gridSales.setFilter(where);\n    chartCategory.setQuery(\"SELECT Category, SUM(Amount) FROM Sales\" + (where ? \" WHERE \" + where : \"\") + \" GROUP BY Category\");\n    app.setStatus(value === \"(All)\" ? \"All regions\" : \"Region: \" + value + \" (\" + db.count(\"Sales\", where) + \" orders)\");\n}\n\nfunction gridSales_selected(row) {\n    if (row) app.setStatus(\"Order \" + row.Order_ID + \": \" + row.Product + \" x \" + row.Quantity + \" = \" + row.Amount);\n}\n\nfunction btnImport_imported(tables) {\n    fillRegions();\n    print(\"Imported: \" + tables);\n}\n\nfunction btnBuildReport_clicked() {\n    report.clear();\n    report.title(\"Sales performance\");\n    report.kpi(\"Revenue\", \"$ \" + Math.round(db.scalar(\"SELECT SUM(Amount) FROM Sales\")).toLocaleString());\n    report.kpi(\"Orders\", db.count(\"Sales\"));\n    report.kpi(\"Regions\", db.scalar(\"SELECT COUNT(DISTINCT Region) FROM Sales\"));\n    report.chart(\"SELECT Region, SUM(Amount) FROM Sales GROUP BY Region ORDER BY 2 DESC\", \"bar\", \"Revenue by region\");\n    report.chart(\"SELECT substr(Date, 1, 7) AS Month, SUM(Amount) FROM Sales GROUP BY Month ORDER BY Month\", \"line\", \"Revenue by month\");\n    report.table(\"SELECT Product, COUNT(*) AS Orders, ROUND(SUM(Amount), 2) AS Revenue FROM Sales GROUP BY Product ORDER BY Revenue DESC\", \"Products\");\n    report.analysis(\"Sales\");\n    report.showIn(\"reportView1\");\n    print(\"Report built.\");\n}\n\nfunction btnSavePdf_clicked() {\n    var path = app.saveFile(\"PDF (*.pdf)\", \"sales_report.pdf\");\n    if (path) {\n        if (report.toHtml() === \"\") btnBuildReport_clicked();\n        report.savePdf(path);\n        app.message(\"Saved \" + path);\n    }\n}\n\nfunction btnExportSummary_clicked() {\n    var path = app.saveFile(\"Excel (*.xlsx)\", \"sales_summary.xlsx\");\n    if (!path) return;\n    excel.writeSheets(path, {\n        \"By region\": db.table(\"SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Revenue FROM Sales GROUP BY Region\"),\n        \"By product\": db.table(\"SELECT Product, SUM(Quantity) AS Units, SUM(Amount) AS Revenue FROM Sales GROUP BY Product\"),\n        \"Missing rep\": db.table(\"SELECT * FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''\")\n    });\n    app.message(\"Summary workbook saved:\\n\" + path);\n}\n"
     },
     {
       "name": "TopProducts",
@@ -651,6 +790,11 @@
       "name": "Insights",
       "language": "cpp",
       "code": "// C++ module: fills the insights list from the analysis engine.\n#include <iostream>\n#include <vector>\n#include <string>\nusing namespace std;\n\nvoid btnInsights_clicked() {\n    app.showForm(\"Reports\");\n    lstInsights->clear();\n    auto insights = analysis.insights(\"Sales\");\n    for (auto s : insights) lstInsights->addItem(s);\n    auto recs = analysis.recommendations(\"Sales\");\n    for (auto r : recs) lstInsights->addItem(\"[\" + r[\"severity\"] + \"] \" + r[\"message\"]);\n    cout << \"Insights: \" << insights.size() << \", recommendations: \" << recs.size() << endl;\n}\n"
+    },
+    {
+      "name": "SheetMacros",
+      "language": "vba",
+      "code": "' VBA macros working on sheets like in Excel.\n' Worksheets(\"name\") is a tab of a Spreadsheet widget or a table (imported or custom sheet).\nSub MarkTargets()\n    Dim ws, r, lastRow, ok\n    Set ws = Worksheets(\"RegionSummary\")\n    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row\n    ok = 0\n    For r = 2 To lastRow\n        If ws.Cells(r, 4).Value = \"\" Then\n            ws.Cells(r, 5) = \"no target\"\n        ElseIf ws.Cells(r, 3).Value >= ws.Cells(r, 4).Value Then\n            ws.Cells(r, 5) = \"OK\"\n            ok = ok + 1\n        Else\n            ws.Cells(r, 5) = \"BELOW \" & Format(ws.Cells(r, 3).Value / ws.Cells(r, 4).Value * 100, \"0\") & \"%\"\n        End If\n    Next r\n    app.SetStatus ok & \" of \" & (lastRow - 1) & \" regions reached their target\"\nEnd Sub\n"
     }
   ]
 }

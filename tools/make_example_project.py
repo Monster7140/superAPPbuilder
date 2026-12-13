@@ -83,9 +83,26 @@ js = r'''// Main module (JavaScript). Widgets are available by name; app, db, ex
 
 function Dashboard_load() {
     fillRegions();
+    if (!db.hasTable("RegionSummary")) buildSummarySheet();
     print("Welcome! " + db.count("Sales") + " orders loaded from Excel into SQLite.");
 }
 
+// A custom sheet designed from the imported data (also possible in Data > Design custom sheet...).
+// It is stored in the database and rebuilt automatically when the data changes.
+function buildSummarySheet() {
+    db.buildSheet({
+        name: "RegionSummary", from: "Sales",
+        joins: [{ table: "Targets", on: "Region = Region" }],
+        columns: [
+            { expr: "[Sales.Region]" },
+            { title: "Orders", expr: "=COUNT()" },
+            { title: "Revenue", expr: "=ROUND(SUM([Amount]), 0)" },
+            { title: "Target", expr: "=MAX([Q1] + [Q2] + [Q3] + [Q4])" },
+            { title: "Status", expr: "=\"-\"" }
+        ],
+        sort: "Revenue desc"
+    });
+}
 function fillRegions() {
     var items = ["(All)"];
     var rows = db.query("SELECT DISTINCT Region FROM Sales WHERE Region IS NOT NULL ORDER BY Region");
@@ -250,11 +267,52 @@ void btnInsights_clicked() {
 }
 '''
 
+macros = r'''' VBA macros working on sheets like in Excel.
+' Worksheets("name") is a tab of a Spreadsheet widget or a table (imported or custom sheet).
+Sub MarkTargets()
+    Dim ws, r, lastRow, ok
+    Set ws = Worksheets("RegionSummary")
+    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
+    ok = 0
+    For r = 2 To lastRow
+        If ws.Cells(r, 4).Value = "" Then
+            ws.Cells(r, 5) = "no target"
+        ElseIf ws.Cells(r, 3).Value >= ws.Cells(r, 4).Value Then
+            ws.Cells(r, 5) = "OK"
+            ok = ok + 1
+        Else
+            ws.Cells(r, 5) = "BELOW " & Format(ws.Cells(r, 3).Value / ws.Cells(r, 4).Value * 100, "0") & "%"
+        End If
+    Next r
+    app.SetStatus ok & " of " & (lastRow - 1) & " regions reached their target"
+End Sub
+'''
+
+sheets = {
+    "name": "Sheets", "title": "Sheets and macros", "width": 1180, "height": 760, "background": "",
+    "widgets": [
+        W("Label", "lblSheetsTitle", 24, 12, 700, 28, text="The source workbook shown directly, a custom sheet built from it, and a VBA macro", fontSize=12, bold=True),
+        W("Spreadsheet", "ssWorkbook", 24, 48, 560, 330, filePath="sales_data.xlsx", editable=True,
+          toolTip="sales_data.xlsx as it is: every tab, merged cells, editable"),
+        W("Label", "lblSummary", 600, 48, 556, 24, text="Custom sheet RegionSummary (Sales joined with Targets, built with formulas)", bold=True),
+        W("Spreadsheet", "ssSummary", 600, 76, 556, 196, bindTable="RegionSummary", editable=False),
+        W("Button", "btnMarkTargets", 600, 284, 200, 32, text="Mark targets (macro)", action="runMacro", actionArg="MarkTargets",
+          toolTip="Runs the VBA macro MarkTargets: loops over the custom sheet with Cells()/Range() and writes the Status column"),
+        W("Button", "btnRebuildSheets", 812, 284, 200, 32, text="Rebuild custom sheets", action="rebuildSheets",
+          toolTip="Re-runs every custom sheet definition on the current data"),
+        W("Gauge", "gaugeTarget", 1020, 270, 136, 116, title="% of target", maximum=150.0, suffix="%",
+          bindQuery="SELECT ROUND(100.0 * (SELECT SUM(Amount) FROM Sales) / (SELECT SUM(Q1 + Q2 + Q3 + Q4) FROM Targets), 1)"),
+        W("PivotTable", "pivotRegionCategory", 24, 392, 700, 348, bindTable="Sales", rowField="Region", columnField="Category",
+          valueField="Amount", aggregate="sum", decimals=0, showTotals=True),
+        W("TreeView", "treeRegions", 740, 392, 416, 348, bindTable="Sales", groupColumns="Region, Sales_Rep", valueField="Amount"),
+    ],
+}
+
 project = {
     "format": "sgab-project", "formatVersion": 1,
     "name": "Sales Manager", "version": "1.0", "author": "Super GUI App Builder example",
     "database": "sales_manager.db", "startForm": "Dashboard", "showFormTabs": True, "showConsole": False,
-    "forms": [dashboard, editor, reports],
+    "forms": [dashboard, editor, reports, sheets],
     "scripts": [
         {"name": "Main", "language": "javascript", "code": js},
         {"name": "TopProducts", "language": "python", "code": py},
@@ -262,6 +320,7 @@ project = {
         {"name": "Targets", "language": "csharp", "code": cs},
         {"name": "Editor", "language": "java", "code": java},
         {"name": "Insights", "language": "cpp", "code": cpp},
+        {"name": "SheetMacros", "language": "vba", "code": macros},
     ],
 }
 

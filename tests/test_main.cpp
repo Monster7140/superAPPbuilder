@@ -842,7 +842,7 @@ private slots:
         AppRuntime *rt = new AppRuntime(p);
         rt->setHeadless(true);
         QVERIFY2(rt->start(&err, db), qPrintable(err));
-        QCOMPARE(rt->formNames().size(), 3);
+        QCOMPARE(rt->formNames().size(), 4);
         // the sample data has dirty region names ("east ", "south ") that the VBA check fixes
         QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 7);
         // filter by region (JavaScript)
@@ -870,6 +870,20 @@ private slots:
         QVERIFY(rt->scripts()->dispatch("btnInsights", "clicked"));
         QVERIFY(WidgetAdapter::items(rt->widget("lstInsights")).size() > 2);
         QCOMPARE(rt->currentForm(), QStringLiteral("Reports"));
+        // Sheets form: the source workbook shown directly, a custom sheet, a VBA macro on it
+        SpreadsheetWidget *wbView = qobject_cast<SpreadsheetWidget *>(rt->widget("ssWorkbook"));
+        QVERIFY(wbView && wbView->sheetCount() >= 2);
+        QVERIFY(wbView->sheetNames().contains("Sales"));
+        qobject_cast<QPushButton *>(rt->widget("btnRebuildSheets"))->click();       // regions were cleaned above
+        QCOMPARE(rt->database()->scalar("SELECT COUNT(*) FROM RegionSummary").toInt(), 4);
+        qobject_cast<QPushButton *>(rt->widget("btnMarkTargets"))->click();         // VBA macro
+        QVERIFY2(rt->database()->scalar("SELECT COUNT(*) FROM RegionSummary WHERE Status = '-'").toInt() == 0, qPrintable(rt->outputLog().join("\n")));
+        QVERIFY(rt->database()->scalar("SELECT COUNT(*) FROM RegionSummary WHERE Status = 'OK' OR Status LIKE 'BELOW%' OR Status = 'no target'").toInt() == 4);
+        SpreadsheetWidget *sumView = qobject_cast<SpreadsheetWidget *>(rt->widget("ssSummary"));
+        QVERIFY(sumView && sumView->rowCount(0) == 5);
+        QVERIFY(sumView->cell(0, 1, 4).toString() != QStringLiteral("-"));
+        QVERIFY(qobject_cast<GaugeWidget *>(rt->widget("gaugeTarget"))->value() > 10);
+        QVERIFY(qobject_cast<PivotTableWidget *>(rt->widget("pivotRegionCategory"))->rowCount() == 5);
         // JavaScript report into the report view
         QVERIFY(rt->scripts()->dispatch("btnBuildReport", "clicked"));
         QVERIFY(qobject_cast<QTextBrowser *>(rt->widget("reportView1"))->toHtml().contains("Sales performance"));

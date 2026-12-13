@@ -22,6 +22,7 @@
 #include <QTableWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <algorithm>
 
 static QPushButton *btn(const QString &text, QWidget *parent, const QString &tip = QString())
 {

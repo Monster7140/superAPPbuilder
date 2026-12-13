@@ -815,10 +815,16 @@ function __spreadsheets() {
     for (var i = 0; i < names.length; i++) { var w = app.widget(names[i]); if (w && w.type === 'Spreadsheet') out.push(w); }
     return out;
 }
+function __sheetOf(widget, index) {
+    // a Spreadsheet bound to a table shows that table: macros write to the table itself
+    var bound = widget.get('bindTable');
+    if (bound && !widget.get('filePath')) return new Worksheet(new __TableSheet(String(bound)));
+    return new Worksheet(new __WidgetSheet(widget, index));
+}
 function Worksheets(which) {
     var sheets = __spreadsheets();
     if (typeof which === 'number') {
-        if (sheets.length && which >= 1 && which <= sheets[0].sheets().length) return new Worksheet(new __WidgetSheet(sheets[0], which));
+        if (sheets.length && which >= 1 && which <= sheets[0].sheets().length) return __sheetOf(sheets[0], which);
         var tables = db.tables();
         if (which >= 1 && which <= tables.length) return new Worksheet(new __TableSheet(tables[which - 1]));
         throw new Error('Worksheets(' + which + '): no such sheet');
@@ -828,7 +834,7 @@ function Worksheets(which) {
         var tabs = sheets[s].sheets();
         for (var t = 0; t < tabs.length; t++) {
             var tab = String(tabs[t]).toLowerCase();
-            if (tab === lower || tab.split(' / ').pop() === lower) return new Worksheet(new __WidgetSheet(sheets[s], t + 1));
+            if (tab === lower || tab.split(' / ').pop() === lower) return __sheetOf(sheets[s], t + 1);
         }
     }
     var all = db.tables();
@@ -841,7 +847,7 @@ function __activeWorksheet() {
     var sheets = __spreadsheets();
     for (var i = 0; i < sheets.length; i++) {
         var idx = Number(sheets[i].currentIndex);
-        if (sheets[i].sheets().length) return new Worksheet(new __WidgetSheet(sheets[i], (idx >= 0 ? idx : 0) + 1));
+        if (sheets[i].sheets().length) return __sheetOf(sheets[i], (idx >= 0 ? idx : 0) + 1);
     }
     throw new Error('ActiveSheet: there is no Spreadsheet widget with a sheet (use Worksheets("name") for tables)');
 }

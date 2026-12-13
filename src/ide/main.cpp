@@ -1,4 +1,10 @@
 #include "mainwindow.h"
+#include "scripthost.h"
+#include "layoutcodepanel.h"
+#include "sheetbuilderdialog.h"
+#include "sheetbuilder.h"
+#include <QJsonDocument>
+#include <QFile>
 #include "codepanel.h"
 #include "codeeditor.h"
 #include "database.h"
@@ -45,6 +51,7 @@ static void usage()
                         << "  SuperGUIAppBuilder [project.sgab]            open the designer\n"
                         << "  SuperGUIAppBuilder --run project.sgab        run an app without the designer\n"
                         << "  SuperGUIAppBuilder --import-excel book.xlsx data.db [--append]   import every sheet into SQLite\n"
+                        << "  SuperGUIAppBuilder --build-sheet data.db sheet.json   build a custom sheet from a JSON definition\n"
                         << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe]   export a stand-alone app\n"
                         << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n";
 }
@@ -109,11 +116,65 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
 
     if (DesignerCanvas *c = w.currentCanvas()) save(c->grabForm(), dir, QStringLiteral("form_preview.png"));
 
+    // two-way layout code: the form as code next to the designer
+    w.setDesignSplit(520, 420);
+    w.codeTabs()->setCurrentWidget(w.layoutCodePanel());
+    QApplication::processEvents();
+    save(w.grab().toImage(), dir, QStringLiteral("layout_code.png"));
+    w.codeTabs()->setCurrentWidget(w.codePanel());
+    w.setDesignSplit(560, 300);
+
+    // custom sheet designer
+    {
+        SheetBuilderDialog d(w.database(), &w, QStringLiteral("RegionSummary"));
+        d.resize(1280, 760);
+        d.show();
+        d.preview();
+        QApplication::processEvents();
+        save(d.grab().toImage(), dir, QStringLiteral("sheet_builder.png"));
+        d.close();
+    }
+    // import options for irregular sheets
+    {
+        ImportDialog d(w.database(), &w);
+        QString book = QFileInfo(projectPath).absoluteDir().filePath(QStringLiteral("sales_data.xlsx"));
+        if (QFileInfo::exists(book)) d.addFiles(QStringList() << book);
+        d.resize(1100, 720);
+        d.show();
+        QApplication::processEvents();
+        save(d.grab().toImage(), dir, QStringLiteral("import_options.png"));
+        d.close();
+    }
+
     RuntimeWindow *rw = w.runApp();
     if (rw) {
         rw->resize(1240, 860);
         QApplication::processEvents();
         save(rw->grab().toImage(), dir, QStringLiteral("running_app.png"));
+        // Sheets form: workbook shown directly, custom sheet, macro result, pivot, tree
+        if (rw->runtime()->formNames().contains(QStringLiteral("Sheets"))) {
+            rw->runtime()->showForm(QStringLiteral("Sheets"));
+            rw->runtime()->runMacro(QStringLiteral("MarkTargets"));
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("sheets_and_macros.png"));
+            rw->runtime()->showForm(QStringLiteral("Dashboard"));
+        }
+        // proof that code builds the UI: these widgets do not exist in the designer
+        {
+            bool ok = false;
+            rw->runtime()->scripts()->evaluate(QStringLiteral(
+                "var p = app.createWidget('Panel', 'pnlCode', 600, 470, 560, 250, { background: '#FFF8E1' });\n"
+                "app.createWidget('Label', 'lblCode', 616, 480, 520, 28, { text: 'Everything in this box was created by code at run time', bold: true, fontSize: 11 });\n"
+                "var b = app.createWidget('Button', 'btnCode', 616, 520, 170, 32, { text: 'Button from code' });\n"
+                "b.x = 616; b.fontSize = 10;\n"
+                "app.createWidget('Gauge', 'gCode', 800, 516, 160, 120, { title: 'Avg order', maximum: 5000, bindQuery: 'SELECT ROUND(AVG(Amount)) FROM Sales' });\n"
+                "app.createWidget('ToggleSwitch', 'tglCode', 616, 566, 160, 26, { text: 'Toggle from code', checked: true });\n"
+                "app.createWidget('Dial', 'dialCode', 980, 516, 90, 90, { value: 60 });\n"
+                "app.createWidget('LcdNumber', 'lcdCode', 616, 604, 160, 50, { bindQuery: 'SELECT COUNT(*) FROM Sales' });\n"
+                "app.removeWidget('btnTopProducts');\n"), QStringLiteral("javascript"), &ok);
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("ui_built_by_code.png"));
+        }
         ReportBuilder r(w.database());
         r.setTitle(QStringLiteral("Data analysis report"));
         r.fullAnalysis(QStringList() << QStringLiteral("Sales"), true);
@@ -166,6 +227,20 @@ int main(int argc, char *argv[])
             else { QTextStream(stderr) << r.sheet << ": " << r.error << "\n"; rc = 4; }
         }
         return rc;
+    }
+    i = args.indexOf(QStringLiteral("--build-sheet"));
+    if (i >= 0) {
+        // --build-sheet data.db definition.json : create a custom sheet (see Data > Design custom sheet)
+        if (i + 2 >= args.size()) { usage(); return 1; }
+        Database db;
+        if (!db.open(args.at(i + 1))) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        QFile f(args.at(i + 2));
+        if (!f.open(QIODevice::ReadOnly)) { QTextStream(stderr) << "Cannot read " << args.at(i + 2) << "\n"; return 2; }
+        QString err;
+        int n = SheetBuilder::build(db, SheetDefinition::fromJson(QJsonDocument::fromJson(f.readAll()).object()), &err);
+        if (n < 0) { QTextStream(stderr) << err << "\n"; return 3; }
+        QTextStream(stdout) << "Built custom sheet with " << n << " rows\n";
+        return 0;
     }
     i = args.indexOf(QStringLiteral("--export-exe"));
     if (i >= 0) {
