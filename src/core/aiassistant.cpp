@@ -356,8 +356,8 @@ bool AiEngine::ensureStarted(const AiSetup &setup, QString *error, int timeoutMs
          << QStringLiteral("-t") << QString::number(threads) << QStringLiteral("--api-key") << m_key;
     emit status(tr("Starting the AI engine (%1)...").arg(setup.model.name));
     QString program = setup.serverProgram;
-    if (!setup.serverPrefixArgs.isEmpty() && QFileInfo(program).suffix() == QLatin1String("py")) {
-        // tests: python mock server
+    if (QFileInfo(program).suffix() == QLatin1String("py")) {
+        // tests: a python stand-in for llama-server
         program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty()) program = QStandardPaths::findExecutable(QStringLiteral("python"));
         args.prepend(setup.serverProgram);
@@ -575,9 +575,14 @@ QList<AiText::Correction> AiText::corrections(const QString &question, const QHa
         for (QHash<QString, Correction>::const_iterator it = vocabulary.constBegin(); it != vocabulary.constEnd(); ++it) {
             const QString &k = it.key();
             if (k.contains(QLatin1Char(' ')) || qAbs(k.size() - w.size()) > maxD) continue;
-            if (w.size() <= 3 && k.size() <= w.size()) continue;   // very short words: only missing letters ("est" -> "east")
+            if (w.size() <= 3 && (k.size() <= w.size() || !k.endsWith(w.right(2)))) continue;   // short words: only missing letters ("est" -> "east")
+            // typing mistakes rarely change the first letter: keep it, unless a letter is missing at the start ("est")
+            // or the first two letters are swapped ("rpoduct")
+            const bool startOk = k.at(0) == w.at(0) || k.mid(1) == w || (w.size() > 1 && k.size() > 1 && k.at(0) == w.at(1) && k.at(1) == w.at(0));
+            if (!startOk) continue;
             int d = editDistance(w, k);
             if (d > maxD || d * 3 > qMax(w.size(), k.size()) + 1) continue;
+            if (it.value().kind == QLatin1String("word") && d > 1 && w.size() < 8) continue;
             int p = correctionPriority(it.value().kind);
             bool sameStart = k.at(0) == w.at(0);
             bool bestSameStart = !bestKey.isEmpty() && bestKey.at(0) == w.at(0);
@@ -618,12 +623,14 @@ bool AiText::clearlyOffTopic(const QString &question, const QHash<QString, Corre
         if (w.size() > 3 && (vocabulary.contains(w.left(w.size() - 1)) || dw.contains(w.left(w.size() - 1)))) return false;
         if (w.at(0).isDigit()) return false;   // "2024", "q3" ... let the model decide
     }
-    // misspelled data words or names still count
-    if (!corrections(question, vocabulary).isEmpty()) return false;
+    // misspelled data words or names still count (same first letter, small typo)
     foreach (const QString &w, ws) {
-        if (w.size() < 4) continue;
+        if (w.size() < 4 || stopWords().contains(w)) continue;
+        const int maxD = w.size() <= 6 ? 1 : 2;
         foreach (const QString &d, dw)
-            if (qAbs(d.size() - w.size()) <= 2 && editDistance(w, d) <= (w.size() <= 5 ? 1 : 2)) return false;
+            if (d.at(0) == w.at(0) && qAbs(d.size() - w.size()) <= maxD && editDistance(w, d) <= maxD) return false;
+        foreach (const Correction &c, corrections(w, vocabulary))
+            if (c.kind != QLatin1String("word") && editDistance(c.from, c.to.toLower()) <= maxD) return false;
     }
     return true;
 }
@@ -1007,21 +1014,58 @@ QString AiAssistant::explain(const QString &question, const QString &context, QS
     return m_engine->chat(messages, QJsonObject(), 300, error);
 }
 
-QString AiAssistant::fixSqlValues(const QString &sql, QStringList *fixes)
+QString AiAssistant::fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown)
 {
+    QHash<QString, QString> fromQuestion;
+    foreach (const AiText::Correction &c, questionFixes)
+        if (c.kind == QLatin1String("value")) fromQuestion.insert(c.from.toLower(), c.to);
     // Text values in the query must match the data exactly; fix case and small misspellings ('est' -> 'East').
     const AiCatalog &cat = catalog();
+    QSet<QString> names, aliases;
+    QStringList realNames;
+    for (QHash<QString, AiText::Correction>::const_iterator it = cat.vocabulary.constBegin(); it != cat.vocabulary.constEnd(); ++it)
+        if (it.value().kind == QLatin1String("table") || it.value().kind == QLatin1String("column")) {
+            if (!names.contains(it.value().to.toLower())) realNames << it.value().to;
+            names.insert(it.value().to.toLower());
+        }
+    names.insert(QStringLiteral("_id"));
+    QRegularExpressionMatchIterator ai = QRegularExpression(QStringLiteral("\\bAS\\s+(?:\"([^\"]+)\"|(\\w+))"),
+                                                           QRegularExpression::CaseInsensitiveOption).globalMatch(sql);
+    while (ai.hasNext()) {
+        QRegularExpressionMatch m = ai.next();
+        aliases.insert((m.captured(1).isEmpty() ? m.captured(2) : m.captured(1)).toLower());
+    }
+    QRegularExpressionMatchIterator ci = QRegularExpression(QStringLiteral("(?:\\bWITH|,)\\s*\"?(\\w+)\"?\\s+AS\\s*\\("),
+                                                           QRegularExpression::CaseInsensitiveOption).globalMatch(sql);
+    while (ci.hasNext()) aliases.insert(ci.next().captured(1).toLower());
     QStringList known;
     for (QHash<QString, QStringList>::const_iterator it = cat.textValues.constBegin(); it != cat.textValues.constEnd(); ++it) known << it.value();
-    if (known.isEmpty()) return sql;
     QString out;
     int i = 0;
     while (i < sql.size()) {
         QChar c = sql.at(i);
-        if (c == QLatin1Char('"')) {   // quoted identifier: copy as is
+        if (c == QLatin1Char('"')) {
+            // Quoted identifier. SQLite silently reads an unknown "name" as a text value, so every quoted
+            // name must be a real table/column (or an alias of the query); small misspellings are fixed.
             int j = sql.indexOf(QLatin1Char('"'), i + 1);
             if (j < 0) j = sql.size() - 1;
-            out += sql.mid(i, j - i + 1);
+            const QString name = sql.mid(i + 1, j - i - 1);
+            QString fixedName = name;
+            if (!names.contains(name.toLower()) && !aliases.contains(name.toLower())) {
+                QString best;
+                int bestD = 3;
+                foreach (const QString &n, realNames) {
+                    int d = AiText::editDistance(name.toLower(), n.toLower());
+                    if (d < bestD) { bestD = d; best = n; }
+                }
+                if (!best.isEmpty() && bestD <= qMax(1, name.size() / 4)) {
+                    fixedName = best;
+                    if (fixes) *fixes << QStringLiteral("%1 -> %2").arg(name, best);
+                } else if (unknown) {
+                    *unknown << name;
+                }
+            }
+            out += QLatin1Char('"') + fixedName + QLatin1Char('"');
             i = j + 1;
             continue;
         }
@@ -1042,12 +1086,21 @@ QString AiAssistant::fixSqlValues(const QString &sql, QStringList *fixes)
         if (!pattern && !numeric && lit.size() >= 2 && !known.contains(lit) && !lit.at(0).isDigit()) {
             QString best;
             int bestD = 99;
+            const QString low = lit.toLower();
             foreach (const QString &k, known) {
                 if (k.compare(lit, Qt::CaseInsensitive) == 0) { best = k; bestD = 0; break; }
-                int maxD = lit.size() <= 4 ? 1 : (lit.size() <= 7 ? 2 : 3);
-                if (qAbs(k.size() - lit.size()) > maxD) continue;
-                int d = AiText::editDistance(lit.toLower(), k.toLower());
-                if (d <= maxD && d < bestD) { bestD = d; best = k; }
+            }
+            if (best.isEmpty() && fromQuestion.contains(low) && known.contains(fromQuestion.value(low))) best = fromQuestion.value(low);
+            if (best.isEmpty()) {
+                bool bestSame = false;
+                foreach (const QString &k, known) {
+                    int maxD = lit.size() <= 4 ? 1 : (lit.size() <= 7 ? 2 : 3);
+                    if (qAbs(k.size() - lit.size()) > maxD) continue;
+                    const QString kl = k.toLower();
+                    int d = AiText::editDistance(low, kl);
+                    const bool same = kl.at(0) == low.at(0);
+                    if (d <= maxD && (d < bestD || (d == bestD && same && !bestSame))) { bestD = d; best = k; bestSame = same; }
+                }
             }
             if (!best.isEmpty()) {
                 fixed = best;
@@ -1152,7 +1205,7 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
     QList<AiText::Correction> fixes = AiText::corrections(a.question, cat.vocabulary);
     foreach (const AiText::Correction &c, fixes) a.corrections << QStringLiteral("%1 -> %2").arg(c.from, c.to);
     a.understood = AiText::applyCorrections(a.question, fixes);
-    if (AiText::clearlyOffTopic(a.understood, cat.vocabulary)) {
+    if (AiText::clearlyOffTopic(a.question, cat.vocabulary)) {
         a.status = AiAnswer::OffTopic;
         a.text = tr("I can only answer questions about the data in this app (tables: %1). Please ask about that data, for example \"%2\".")
                      .arg(cat.tables.join(QStringLiteral(", ")), suggestions().value(0));
@@ -1233,8 +1286,15 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             prevErr = err;
             continue;
         }
-        QStringList valueFixes;
-        sql = fixSqlValues(sql, &valueFixes);
+        QStringList valueFixes, unknownNames;
+        const QString modelSql = sql;
+        sql = fixSqlValues(sql, fixes, &valueFixes, &unknownNames);
+        if (!unknownNames.isEmpty()) {
+            prevSql = modelSql;
+            prevErr = QStringLiteral("no such column or table: %1 (use only the names listed under THE DATA)").arg(unknownNames.join(QStringLiteral(", ")));
+            sql.clear();
+            continue;
+        }
         foreach (const QString &f, valueFixes)
             if (!a.corrections.contains(f)) a.corrections << f;
         emit progress(tr("Running the query on your data..."));
