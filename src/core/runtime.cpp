@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "runtime.h"
 #include "aipanel.h"
 #include "extrawidgets.h"
@@ -134,11 +135,7 @@ void AppRuntime::buildForms()
         form->setMinimumSize(f.width, f.height);
         form->resize(f.width, f.height);
         form->setAutoFillBackground(true);
-        if (!f.background.isEmpty()) {
-            QPalette pal = form->palette();
-            pal.setColor(QPalette::Window, QColor(f.background));
-            form->setPalette(pal);
-        }
+        Theme::markFormRoot(form, f.background.isEmpty() ? QColor() : QColor(f.background));
         m_forms << qMakePair(f.name, QPointer<QWidget>(form));
         foreach (const WidgetItem &item, f.widgets) {
             QWidget *w = WidgetFactory::create(item, form, false);
@@ -673,7 +670,7 @@ void RuntimeWindow::closeEvent(QCloseEvent *e)
 void RuntimeWindow::onOutput(const QString &text, bool isError)
 {
     if (isError) {
-        m_console->appendHtml(QStringLiteral("<span style='color:#c0392b'>%1</span>").arg(text.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
+        m_console->appendHtml(QStringLiteral("<span style='color:%1'>%2</span>").arg(Theme::hex(QStringLiteral("danger")), text.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
         if (!m_consoleDock->isVisible()) m_consoleDock->show();
         statusBar()->showMessage(QStringLiteral("Error: ") + text.section('\n', 0, 0), 8000);
     } else {

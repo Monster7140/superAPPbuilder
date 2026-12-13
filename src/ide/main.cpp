@@ -18,6 +18,7 @@
 #include "report.h"
 #include "aiassistant.h"
 #include "aipanel.h"
+#include "theme.h"
 #include "runtime.h"
 
 #include <QApplication>
@@ -26,6 +27,7 @@
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QDir>
+#include <QFontDatabase>
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QSplitter>
@@ -39,20 +41,6 @@
 #define SGAB_VERSION "1.0.0"
 #endif
 
-static void applyTheme(QApplication &app)
-{
-    if (QStyleFactory::keys().contains(QStringLiteral("Fusion"))) app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
-    QPalette p = app.palette();
-    p.setColor(QPalette::Window, QColor(0xF3, 0xF5, 0xF8));
-    p.setColor(QPalette::Highlight, QColor(0x2E, 0x86, 0xDE));
-    p.setColor(QPalette::AlternateBase, QColor(0xF7, 0xF9, 0xFC));
-    app.setPalette(p);
-    app.setStyleSheet(QStringLiteral(
-        "QDockWidget::title { background: #E4E9F0; padding: 4px; font-weight: bold; }"
-        "QToolBar { border: none; spacing: 2px; }"
-        "QTabWidget::pane { border-top: 1px solid #cfd6df; }"));
-}
-
 static void usage()
 {
     QTextStream(stdout) << "Super GUI App Builder " << SGAB_VERSION << "\n"
@@ -64,7 +52,9 @@ static void usage()
                         << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe] [--folder]\n"
                         << "                       export a stand-alone app as one file (or a folder with --folder)\n"
                         << "                       --with-ai adds the offline AI assistant in a hidden \"ai\" folder next to it\n"
-                        << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n"
+                        << "  SuperGUIAppBuilder --screenshots dir [project.sgab] [--theme light|dark] [--no-ai-model]\n"
+                        << "                       save documentation screenshots\n"
+                        << "  --theme light|dark|system   start in this theme (default: the last choice, View > Theme)\n"
                         << "  SuperGUIAppBuilder --ai-ask project.sgab|data.db [question ...]\n"
                         << "  SuperGUIAppBuilder --ai-design project.sgab [--require-model] request [request|--new ...]\n"
                         << "                       design forms with the AI app designer (JSON lines)\n"
@@ -79,14 +69,14 @@ static void save(const QImage &img, const QString &dir, const QString &name)
 }
 
 // Produces the screenshots used in the README (also a smoke test of the whole UI).
+static bool g_skipAiModel = false;   // --no-ai-model: screenshots without asking the real AI model
+
 static int screenshots(MainWindow &w, const QString &dir, const QString &projectPath)
 {
     QDir().mkpath(dir);
-    QFont f(QStringLiteral("DejaVu Sans"));
-    f.setPointSize(9);
-    QApplication::setFont(f);
     w.resize(1680, 1000);
     w.show();
+    w.resetLayout();
     if (!projectPath.isEmpty() && !w.openProject(projectPath)) return 2;
     QApplication::processEvents();
     w.mainTabs()->setCurrentIndex(0);
@@ -289,7 +279,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         ai->setAlertPopups(false);
         ai->clearChat();
         QApplication::processEvents();
-        if (ai->assistant()->setup().usable()) {
+        if (!g_skipAiModel && ai->assistant()->setup().usable()) {
             QElapsedTimer t;
             t.start();
             ai->askNow(QStringLiteral("totl amout by regoin"));
@@ -323,7 +313,12 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName(QStringLiteral("SuperGUIAppBuilder"));
     QApplication::setApplicationName(QStringLiteral("Super GUI App Builder"));
     QApplication::setApplicationVersion(QStringLiteral(SGAB_VERSION));
-    applyTheme(app);
+    {
+        // --theme light|dark|system for this run; otherwise the last choice (View > Theme)
+        QStringList a = app.arguments();
+        int ti = a.indexOf(QStringLiteral("--theme"));
+        Theme::apply(ti > 0 && ti + 1 < a.size() ? Theme::modeFromName(a.at(ti + 1)) : Theme::savedMode());
+    }
 
     QStringList args = app.arguments();
     args.removeFirst();
@@ -411,11 +406,19 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    MainWindow w;
     i = args.indexOf(QStringLiteral("--screenshots"));
+    if (i >= 0 && QFontDatabase().families().contains(QStringLiteral("DejaVu Sans"))
+        && !QFontDatabase().families().contains(QStringLiteral("Segoe UI"))) {
+        // same font everywhere in documentation shots taken on Linux (set before any window exists)
+        QFont f(QStringLiteral("DejaVu Sans"));
+        f.setPointSize(9);
+        QApplication::setFont(f);
+    }
+    MainWindow w;
     if (i >= 0) {
         QString dir = i + 1 < args.size() ? args.at(i + 1) : QStringLiteral("screenshots");
         QString project = i + 2 < args.size() ? args.at(i + 2) : QString();
+        g_skipAiModel = args.contains(QStringLiteral("--no-ai-model"));
         int rc = screenshots(w, dir, project);
         w.close();
         return rc;

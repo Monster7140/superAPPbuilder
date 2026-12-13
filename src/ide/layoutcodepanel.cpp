@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "layoutcodepanel.h"
 #include "codeeditor.h"
 
@@ -40,7 +41,7 @@ LayoutCodePanel::LayoutCodePanel(QWidget *parent) : QWidget(parent)
     v->addWidget(m_editor, 1);
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
-    m_status->setStyleSheet(QStringLiteral("color: #666; padding: 1px 6px;"));
+    Theme::setRole(m_status, QStringLiteral("muted")); m_status->setContentsMargins(6, 1, 6, 1);
     v->addWidget(m_status);
 
     QAction *applyAct = new QAction(this);
@@ -86,7 +87,7 @@ void LayoutCodePanel::setPending(bool pending)
 {
     m_pending = pending;
     m_apply->setEnabled(pending);
-    m_status->setStyleSheet(QStringLiteral("color: #666; padding: 1px 6px;"));
+    Theme::setRole(m_status, QStringLiteral("muted")); m_status->setContentsMargins(6, 1, 6, 1);
     m_status->setText(pending
         ? tr("Edited - press Apply (Ctrl+Return) to update the designer. Edits are also applied automatically before Run and Save.")
         : tr("In sync with the designer. Move, add or change widgets in the designer and this code follows; edit this code and the designer follows. "
@@ -95,7 +96,7 @@ void LayoutCodePanel::setPending(bool pending)
 
 void LayoutCodePanel::showError(const QString &message, int line)
 {
-    m_status->setStyleSheet(QStringLiteral("color: #C0392B; padding: 1px 6px;"));
+    Theme::setRole(m_status, QStringLiteral("error"));
     m_status->setText(line > 0 ? tr("Line %1: %2").arg(line).arg(message) : message);
     if (line > 0) m_editor->setErrorLine(line);
 }

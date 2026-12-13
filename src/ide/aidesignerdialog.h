@@ -55,6 +55,8 @@ private slots:
 
 private:
     void addChat(const QString &who, const QString &html);
+    void renderChat();
+    QString m_chatHtml;   // with theme tokens, shown again when the theme changes
     void showResult();
     void updateButtons();
     void fillTargets(const QString &select);

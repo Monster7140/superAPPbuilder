@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "importdialog.h"
 #include "database.h"
 
@@ -37,7 +38,7 @@ ImportDialog::ImportDialog(Database *db, QWidget *parent) : QDialog(parent), m_d
     QLabel *hint = new QLabel(tr("Tick the sheets to import. Double-click a table name or header row to change it "
                                  "(header row 0 = auto-detect; rows are 1-based like Excel)."), this);
     hint->setWordWrap(true);
-    hint->setStyleSheet(QStringLiteral("color: #555;"));
+    Theme::setRole(hint, QStringLiteral("muted"));
     top->addWidget(hint, 1);
     l->addLayout(top);
 
@@ -260,8 +261,8 @@ void ImportDialog::showPreview(const SheetData *original, int headerRow)
             QVariant v = sheet->cell(r, c);
             QString t = v.type() == QVariant::Date ? v.toDate().toString(Qt::ISODate) : v.toString();
             QTableWidgetItem *it = new QTableWidgetItem(t);
-            if (r == headerRow) { it->setBackground(QColor(0xD6, 0xEA, 0xF8)); QFont f = it->font(); f.setBold(true); it->setFont(f); }
-            else if (r < headerRow) it->setForeground(QColor(0xA0, 0xA0, 0xA0));
+            if (r == headerRow) { it->setBackground(Theme::color(QStringLiteral("accentSoft"))); QFont f = it->font(); f.setBold(true); it->setFont(f); }
+            else if (r < headerRow) it->setForeground(Theme::color(QStringLiteral("muted")));
             m_preview->setItem(r, c, it);
         }
     }

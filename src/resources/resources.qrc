@@ -4,5 +4,13 @@
         <file>sgab_bridge.py</file>
         <file>acorn.js</file>
         <file>convert.js</file>
+        <file>theme/chevron-down-dark.png</file>
+        <file>theme/chevron-down-dark@2x.png</file>
+        <file>theme/chevron-down-light.png</file>
+        <file>theme/chevron-down-light@2x.png</file>
+        <file>theme/chevron-up-dark.png</file>
+        <file>theme/chevron-up-dark@2x.png</file>
+        <file>theme/chevron-up-light.png</file>
+        <file>theme/chevron-up-light@2x.png</file>
     </qresource>
 </RCC>

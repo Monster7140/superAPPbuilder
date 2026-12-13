@@ -48,6 +48,7 @@ set(CORE_SOURCES
   src/core/aipanel.cpp
   src/core/appspec.cpp
   src/core/appdesigner.cpp
+  src/core/theme.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
@@ -70,6 +71,7 @@ set(IDE_SOURCES
   src/ide/exportexedialog.cpp
   src/ide/snippets.cpp
   src/ide/aidesignerdialog.cpp
+  src/ide/icons.cpp
 )
 
 if(SGAB_BUILD_IDE)

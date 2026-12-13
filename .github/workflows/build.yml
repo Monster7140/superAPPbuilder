@@ -44,7 +44,10 @@ jobs:
       - name: Screenshots
         run: |
           mkdir -p shots/work && cp examples/* shots/work/
-          QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --screenshots shots shots/work/sales_manager.sgab
+          QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --screenshots shots shots/work/sales_manager.sgab --theme light
+          mkdir -p shots/darkwork && cp examples/* shots/darkwork/
+          QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --screenshots shots/dark shots/darkwork/sales_manager.sgab --theme dark --no-ai-model
+          for f in shots/dark/*.png; do cp "$f" "shots/$(basename "$f" .png)_dark.png"; done
       - name: Export the example as a stand-alone app and start it
         run: |
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab out/SalesManager
@@ -153,7 +156,13 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force shots/work, out | Out-Null
           Copy-Item examples/* shots/work/
-          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots", "shots/work/sales_manager.sgab"
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots", "shots/work/sales_manager.sgab", "--theme", "light"
+          # the same screens in dark mode (named *_dark.png)
+          New-Item -ItemType Directory -Force shots/darkwork | Out-Null
+          Copy-Item examples/* shots/darkwork/
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots_dark", "shots/darkwork/sales_manager.sgab", "--theme", "dark", "--no-ai-model"
+          Get-ChildItem shots_dark/*.png | ForEach-Object { Copy-Item $_.FullName ("shots/" + $_.BaseName + "_dark.png") }
+          if (!(Test-Path shots/designer_dark.png)) { throw "dark screenshots missing" }
           Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "out/SalesManager.exe"
           # Export makes ONE file: nothing else may be in the output folder
           $made = Get-ChildItem out

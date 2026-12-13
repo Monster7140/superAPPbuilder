@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "report.h"
 #include "analyzer.h"
 #include "chartwidget.h"
@@ -321,6 +322,7 @@ ReportWindow::ReportWindow(const ReportBuilder &report, QWidget *parent) : QDial
     setAttribute(Qt::WA_DeleteOnClose);
     QVBoxLayout *l = new QVBoxLayout(this);
     m_view = new QTextBrowser(this);
+    Theme::markFormRoot(m_view, Qt::white);   // the report is a printable page: white paper in both themes
     l->addWidget(m_view);
     loadInto(m_view, m_report);
     QDialogButtonBox *bb = new QDialogButtonBox(this);

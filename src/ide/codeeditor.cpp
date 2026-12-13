@@ -1,6 +1,7 @@
 #include "codeeditor.h"
 #include "compat.h"
 #include "snippets.h"
+#include "theme.h"
 
 #include <QAbstractItemView>
 #include <QCompleter>
@@ -14,16 +15,22 @@
 
 CodeHighlighter::CodeHighlighter(QTextDocument *doc) : QSyntaxHighlighter(doc)
 {
-    m_keyword.setForeground(QColor(0x00, 0x33, 0xB3));
     m_keyword.setFontWeight(QFont::Bold);
-    m_api.setForeground(QColor(0x87, 0x10, 0x94));
     m_api.setFontWeight(QFont::Bold);
-    m_function.setForeground(QColor(0x00, 0x62, 0x7A));
-    m_string.setForeground(QColor(0x06, 0x7D, 0x17));
-    m_number.setForeground(QColor(0x17, 0x50, 0xEB));
-    m_comment.setForeground(QColor(0x8C, 0x8C, 0x8C));
     m_comment.setFontItalic(true);
-    setLanguage(QStringLiteral("javascript"));
+    m_lang = QStringLiteral("javascript");
+    applyTheme();
+}
+
+void CodeHighlighter::applyTheme()
+{
+    m_keyword.setForeground(Theme::color(QStringLiteral("kw")));
+    m_api.setForeground(Theme::color(QStringLiteral("api")));
+    m_function.setForeground(Theme::color(QStringLiteral("fn")));
+    m_string.setForeground(Theme::color(QStringLiteral("str")));
+    m_number.setForeground(Theme::color(QStringLiteral("num")));
+    m_comment.setForeground(Theme::color(QStringLiteral("comment")));
+    setLanguage(m_lang);   // rebuilds the rules with the new formats and highlights again
 }
 
 void CodeHighlighter::setLanguage(const QString &language)
@@ -165,6 +172,7 @@ CodeEditor::CodeEditor(QWidget *parent) : QPlainTextEdit(parent)
     connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::updateLineNumberAreaWidth);
     connect(this, &QPlainTextEdit::updateRequest, this, &CodeEditor::updateLineNumberArea);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, &CodeEditor::highlightLines);
+    connect(Theme::instance(), &Theme::changed, this, [this]() { m_hl->applyTheme(); highlightLines(); m_lineArea->update(); });
     updateLineNumberAreaWidth();
     highlightLines();
     setLanguage(QStringLiteral("javascript"));
@@ -256,7 +264,7 @@ void CodeEditor::highlightLines()
     QList<QTextEdit::ExtraSelection> sel;
     if (!isReadOnly()) {
         QTextEdit::ExtraSelection s;
-        s.format.setBackground(QColor(0xF2, 0xF6, 0xFC));
+        s.format.setBackground(Theme::color(QStringLiteral("currentLine")));
         s.format.setProperty(QTextFormat::FullWidthSelection, true);
         s.cursor = textCursor();
         s.cursor.clearSelection();
@@ -266,7 +274,7 @@ void CodeEditor::highlightLines()
         QTextBlock b = document()->findBlockByNumber(m_errorLine - 1);
         if (b.isValid()) {
             QTextEdit::ExtraSelection s;
-            s.format.setBackground(QColor(0xFF, 0xE0, 0xE0));
+            s.format.setBackground(Theme::color(QStringLiteral("errorLine")));
             s.format.setProperty(QTextFormat::FullWidthSelection, true);
             s.cursor = QTextCursor(b);
             sel << s;
@@ -278,7 +286,7 @@ void CodeEditor::highlightLines()
 void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
 {
     QPainter p(m_lineArea);
-    p.fillRect(event->rect(), QColor(0xF5, 0xF5, 0xF5));
+    p.fillRect(event->rect(), Theme::color(QStringLiteral("gutter")));
     QTextBlock block = firstVisibleBlock();
     int n = block.blockNumber();
     int top = (int)blockBoundingGeometry(block).translated(contentOffset()).top();
@@ -286,8 +294,8 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent *event)
     const int current = textCursor().blockNumber();
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
-            if (n + 1 == m_errorLine) p.fillRect(0, top, m_lineArea->width(), bottom - top, QColor(0xF5, 0x6C, 0x6C));
-            p.setPen(n == current ? QColor(0x20, 0x20, 0x20) : QColor(0x9A, 0x9A, 0x9A));
+            if (n + 1 == m_errorLine) p.fillRect(0, top, m_lineArea->width(), bottom - top, Theme::color(QStringLiteral("danger")));
+            p.setPen(n == current ? Theme::color(QStringLiteral("text")) : Theme::color(QStringLiteral("gutterText")));
             p.drawText(0, top, m_lineArea->width() - 6, fontMetrics().height(), Qt::AlignRight, QString::number(n + 1));
         }
         block = block.next();

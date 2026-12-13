@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "widgetpalette.h"
 #include "widgetregistry.h"
 
@@ -32,11 +33,11 @@ void PaletteTree::startDrag(Qt::DropActions)
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setBrush(QColor(255, 255, 255, 230));
-    p.setPen(QColor(0x2E, 0x86, 0xDE));
+    p.setBrush(Theme::color(QStringLiteral("surface")));
+    p.setPen(Theme::color(QStringLiteral("accent")));
     p.drawRoundedRect(QRectF(0.5, 0.5, 149, 27), 4, 4);
     it->icon(0).paint(&p, QRect(4, 3, 22, 22));
-    p.setPen(Qt::black);
+    p.setPen(Theme::color(QStringLiteral("text")));
     p.drawText(QRect(30, 0, 118, 28), Qt::AlignVCenter, it->text(0));
     p.end();
     drag->setPixmap(pm);
@@ -63,7 +64,7 @@ WidgetPalette::WidgetPalette(QWidget *parent) : QWidget(parent)
         f.setBold(true);
         c->setFont(0, f);
         c->setFlags(Qt::ItemIsEnabled);
-        c->setBackground(0, QColor(0xEE, 0xF2, 0xF7));
+        c->setForeground(0, QBrush());   // category rows: bold text in the theme colour
         foreach (const WidgetType &t, reg.types()) {
             if (t.category != cat) continue;
             QTreeWidgetItem *it = new QTreeWidgetItem(c, QStringList() << t.displayName);

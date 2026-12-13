@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "codepanel.h"
 #include "codeconverter.h"
 #include "codeeditor.h"
@@ -88,7 +89,7 @@ CodePanel::CodePanel(QWidget *parent) : QWidget(parent)
     m_editor->installEventFilter(this);
     v->addWidget(m_editor, 1);
     m_hint = new QLabel(this);
-    m_hint->setStyleSheet(QStringLiteral("color: #666; padding: 1px 6px;"));
+    Theme::setRole(m_hint, QStringLiteral("muted")); m_hint->setContentsMargins(6, 1, 6, 1);
     m_hint->setWordWrap(true);
     v->addWidget(m_hint);
 
@@ -174,7 +175,7 @@ void CodePanel::loadEditor()
     };
     for (unsigned i = 0; i < sizeof(hints) / sizeof(hints[0]); ++i)
         if (lang == QLatin1String(hints[i][0])) m_hint->setText(tr(hints[i][1]));
-    m_hint->setStyleSheet(QString());
+    Theme::setRole(m_hint, QStringLiteral("muted"));
     m_notice.clear();
     m_loading = false;
 }
@@ -243,7 +244,7 @@ void CodePanel::setNotice(const QString &text, bool warning)
 {
     m_notice = text;
     m_hint->setText(text);
-    m_hint->setStyleSheet(warning ? QStringLiteral("color: #b35c00;") : QStringLiteral("color: #1e7a3c;"));
+    Theme::setRole(m_hint, warning ? QStringLiteral("warn") : QStringLiteral("ok"));
 }
 
 bool CodePanel::eventFilter(QObject *obj, QEvent *e)
@@ -319,8 +320,8 @@ void CodePanel::showTranslation()
     view->setPlainText(r.js);
     l->addWidget(view, 1);
     if (!r.errors.isEmpty() || !r.warnings.isEmpty()) {
-        QLabel *msg = new QLabel(QStringLiteral("<span style='color:#b00'>%1</span><br>%2")
-                                     .arg(r.errors.join(QStringLiteral("<br>")).toHtmlEscaped(), r.warnings.join(QStringLiteral("<br>")).toHtmlEscaped()), &d);
+        QLabel *msg = new QLabel(QStringLiteral("<span style='color:%3'>%1</span><br>%2")
+                                     .arg(r.errors.join(QStringLiteral("<br>")).toHtmlEscaped(), r.warnings.join(QStringLiteral("<br>")).toHtmlEscaped(), Theme::hex(QStringLiteral("danger"))), &d);
         msg->setWordWrap(true);
         l->addWidget(msg);
     }

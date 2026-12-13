@@ -62,49 +62,26 @@
 #include <QToolBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QActionGroup>
+
+#include "icons.h"
+#include "theme.h"
 
 #ifndef SGAB_VERSION
 #define SGAB_VERSION "1.0.0"
 #endif
 
-static QIcon glyphIcon(const QString &glyph, const QColor &color)
+// Tool bar and menu icons follow the theme: each action remembers its icon name.
+static QAction *iconed(QAction *a, const char *name)
 {
-    QPixmap pm(32, 32);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setRenderHint(QPainter::TextAntialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(color);
-    p.drawRoundedRect(QRectF(2, 2, 28, 28), 6, 6);
-    p.setPen(Qt::white);
-    QFont f = QApplication::font();
-    f.setBold(true);
-    f.setPixelSize(glyph.size() > 2 ? 11 : (glyph.size() > 1 ? 14 : 18));
-    p.setFont(f);
-    p.drawText(QRect(0, 0, 32, 32), Qt::AlignCenter, glyph);
-    return QIcon(pm);
-}
-
-static QIcon playIcon()
-{
-    QPixmap pm(32, 32);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0x1E, 0x84, 0x49));
-    p.drawEllipse(QRectF(2, 2, 28, 28));
-    p.setBrush(Qt::white);
-    QPolygonF tri;
-    tri << QPointF(12, 9) << QPointF(24, 16) << QPointF(12, 23);
-    p.drawPolygon(tri);
-    return QIcon(pm);
+    a->setProperty("sgabIcon", QString::fromLatin1(name));
+    a->setIcon(Icons::get(QString::fromLatin1(name)));
+    return a;
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
-    setWindowIcon(glyphIcon(QStringLiteral("S"), QColor(0x2E, 0x86, 0xDE)));
+    setWindowIcon(Icons::get(QStringLiteral("app")));
     m_db = new Database(this);
 
     m_mainTabs = new QTabWidget(this);
@@ -125,10 +102,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_designSplit->setStretchFactor(0, 3);
     m_designSplit->setStretchFactor(1, 2);
     m_data = new DataPanel(m_mainTabs);
-    m_mainTabs->addTab(m_designSplit, glyphIcon(QStringLiteral("UI"), QColor(0x2E, 0x86, 0xDE)), tr("Designer + Code"));
-    m_mainTabs->addTab(m_data, glyphIcon(QStringLiteral("DB"), QColor(0x8E, 0x44, 0xAD)), tr("Data (SQLite)"));
+    m_mainTabs->addTab(m_designSplit, Icons::get(QStringLiteral("designer")), tr("Designer + Code"));
+    m_mainTabs->addTab(m_data, Icons::get(QStringLiteral("data")), tr("Data (SQLite)"));
     m_ai = new AiPanel(m_db, m_mainTabs);
-    m_mainTabs->addTab(m_ai, glyphIcon(QStringLiteral("AI"), QColor(0x16, 0xA0, 0x85)), tr("AI Assistant"));
+    m_mainTabs->addTab(m_ai, Icons::get(QStringLiteral("assistant")), tr("AI Assistant"));
     setCentralWidget(m_mainTabs);
 
     createDocks();
@@ -158,16 +135,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     restoreState(s.value(QStringLiteral("mainState")).toByteArray());
     if (!s.contains(QStringLiteral("mainGeometry"))) {
         resize(1440, 900);
-        QList<QDockWidget *> docks = findChildren<QDockWidget *>();
-        QList<QDockWidget *> side;
-        QList<int> widths;
-        foreach (QDockWidget *d, docks) {
-            if (dockWidgetArea(d) == Qt::LeftDockWidgetArea) { side << d; widths << 190; }
-            if (dockWidgetArea(d) == Qt::RightDockWidgetArea) { side << d; widths << 330; }
-        }
-        resizeDocks(side, widths, Qt::Horizontal);
-        foreach (QDockWidget *d, docks)
-            if (dockWidgetArea(d) == Qt::BottomDockWidgetArea) resizeDocks(QList<QDockWidget *>() << d, QList<int>() << 130, Qt::Vertical);
+        resetLayout();
     }
     m_designSplit->setSizes(QList<int>() << 560 << 300);
     newProject();
@@ -184,6 +152,7 @@ void MainWindow::createDocks()
     QDockWidget *pd = new QDockWidget(tr("Widgets"), this);
     pd->setObjectName(QStringLiteral("dockWidgets"));
     m_palette = new WidgetPalette(pd);
+    m_palette->setMinimumWidth(180);
     pd->setWidget(m_palette);
     addDockWidget(Qt::LeftDockWidgetArea, pd);
     connect(m_palette, &WidgetPalette::addRequested, this, [this](const QString &type) {
@@ -198,6 +167,7 @@ void MainWindow::createDocks()
     m_objects->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_objects->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_objects->setIconSize(QSize(18, 18));
+    m_objects->setMinimumWidth(250);
     od->setWidget(m_objects);
     addDockWidget(Qt::RightDockWidgetArea, od);
     connect(m_objects, SIGNAL(itemSelectionChanged()), this, SLOT(onObjectTreeSelection()));
@@ -205,6 +175,7 @@ void MainWindow::createDocks()
     QDockWidget *prd = new QDockWidget(tr("Properties"), this);
     prd->setObjectName(QStringLiteral("dockProperties"));
     m_props = new PropertyEditor(prd);
+    m_props->setMinimumWidth(260);
     prd->setWidget(m_props);
     addDockWidget(Qt::RightDockWidgetArea, prd);
     connect(m_props, SIGNAL(widgetPropertyChanged(QString,QVariant)), this, SLOT(onWidgetPropertyChanged(QString,QVariant)));
@@ -250,8 +221,8 @@ void MainWindow::createDocks()
 void MainWindow::createActions()
 {
     QMenu *file = menuBar()->addMenu(tr("&File"));
-    QAction *aNew = file->addAction(style()->standardIcon(QStyle::SP_FileIcon), tr("&New project"), this, SLOT(newProject()), QKeySequence::New);
-    QAction *aOpen = file->addAction(style()->standardIcon(QStyle::SP_DialogOpenButton), tr("&Open project..."), this, SLOT(openProjectDialog()), QKeySequence::Open);
+    QAction *aNew = iconed(file->addAction(tr("&New project"), this, SLOT(newProject()), QKeySequence::New), "new");
+    QAction *aOpen = iconed(file->addAction(tr("&Open project..."), this, SLOT(openProjectDialog()), QKeySequence::Open), "open");
     m_recentMenu = file->addMenu(tr("Open &recent"));
     QMenu *examples = file->addMenu(tr("Open &example"));
     QDir exDir(QCoreApplication::applicationDirPath());
@@ -265,21 +236,21 @@ void MainWindow::createActions()
             connect(examples->addAction(f), &QAction::triggered, this, [this, path]() { if (maybeSave()) openProject(path); });
         }
     examples->setEnabled(!examples->actions().isEmpty());
-    QAction *aSave = file->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton), tr("&Save"), this, SLOT(saveProject()), QKeySequence::Save);
+    QAction *aSave = iconed(file->addAction(tr("&Save"), this, SLOT(saveProject()), QKeySequence::Save), "save");
     file->addAction(tr("Save &as..."), this, SLOT(saveProjectAs()), QKeySequence::SaveAs);
     file->addSeparator();
-    QAction *aImport = file->addAction(glyphIcon(QStringLiteral("X"), QColor(0x1E, 0x84, 0x49)), tr("&Import Excel..."), this, SLOT(importExcel()), QKeySequence(Qt::CTRL + Qt::Key_I));
+    QAction *aImport = iconed(file->addAction(tr("&Import Excel..."), this, SLOT(importExcel()), QKeySequence(Qt::CTRL + Qt::Key_I)), "excel");
     file->addAction(tr("Export data to Excel..."), m_data, SLOT(exportTables()));
     file->addAction(tr("Export data back to the source workbook..."), m_data, SLOT(exportSource()));
     file->addSeparator();
-    QAction *aExe = file->addAction(glyphIcon(QStringLiteral("EXE"), QColor(0xD3, 0x54, 0x00)), tr("Export app as &executable..."), this, SLOT(exportExe()), QKeySequence(Qt::CTRL + Qt::Key_E));
+    QAction *aExe = iconed(file->addAction(tr("Export app as &executable..."), this, SLOT(exportExe()), QKeySequence(Qt::CTRL + Qt::Key_E)), "exe");
     file->addAction(tr("Project &settings..."), this, SLOT(projectSettings()));
     file->addSeparator();
     file->addAction(tr("E&xit"), this, SLOT(close()), QKeySequence::Quit);
 
     QMenu *edit = menuBar()->addMenu(tr("&Edit"));
-    m_actUndo = edit->addAction(style()->standardIcon(QStyle::SP_ArrowBack), tr("&Undo"), this, SLOT(undo()), QKeySequence::Undo);
-    m_actRedo = edit->addAction(style()->standardIcon(QStyle::SP_ArrowForward), tr("&Redo"), this, SLOT(redo()), QKeySequence::Redo);
+    m_actUndo = iconed(edit->addAction(tr("&Undo"), this, SLOT(undo()), QKeySequence::Undo), "undo");
+    m_actRedo = iconed(edit->addAction(tr("&Redo"), this, SLOT(redo()), QKeySequence::Redo), "redo");
     edit->addSeparator();
     m_actCut = edit->addAction(tr("Cu&t"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->cutSelection(); }, QKeySequence::Cut);
     m_actCopy = edit->addAction(tr("&Copy"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->copySelection(); updateActions(); }, QKeySequence::Copy);
@@ -299,7 +270,7 @@ void MainWindow::createActions()
     m_selectionActions << m_actCut << m_actCopy << m_actDuplicate << m_actDelete;
 
     QMenu *form = menuBar()->addMenu(tr("F&orm"));
-    QAction *aAddForm = form->addAction(glyphIcon(QStringLiteral("+"), QColor(0x2E, 0x86, 0xDE)), tr("&Add form"), this, SLOT(addForm()));
+    QAction *aAddForm = iconed(form->addAction(tr("&Add form"), this, SLOT(addForm())), "addform");
     form->addAction(tr("&Remove form"), this, SLOT(removeForm()));
     form->addSeparator();
     QMenu *align = form->addMenu(tr("Al&ign"));
@@ -315,8 +286,8 @@ void MainWindow::createActions()
         if (*al[i].key) { a->setShortcut(QKeySequence(QString::fromLatin1(al[i].key))); a->setShortcutContext(Qt::WidgetWithChildrenShortcut); m_formTabs->addAction(a); }
         m_selectionActions << a;
     }
-    QAction *aAiDesign = form->addAction(glyphIcon(QStringLiteral("AI"), QColor(0x8E, 0x44, 0xAD)), tr("&Design with AI..."), this, SLOT(showAiDesigner()),
-                                         QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_D));
+    QAction *aAiDesign = iconed(form->addAction(tr("&Design with AI..."), this, SLOT(showAiDesigner()),
+                                         QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_D)), "ai");
     aAiDesign->setIconText(tr("Design with AI"));
     aAiDesign->setToolTip(tr("Design with AI (Ctrl+Shift+D): describe a form in your own words and get it built, connected to your data, with working code"));
     form->addAction(tr("Undo last AI design"), this, [this]() { undoAiDesign(); });
@@ -338,9 +309,9 @@ void MainWindow::createActions()
     });
 
     QMenu *run = menuBar()->addMenu(tr("&Run"));
-    QAction *aRun = run->addAction(playIcon(), tr("&Run app"), this, SLOT(runApp()), QKeySequence(Qt::Key_F5));
-    QAction *aCheck = run->addAction(style()->standardIcon(QStyle::SP_DialogApplyButton), tr("&Check scripts"), this, SLOT(checkScripts()), QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_B));
-    QAction *aMacros = run->addAction(glyphIcon(QStringLiteral("M"), QColor(0x1E, 0x84, 0x49)), tr("&Macros..."), this, SLOT(showMacros()), QKeySequence(Qt::ALT + Qt::Key_F8));
+    QAction *aRun = iconed(run->addAction(tr("&Run app"), this, SLOT(runApp()), QKeySequence(Qt::Key_F5)), "run");
+    QAction *aCheck = iconed(run->addAction(tr("&Check scripts"), this, SLOT(checkScripts()), QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_B)), "check");
+    QAction *aMacros = iconed(run->addAction(tr("&Macros..."), this, SLOT(showMacros()), QKeySequence(Qt::ALT + Qt::Key_F8)), "macros");
     aMacros->setIconText(tr("Macros"));
     aMacros->setToolTip(tr("Macros (Alt+F8): run, edit or create VBA macros that work on your sheets"));
     run->addAction(tr("Clear output"), m_output, SLOT(clear()));
@@ -371,6 +342,25 @@ void MainWindow::createActions()
     view->addAction(tr("Code only"), this, [this]() { m_mainTabs->setCurrentIndex(0); m_designSplit->setSizes(QList<int>() << 0 << 1); });
     view->addAction(tr("Designer only"), this, [this]() { m_mainTabs->setCurrentIndex(0); m_designSplit->setSizes(QList<int>() << 1 << 0); });
     view->addAction(tr("Designer and code"), this, [this]() { m_mainTabs->setCurrentIndex(0); m_designSplit->setSizes(QList<int>() << 3 << 2); });
+    view->addAction(tr("Reset window layout"), this, [this]() { resetLayout(); });
+    view->addSeparator();
+    QMenu *themeMenu = view->addMenu(tr("&Theme"));
+    QActionGroup *themes = new QActionGroup(this);
+    struct { const char *text; Theme::Mode mode; } tm[] = { { "&Light", Theme::Light }, { "&Dark", Theme::Dark }, { "Same as &Windows", Theme::System } };
+    for (unsigned i = 0; i < sizeof(tm) / sizeof(tm[0]); ++i) {
+        Theme::Mode m = tm[i].mode;
+        QAction *a = themeMenu->addAction(tr(tm[i].text), this, [this, m]() { setThemeMode(m); });
+        a->setCheckable(true);
+        a->setChecked(Theme::mode() == m);
+        a->setData(int(m));
+        themes->addAction(a);
+    }
+    m_themeActions = themes;
+    m_actTheme = new QAction(this);
+    m_actTheme->setShortcut(QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_T));
+    connect(m_actTheme, &QAction::triggered, this, [this]() { setThemeMode(Theme::isDark() ? Theme::Light : Theme::Dark); });
+    themeMenu->addSeparator();
+    themeMenu->addAction(m_actTheme);
 
     QMenu *help = menuBar()->addMenu(tr("&Help"));
     help->addAction(tr("&Quick start"), this, SLOT(showQuickStart()), QKeySequence::HelpContents);
@@ -396,6 +386,10 @@ void MainWindow::createActions()
     tb->addAction(aMacros);
     tb->addAction(aRun);
     tb->addAction(aExe);
+    QWidget *spacer = new QWidget(tb);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    tb->addWidget(spacer);
+    tb->addAction(m_actTheme);
     aNew->setIconText(tr("New"));
     aOpen->setIconText(tr("Open"));
     aSave->setIconText(tr("Save"));
@@ -406,7 +400,53 @@ void MainWindow::createActions()
     aExe->setIconText(tr("Export .exe"));
     m_actUndo->setIconText(tr("Undo"));
     m_actRedo->setIconText(tr("Redo"));
+    updateThemeAction();
+    connect(Theme::instance(), &Theme::changed, this, [this]() { refreshThemeIcons(); });
     updateRecentMenu();
+}
+
+void MainWindow::setThemeMode(Theme::Mode m)
+{
+    Theme::saveMode(m);
+    Theme::apply(m);
+}
+
+void MainWindow::updateThemeAction()
+{
+    bool dark = Theme::isDark();
+    m_actTheme->setText(dark ? tr("Switch to light mode") : tr("Switch to dark mode"));
+    m_actTheme->setIconText(dark ? tr("Light mode") : tr("Dark mode"));
+    m_actTheme->setToolTip(tr("%1 (Ctrl+Shift+T). View > Theme also follows the Windows setting.").arg(m_actTheme->text()));
+    m_actTheme->setIcon(Icons::get(dark ? QStringLiteral("sun") : QStringLiteral("moon")));
+    foreach (QAction *a, m_themeActions->actions()) a->setChecked(a->data().toInt() == int(Theme::mode()));
+}
+
+void MainWindow::refreshThemeIcons()
+{
+    foreach (QAction *a, findChildren<QAction *>()) {
+        QString n = a->property("sgabIcon").toString();
+        if (!n.isEmpty()) a->setIcon(Icons::get(n));
+    }
+    m_mainTabs->setTabIcon(0, Icons::get(QStringLiteral("designer")));
+    m_mainTabs->setTabIcon(1, Icons::get(QStringLiteral("data")));
+    m_mainTabs->setTabIcon(m_mainTabs->indexOf(m_ai), Icons::get(QStringLiteral("assistant")));
+    for (int i = 0; i < m_objects->topLevelItemCount(); ++i) m_objects->topLevelItem(i)->setIcon(0, Icons::get(QStringLiteral("form")));
+    updateThemeAction();
+}
+
+void MainWindow::resetLayout()
+{
+    QList<QDockWidget *> docks = findChildren<QDockWidget *>();
+    QList<QDockWidget *> side;
+    QList<int> widths;
+    foreach (QDockWidget *d, docks) {
+        if (!d->isFloating()) d->show();
+        if (dockWidgetArea(d) == Qt::LeftDockWidgetArea) { side << d; widths << 220; }
+        if (dockWidgetArea(d) == Qt::RightDockWidgetArea) { side << d; widths << 340; }
+    }
+    resizeDocks(side, widths, Qt::Horizontal);
+    foreach (QDockWidget *d, docks)
+        if (dockWidgetArea(d) == Qt::BottomDockWidgetArea) resizeDocks(QList<QDockWidget *>() << d, QList<int>() << 130, Qt::Vertical);
 }
 
 // ---------------------------------------------------------------- project lifecycle
@@ -666,7 +706,7 @@ void MainWindow::updateObjectTree()
     foreach (const FormModel &f, m_project.forms) {
         QTreeWidgetItem *fi = new QTreeWidgetItem(m_objects, QStringList() << f.name << tr("Form"));
         fi->setData(0, Qt::UserRole, f.name);
-        fi->setIcon(0, glyphIcon(QStringLiteral("F"), QColor(0x34, 0x49, 0x5E)));
+        fi->setIcon(0, Icons::get(QStringLiteral("form")));
         QFont fnt = fi->font(0);
         fnt.setBold(true);
         fi->setFont(0, fnt);
@@ -1095,7 +1135,7 @@ void MainWindow::onDataChanged()
 void MainWindow::appendOutput(const QString &text, bool isError)
 {
     QString line = QStringLiteral("[%1] %2").arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")), text);
-    if (isError) m_output->appendHtml(QStringLiteral("<span style='color:#c0392b'>%1</span>").arg(line.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
+    if (isError) m_output->appendHtml(QStringLiteral("<span style='color:%1'>%2</span>").arg(Theme::hex(QStringLiteral("danger")), line.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
     else m_output->appendPlainText(line);
     if (isError) if (QDockWidget *d = qobject_cast<QDockWidget *>(m_output->parentWidget())) d->raise();
 }
@@ -1235,8 +1275,9 @@ void MainWindow::exportExe()
 
 static QString helpCss()
 {
-    return QStringLiteral("<style>body{font-family:'Segoe UI',sans-serif;font-size:10pt} h1{color:#2E86DE} h2{color:#34495E;border-bottom:1px solid #ddd}"
-                          "code,pre{background:#f4f6f8;font-family:Consolas,monospace} td,th{padding:3px 8px;border-bottom:1px solid #eee} th{background:#eef2f7;text-align:left}</style>");
+    return Theme::html(QStringLiteral("<style>body{font-family:'Segoe UI',sans-serif;font-size:10pt;color:@@text@@} h1{color:@@accent@@} h2{color:@@text@@;border-bottom:1px solid @@border@@}"
+                          "code,pre{background:@@surface2@@;font-family:Consolas,monospace} td,th{padding:3px 8px;border-bottom:1px solid @@border@@} th{background:@@surface2@@;text-align:left}"
+                          "a{color:@@link@@}</style>"));
 }
 
 static void showHtml(QWidget *parent, const QString &title, const QString &html)

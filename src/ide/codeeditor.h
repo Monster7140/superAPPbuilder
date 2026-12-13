@@ -13,6 +13,7 @@ class CodeHighlighter : public QSyntaxHighlighter {
     Q_OBJECT
 public:
     explicit CodeHighlighter(QTextDocument *doc);
+    void applyTheme();
     void setLanguage(const QString &language);
 
 protected:

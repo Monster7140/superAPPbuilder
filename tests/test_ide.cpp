@@ -26,6 +26,7 @@
 #include "runtime.h"
 #include "scripthost.h"
 #include "transpiler.h"
+#include "theme.h"
 
 class TestIde : public QObject {
     Q_OBJECT
@@ -502,6 +503,38 @@ private slots:
             Transpiler::Result r = Transpiler::toJavaScript(m.code, m.language, w.project().widgetNames());
             QVERIFY2(r.ok(), qPrintable(m.name + ": " + r.errors.join("; ")));
         }
+    }
+    // Light and dark mode: the builder follows the theme, user forms keep their light design,
+    // the choice is remembered, and every panel re-colours without a restart.
+    void lightAndDarkTheme()
+    {
+        MainWindow w;
+        w.show();
+        w.setThemeMode(Theme::Dark);
+        QVERIFY(Theme::isDark());
+        QCOMPARE(Theme::savedMode(), Theme::Dark);
+        QVERIFY(QApplication::palette().color(QPalette::Window).lightness() < 60);
+        QVERIFY(qApp->styleSheet().contains("sgabForm"));
+        DesignerCanvas *c = w.currentCanvas();
+        QVERIFY(c);
+        QString id = c->addWidget("Label", QPoint(30, 30));
+        QApplication::processEvents();
+        QWidget *surface = surfaceOf(c);
+        QVERIFY(surface && surface->property("sgabForm").toBool());
+        QLabel *lbl = 0;
+        foreach (QLabel *l, surface->findChildren<QLabel *>()) if (l->isVisible()) { lbl = l; break; }
+        QVERIFY(lbl);
+        lbl->ensurePolished();
+        // dark text on the light form, not the dark theme's light text
+        QVERIFY2(lbl->palette().color(QPalette::WindowText).lightness() < 100, qPrintable(lbl->palette().color(QPalette::WindowText).name()));
+        QVERIFY(Theme::html("<b style='color:@@accent@@'>x</b>").contains(Theme::hex("accent")));
+        QVERIFY(!Theme::html("@@accent@@ @@nope@@").contains("@@accent@@"));
+        w.setThemeMode(Theme::Light);
+        QVERIFY(!Theme::isDark());
+        QVERIFY(QApplication::palette().color(QPalette::Window).lightness() > 200);
+        QCOMPARE(Theme::modeFromName("system"), Theme::System);
+        Q_UNUSED(id);
+        w.discardChanges();
     }
 };
 

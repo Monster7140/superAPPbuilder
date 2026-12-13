@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "designercanvas.h"
 #include "databinder.h"
 #include "database.h"
@@ -33,8 +34,14 @@ public:
     {
         setMouseTracking(true);
         setAutoFillBackground(true);
+        applyTheme();
+        QObject::connect(Theme::instance(), &Theme::changed, this, [this]() { applyTheme(); });
+    }
+    void applyTheme()
+    {
         QPalette p = palette();
-        p.setColor(QPalette::Window, QColor(0xE4, 0xE7, 0xEB));
+        p.setColor(QPalette::Window, Theme::color(QStringLiteral("canvas")));
+        p.setColor(QPalette::WindowText, Theme::color(QStringLiteral("muted")));
         setPalette(p);
     }
     QRect grip() const;
@@ -55,6 +62,7 @@ public:
         setAcceptDrops(true);
         setFocusPolicy(Qt::NoFocus);
         setAutoFillBackground(true);
+        Theme::markFormRoot(this);   // the user's form keeps its own (light) design in dark mode too
     }
 protected:
     void paintEvent(QPaintEvent *) override
@@ -169,10 +177,10 @@ void DesignerPage::paintEvent(QPaintEvent *)
     // drop shadow + form caption
     p.fillRect(s.adjusted(3, 3, 3, 3), QColor(0, 0, 0, 40));
     FormModel *f = m_c->form();
-    p.setPen(QColor(0x55, 0x5F, 0x6B));
+    p.setPen(Theme::color(QStringLiteral("muted")));
     p.drawText(QRect(s.left(), 2, s.width(), kMargin - 4), Qt::AlignLeft | Qt::AlignVCenter,
                f ? QStringLiteral("%1  -  %2  (%3 x %4)").arg(f->name, f->title).arg(f->width).arg(f->height) : QString());
-    p.setBrush(QColor(0x2E, 0x86, 0xDE));
+    p.setBrush(Theme::color(QStringLiteral("accent")));
     p.setPen(Qt::white);
     p.drawRect(grip());
 }

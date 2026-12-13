@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "propertyeditor.h"
 #include "database.h"
 #include "widgetregistry.h"
@@ -28,7 +29,7 @@ PropertyEditor::PropertyEditor(QWidget *parent) : QWidget(parent)
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(0);
     m_header = new QLabel(this);
-    m_header->setStyleSheet(QStringLiteral("padding: 5px; background: #2E86DE; color: white; font-weight: bold;"));
+    Theme::setRole(m_header, QStringLiteral("header"));
     m_header->setWordWrap(true);
     l->addWidget(m_header);
     m_tree = new QTreeWidget(this);
@@ -80,7 +81,6 @@ QTreeWidgetItem *PropertyEditor::group(const QString &name)
     QFont f = g->font(0);
     f.setBold(true);
     g->setFont(0, f);
-    g->setBackground(0, QColor(0xE8, 0xED, 0xF3));
     g->setExpanded(true);
     m_groups.insert(name, g);
     return g;
@@ -145,9 +145,9 @@ static QString editLongText(QWidget *parent, const QString &title, const QString
         QObject::connect(test, &QPushButton::clicked, &d, [e, result, status, db]() {
             if (!db) return;
             QString q = e->toPlainText().trimmed();
-            if (!Database::isReadOnlySql(q)) { status->setText(QObject::tr("<span style='color:#b00'>Only SELECT queries can be tested here.</span>")); return; }
+            if (!Database::isReadOnlySql(q)) { status->setText(QObject::tr("<span style='color:%1'>Only SELECT queries can be tested here.</span>").arg(Theme::hex(QStringLiteral("danger")))); return; }
             QueryResult r = db->query(q + (q.contains(QStringLiteral("limit"), Qt::CaseInsensitive) ? QString() : QStringLiteral(" LIMIT 50")));
-            if (!r.ok()) { status->setText(QStringLiteral("<span style='color:#b00'>%1</span>").arg(r.error.toHtmlEscaped())); return; }
+            if (!r.ok()) { status->setText(QStringLiteral("<span style='color:%2'>%1</span>").arg(r.error.toHtmlEscaped(), Theme::hex(QStringLiteral("danger")))); return; }
             status->setText(QObject::tr("%1 row(s) shown").arg(r.rows.size()));
             result->clear();
             result->setColumnCount(r.columns.size());

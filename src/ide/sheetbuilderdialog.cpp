@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "sheetbuilderdialog.h"
 #include "database.h"
 #include "importer.h"
@@ -381,7 +382,7 @@ bool SheetBuilderDialog::preview()
     if (!r.ok()) {
         m_preview->setRowCount(0);
         m_preview->setColumnCount(0);
-        m_status->setStyleSheet(QStringLiteral("color: #C0392B;"));
+        Theme::setRole(m_status, QStringLiteral("error"));
         m_status->setText(r.error.isEmpty() ? err : r.error);
         return false;
     }
@@ -396,7 +397,7 @@ bool SheetBuilderDialog::preview()
             m_preview->setItem(i, c, it);
         }
     m_preview->resizeColumnsToContents();
-    m_status->setStyleSheet(QStringLiteral("color: #1E8449;"));
+    Theme::setRole(m_status, QStringLiteral("ok"));
     m_status->setText(tr("Preview: %1 row(s)%2").arg(r.rows.size()).arg(r.rows.size() >= 500 ? tr(" (first 500 shown)") : QString()));
     return true;
 }
@@ -414,7 +415,7 @@ bool SheetBuilderDialog::save()
     SheetDefinition d = definition();
     int n = SheetBuilder::build(*m_db, d, &err);
     if (n < 0) {
-        m_status->setStyleSheet(QStringLiteral("color: #C0392B;"));
+        Theme::setRole(m_status, QStringLiteral("error"));
         m_status->setText(err);
         return false;
     }
@@ -422,7 +423,7 @@ bool SheetBuilderDialog::save()
     m_name->setText(m_built);
     if (m_existing->findText(m_built, Qt::MatchFixedString) < 0) m_existing->addItem(m_built);
     m_existing->setCurrentIndex(m_existing->findText(m_built, Qt::MatchFixedString));
-    m_status->setStyleSheet(QStringLiteral("color: #1E8449;"));
+    Theme::setRole(m_status, QStringLiteral("ok"));
     m_status->setText(tr("Saved table '%1' with %2 row(s). Bind any widget to it (bindTable = %1) or use it in code; it is rebuilt when the source data changes.").arg(m_built).arg(n));
     return true;
 }

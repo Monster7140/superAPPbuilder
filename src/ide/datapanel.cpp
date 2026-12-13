@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "datapanel.h"
 #include "sheetbuilderdialog.h"
 #include "analyzer.h"
@@ -89,7 +90,7 @@ DataPanel::DataPanel(QWidget *parent) : QWidget(parent)
     m_view->verticalHeader()->setDefaultSectionSize(22);
     bl->addWidget(m_view, 1);
     m_status = new QLabel(browse);
-    m_status->setStyleSheet(QStringLiteral("color: #555;"));
+    Theme::setRole(m_status, QStringLiteral("muted"));
     bl->addWidget(m_status);
     m_tabs->addTab(browse, style()->standardIcon(QStyle::SP_FileDialogListView), tr("Browse / edit"));
 
@@ -225,7 +226,7 @@ void DataPanel::tableChosen()
     QString err = m_model->lastError().isValid() ? m_model->lastError().text() : QString();
     m_status->setText(err.isEmpty() ? tr("%1 rows, %2 columns. Edit cells directly; changes are saved to SQLite immediately.")
                                           .arg(m_model->rowCount()).arg(m_db->columnNames(t).size())
-                                    : QStringLiteral("<span style='color:#b00'>%1</span>").arg(err.toHtmlEscaped()));
+                                    : QStringLiteral("<span style='color:%2'>%1</span>").arg(err.toHtmlEscaped(), Theme::hex(QStringLiteral("danger"))));
     if (m_tabs->currentWidget() == m_analysis) showAnalysis();
 }
 
@@ -317,14 +318,14 @@ void DataPanel::runSql()
     if (Database::isReadOnlySql(sql)) {
         QueryResult r = m_db->query(sql);
         QApplication::restoreOverrideCursor();
-        if (!r.ok()) { m_sqlStatus->setText(QStringLiteral("<span style='color:#b00'>%1</span>").arg(r.error.toHtmlEscaped())); return; }
+        if (!r.ok()) { m_sqlStatus->setText(QStringLiteral("<span style='color:%2'>%1</span>").arg(r.error.toHtmlEscaped(), Theme::hex(QStringLiteral("danger")))); return; }
         showResult(r.columns, r.rows);
         m_sqlStatus->setText(tr("%1 row(s)%2").arg(r.rows.size()).arg(r.rows.size() > 5000 ? tr(" (first 5000 shown)") : QString()));
     } else {
         QString err;
         bool ok = m_db->execScript(sql, &err);
         QApplication::restoreOverrideCursor();
-        if (!ok) { m_sqlStatus->setText(QStringLiteral("<span style='color:#b00'>%1</span>").arg(err.toHtmlEscaped())); return; }
+        if (!ok) { m_sqlStatus->setText(QStringLiteral("<span style='color:%2'>%1</span>").arg(err.toHtmlEscaped(), Theme::hex(QStringLiteral("danger")))); return; }
         m_sqlStatus->setText(tr("Statement(s) executed."));
         m_db->notifyChanged();
         refresh();

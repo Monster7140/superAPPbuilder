@@ -1,3 +1,4 @@
+#include "theme.h"
 #include "aipanel.h"
 #include "analyzer.h"
 
@@ -38,9 +39,12 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
     l->setSpacing(6);
 
     QHBoxLayout *head = new QHBoxLayout;
-    QLabel *title = new QLabel(tr("<b style='font-size:13pt'>AI data assistant</b>  <span style='color:#5d6d7e'>offline, answers only "
-                                  "from your data</span>"), this);
+    QLabel *title = new QLabel(tr("<b style='font-size:13pt'>AI data assistant</b>"), this);
+    QLabel *sub = new QLabel(tr("offline, answers only from your data"), this);
+    Theme::setRole(sub, QStringLiteral("muted"));
     head->addWidget(title);
+    head->addSpacing(8);
+    head->addWidget(sub);
     head->addStretch(1);
     m_settings = new QToolButton(this);
     m_settings->setText(tr("AI settings"));
@@ -53,13 +57,12 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
     m_status = new QLabel(this);
     m_status->setWordWrap(true);
     m_status->setTextFormat(Qt::RichText);
-    m_status->setStyleSheet(QStringLiteral("QLabel { padding: 6px; border-radius: 4px; }"));
     l->addWidget(m_status);
 
     QSplitter *split = new QSplitter(Qt::Vertical, this);
     m_chat = new QTextBrowser(split);
     m_chat->setOpenExternalLinks(false);
-    m_chat->setStyleSheet(QStringLiteral("QTextBrowser { background: white; border: 1px solid #d5dbe3; }"));
+    connect(Theme::instance(), &Theme::changed, this, [this]() { updateStatus(); m_chat->setHtml(Theme::html(m_html)); });
     m_table = new QTableWidget(split);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setAlternatingRowColors(true);
@@ -79,7 +82,7 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
     l->addWidget(m_chips);
 
     m_progress = new QLabel(this);
-    m_progress->setStyleSheet(QStringLiteral("color: #2e86de;"));
+    Theme::setRole(m_progress, QStringLiteral("muted"));
     l->addWidget(m_progress);
 
     QHBoxLayout *in = new QHBoxLayout;
@@ -136,14 +139,14 @@ void AiPanel::refreshSetup()
 void AiPanel::updateStatus()
 {
     const AiSetup &s = m_assistant->setup();
-    QString color, icon;
+    QString role, icon;
     switch (s.support) {
-    case AiSetup::Ready: color = QStringLiteral("#e8f6ee"); icon = QStringLiteral("&#10004;"); break;
-    case AiSetup::Slow: color = QStringLiteral("#fff6e0"); icon = QStringLiteral("&#9888;"); break;
-    default: color = QStringLiteral("#fdecea"); icon = QStringLiteral("&#9888;"); break;
+    case AiSetup::Ready: role = QStringLiteral("banner-ok"); icon = QStringLiteral("&#10004;"); break;
+    case AiSetup::Slow: role = QStringLiteral("banner-warn"); icon = QStringLiteral("&#9888;"); break;
+    default: role = QStringLiteral("banner-error"); icon = QStringLiteral("&#9888;"); break;
     }
-    m_status->setStyleSheet(QStringLiteral("QLabel { padding: 6px; border-radius: 4px; background: %1; }").arg(color));
-    m_status->setText(QStringLiteral("%1 %2<br><span style='color:#5d6d7e'>This PC: %3</span>").arg(icon, esc(s.message), esc(s.hw.describe())));
+    Theme::setRole(m_status, role);
+    m_status->setText(QStringLiteral("%1 %2<br><span style='color:%4'>This PC: %3</span>").arg(icon, esc(s.message), esc(s.hw.describe()), Theme::hex(QStringLiteral("muted"))));
     const bool usable = s.usable();
     m_input->setEnabled(usable && !m_busy);
     m_ask->setEnabled(usable && !m_busy);
@@ -158,6 +161,7 @@ void AiPanel::updateSuggestions()
         delete it;
     }
     QLabel *try_ = new QLabel(tr("Try:"), m_chips);
+    Theme::setRole(try_, QStringLiteral("muted"));
     m_chipLayout->addWidget(try_, 0, 0);
     int n = 0;
     if (m_suggestions.isEmpty()) m_suggestions = m_assistant->suggestions();
@@ -166,9 +170,8 @@ void AiPanel::updateSuggestions()
     foreach (const QString &q, m_suggestions) {
         QPushButton *b = new QPushButton(fontMetrics().elidedText(q, Qt::ElideRight, chipW - 20), m_chips);
         b->setToolTip(q);
-        b->setFlat(true);
         b->setCursor(Qt::PointingHandCursor);
-        b->setStyleSheet(QStringLiteral("QPushButton { color: #1f618d; border: 1px solid #aed6f1; border-radius: 10px; padding: 2px 8px; background: #f4f9fd; }"));
+        Theme::setRole(b, QStringLiteral("chip"));
         connect(b, &QPushButton::clicked, this, [this, q]() { m_input->setText(q); ask(); });
         m_chipLayout->addWidget(b, n / cols, 1 + n % cols);   // fewer per row in a narrow panel
         ++n;
@@ -251,11 +254,11 @@ void AiPanel::setBusy(bool busy)
 
 void AiPanel::clearChat()
 {
-    m_html = QStringLiteral("<div style='color:#5d6d7e'>%1</div>")
+    m_html = QStringLiteral("<div style='color:@@muted@@'>%1</div>")
                  .arg(tr("Ask a question about the imported Excel data in your own words. The assistant runs on this PC without internet. "
                          "It turns your question into a query, runs it on your data and explains the result; every number it shows comes "
                          "from your data. It only answers questions about this data."));
-    m_chat->setHtml(m_html);
+    m_chat->setHtml(Theme::html(m_html));
     m_table->clear();
     m_table->setRowCount(0);
     m_table->setColumnCount(0);
@@ -264,7 +267,7 @@ void AiPanel::clearChat()
 void AiPanel::appendHtml(const QString &html)
 {
     m_html += html;
-    m_chat->setHtml(m_html);
+    m_chat->setHtml(Theme::html(m_html));
     m_chat->verticalScrollBar()->setValue(m_chat->verticalScrollBar()->maximum());
 }
 
@@ -279,8 +282,9 @@ void AiPanel::ask()
 AiAnswer AiPanel::askNow(const QString &question)
 {
     m_input->setText(question);
-    appendHtml(QStringLiteral("<table width='100%' cellpadding='6' style='margin-top:8px'><tr><td align='right'>"
-                              "<span style='background:#d6eaf8;'>&nbsp;<b>%1</b>&nbsp;</span></td></tr></table>").arg(esc(question)));
+    appendHtml(QStringLiteral("<table width='100%' cellspacing='0' cellpadding='0' style='margin-top:12px'><tr><td width='30%'></td>"
+                              "<td align='right'><table cellpadding='8' cellspacing='0' style='background:@@accent@@'><tr><td>"
+                              "<span style='color:@@onAccent@@'><b>%1</b></span></td></tr></table></td></tr></table>").arg(esc(question)));
     setBusy(true);
     AiAnswer a = m_assistant->ask(question);
     setBusy(false);
@@ -294,30 +298,32 @@ void AiPanel::addAnswer(const AiAnswer &a)
 {
     QString h;
     if (!a.understood.isEmpty() && a.understood.compare(a.question, Qt::CaseInsensitive) != 0)
-        h += QStringLiteral("<div style='color:#5d6d7e'>%1 <i>%2</i></div>").arg(tr("Understood as:"), esc(a.understood));
+        h += QStringLiteral("<div style='color:@@muted@@; margin-top:6px'>%1 <i>%2</i></div>").arg(tr("Understood as:"), esc(a.understood));
     if (!a.corrections.isEmpty() && a.status != AiAnswer::OffTopic)
-        h += QStringLiteral("<div style='color:#5d6d7e'>%1 %2</div>").arg(tr("Spelling fixed:"), esc(a.corrections.join(QStringLiteral(", "))));
-    QString bg = QStringLiteral("#eef7ee"), border = QStringLiteral("#27ae60"), head;
+        h += QStringLiteral("<div style='color:@@muted@@'>%1 %2</div>").arg(tr("Spelling fixed:"), esc(a.corrections.join(QStringLiteral(", "))));
+    // colours as theme tokens, so the conversation is shown again in the other theme
+    QString bg = Theme::c(QStringLiteral("successSoft")), border = Theme::c(QStringLiteral("success")), head;
+    const QString warnBg = Theme::c(QStringLiteral("warningSoft")), warn = Theme::c(QStringLiteral("warning"));
     switch (a.status) {
-    case AiAnswer::Answered: head = QString(); break;
-    case AiAnswer::NoRows: bg = QStringLiteral("#fff6e0"); border = QStringLiteral("#f39c12"); head = tr("No matching data"); break;
-    case AiAnswer::OffTopic: bg = QStringLiteral("#fff6e0"); border = QStringLiteral("#f39c12"); head = tr("Not a question about your data"); break;
-    case AiAnswer::Unanswerable: bg = QStringLiteral("#fff6e0"); border = QStringLiteral("#f39c12"); head = tr("Cannot be answered from the data"); break;
-    case AiAnswer::Clarify: bg = QStringLiteral("#eaf2fb"); border = QStringLiteral("#2e86de"); head = tr("Please clarify"); break;
-    case AiAnswer::NoData: bg = QStringLiteral("#fff6e0"); border = QStringLiteral("#f39c12"); head = tr("No data"); break;
-    default: bg = QStringLiteral("#fdecea"); border = QStringLiteral("#c0392b"); head = tr("AI assistant problem"); break;
+    case AiAnswer::Answered: bg = Theme::c(QStringLiteral("surface2")); head = QString(); break;
+    case AiAnswer::NoRows: bg = warnBg; border = warn; head = tr("No matching data"); break;
+    case AiAnswer::OffTopic: bg = warnBg; border = warn; head = tr("Not a question about your data"); break;
+    case AiAnswer::Unanswerable: bg = warnBg; border = warn; head = tr("Cannot be answered from the data"); break;
+    case AiAnswer::Clarify: bg = Theme::c(QStringLiteral("accentSoft")); border = Theme::c(QStringLiteral("accent")); head = tr("Please clarify"); break;
+    case AiAnswer::NoData: bg = warnBg; border = warn; head = tr("No data"); break;
+    default: bg = Theme::c(QStringLiteral("dangerSoft")); border = Theme::c(QStringLiteral("danger")); head = tr("AI assistant problem"); break;
     }
-    h += QStringLiteral("<table width='100%' cellpadding='8' cellspacing='0' style='background:%1; border-left: 4px solid %2'><tr><td>").arg(bg, border);
+    h += QStringLiteral("<table width='100%' cellpadding='10' cellspacing='0' style='margin-top:4px; background:%1; border-left: 4px solid %2'><tr><td>").arg(bg, border);
     if (!head.isEmpty()) h += QStringLiteral("<b style='color:%1'>&#9888; %2</b><br>").arg(border, esc(head));
     h += esc(a.text).replace(QLatin1Char('\n'), QStringLiteral("<br>"));
-    if (!a.note.isEmpty()) h += QStringLiteral("<br><span style='color:#7f8c8d'>%1</span>").arg(esc(a.note));
+    if (!a.note.isEmpty()) h += QStringLiteral("<br><span style='color:@@muted@@'>%1</span>").arg(esc(a.note));
     QStringList meta;
     if (a.status == AiAnswer::Answered && a.verified) meta << tr("&#10004; numbers checked against your data");
     if (a.status == AiAnswer::Answered && !a.result.rows.isEmpty()) meta << tr("%1 row(s) below").arg(a.result.rows.size());
     if (a.seconds > 0) meta << tr("%1 s").arg(QString::number(a.seconds, 'f', 1));
-    if (!meta.isEmpty()) h += QStringLiteral("<br><span style='color:#27ae60; font-size:8pt'>%1</span>").arg(meta.join(QStringLiteral(" &middot; ")));
+    if (!meta.isEmpty()) h += QStringLiteral("<br><span style='color:@@success@@; font-size:8pt'>%1</span>").arg(meta.join(QStringLiteral(" &middot; ")));
     if (!a.sql.isEmpty())
-        h += QStringLiteral("<pre style='color:#566573; font-size:8pt; margin-top:4px'>%1</pre>").arg(esc(a.sql));
+        h += QStringLiteral("<pre style='color:@@muted@@; font-size:8pt; margin-top:4px'>%1</pre>").arg(esc(a.sql));
     h += QStringLiteral("</td></tr></table>");
     appendHtml(h);
     showResult(a.result);

@@ -1,3 +1,6 @@
+#include "theme.h"
+#include <QScrollBar>
+#include "theme.h"
 #include "aidesignerdialog.h"
 #include "codeconverter.h"
 #include "codeeditor.h"
@@ -66,6 +69,7 @@ AiDesignerDialog::AiDesignerDialog(MainWindow *main, QWidget *parent) : QDialog(
     ll->setContentsMargins(0, 0, 0, 0);
     m_chat = new QTextBrowser(left);
     m_chat->setOpenExternalLinks(false);
+    connect(Theme::instance(), &Theme::changed, this, [this]() { renderChat(); });
     ll->addWidget(m_chat, 1);
     m_examples = new QWidget(left);
     m_examplesLayout = new QVBoxLayout(m_examples);
@@ -80,7 +84,7 @@ AiDesignerDialog::AiDesignerDialog(MainWindow *main, QWidget *parent) : QDialog(
     QHBoxLayout *sendRow = new QHBoxLayout;
     m_status = new QLabel(left);
     m_status->setWordWrap(true);
-    m_status->setStyleSheet(QStringLiteral("color: #666;"));
+    Theme::setRole(m_status, QStringLiteral("muted"));
     sendRow->addWidget(m_status, 1);
     m_undoStep = new QPushButton(tr("Undo last change"), left);
     m_undoStep->setToolTip(tr("Go back to the form before your last request"));
@@ -244,12 +248,12 @@ void AiDesignerDialog::fillExamples()
     }
     QLabel *hint = new QLabel(m_designer->currentSpec().isEmpty() ? tr("Ideas (click one, then change the words if you like):")
                                                                    : tr("You can ask for changes, for example:"), m_examples);
-    hint->setStyleSheet(QStringLiteral("color: #666;"));
+    Theme::setRole(hint, QStringLiteral("muted"));
     m_examplesLayout->addWidget(hint);
     foreach (const QString &e, ex) {
         QPushButton *b = new QPushButton(e, m_examples);
         b->setFlat(true);
-        b->setStyleSheet(QStringLiteral("text-align: left; color: #1F6FB2; padding: 2px 6px;"));
+        Theme::setRole(b, QStringLiteral("link"));
         b->setCursor(Qt::PointingHandCursor);
         connect(b, &QPushButton::clicked, this, [this, e]() { m_input->setPlainText(e); m_input->setFocus(); });
         m_examplesLayout->addWidget(b);
@@ -273,7 +277,7 @@ void AiDesignerDialog::startFor(const QString &formName)
     m_designer->setDatabase(m_main->database());
     m_designer->setProject(&m_main->project());
     m_designer->start(spec, formName);
-    m_chat->clear();
+    m_chatHtml.clear();
     addChat(tr("Designer"), formName.isEmpty()
                 ? tr("Hello! Tell me what your new form should do, in your own words. I will build it with your data, show you a "
                      "preview, and you can ask for changes until it is right. Nothing changes in your app until you press "
@@ -307,8 +311,15 @@ void AiDesignerDialog::startOver()
 void AiDesignerDialog::addChat(const QString &who, const QString &html)
 {
     const bool me = who == tr("You");
-    m_chat->append(QStringLiteral("<p style='margin-top:8px'><b style='color:%1'>%2</b><br>%3</p>")
-                       .arg(me ? QStringLiteral("#1F6FB2") : QStringLiteral("#16A085"), esc(who), html));
+    m_chatHtml += QStringLiteral("<p style='margin-top:10px'><b style='color:%1'>%2</b><br>%3</p>")
+                      .arg(me ? Theme::c(QStringLiteral("accentText")) : Theme::c(QStringLiteral("success")), esc(who), html);
+    renderChat();
+}
+
+void AiDesignerDialog::renderChat()
+{
+    m_chat->setHtml(Theme::html(m_chatHtml));
+    m_chat->verticalScrollBar()->setValue(m_chat->verticalScrollBar()->maximum());
 }
 
 bool AiDesignerDialog::send(const QString &textIn)
@@ -327,16 +338,16 @@ bool AiDesignerDialog::send(const QString &textIn)
     QApplication::restoreOverrideCursor();
     m_busy = false;
     QString html = esc(r.reply);
-    if (!r.understood.isEmpty()) html += QStringLiteral("<br><span style='color:#888'>%1</span>").arg(esc(tr("I read: %1").arg(r.understood.join(QStringLiteral(", ")))));
-    if (!r.note.isEmpty()) html += QStringLiteral("<br><span style='color:#B9770E'>%1</span>").arg(esc(r.note));
+    if (!r.understood.isEmpty()) html += QStringLiteral("<br><span style='color:@@muted@@'>%1</span>").arg(esc(tr("I read: %1").arg(r.understood.join(QStringLiteral(", ")))));
+    if (!r.note.isEmpty()) html += QStringLiteral("<br><span style='color:@@warning@@'>%1</span>").arg(esc(r.note));
     if (r.ok && r.engine == QLatin1String("ai") && !r.compiled.summary.isEmpty()) {
         // what was really built (the model's own sentence can promise more)
-        html += QStringLiteral("<br><span style='color:#555'>%1</span><ul style='margin-top:0'>").arg(esc(tr("What the form has now:")));
+        html += QStringLiteral("<br><span style='color:@@muted@@'>%1</span><ul style='margin-top:0'>").arg(esc(tr("What the form has now:")));
         foreach (const QString &f, r.compiled.summary) html += QStringLiteral("<li>%1</li>").arg(esc(f));
         html += QStringLiteral("</ul>");
     }
     if (r.ok && !r.compiled.fixes.isEmpty()) {
-        html += QStringLiteral("<br><span style='color:#B9770E'>%1</span><ul style='margin-top:0'>").arg(esc(tr("Good to know:")));
+        html += QStringLiteral("<br><span style='color:@@warning@@'>%1</span><ul style='margin-top:0'>").arg(esc(tr("Good to know:")));
         foreach (const QString &f, r.compiled.fixes) html += QStringLiteral("<li>%1</li>").arg(esc(f));
         html += QStringLiteral("</ul>");
     }
@@ -397,8 +408,8 @@ void AiDesignerDialog::showResult()
             foreach (const QString &f, c.fixes) html += QStringLiteral("<li>%1</li>").arg(esc(f));
             html += QStringLiteral("</ul>");
         }
-        html += tr("<p style='color:#666'>Everything is checked against your tables and columns, so the form works. "
-                   "After applying you can still move and change every widget in the designer.</p>");
+        html += tr("<p style='color:%1'>Everything is checked against your tables and columns, so the form works. "
+                   "After applying you can still move and change every widget in the designer.</p>").arg(Theme::hex(QStringLiteral("muted")));
     }
     m_explain->setHtml(html);
     m_layoutCode->setPlainText(c.form.widgets.isEmpty() ? QString() : FormCode::generate(c.form));

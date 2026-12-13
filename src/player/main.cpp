@@ -17,6 +17,7 @@
 #include <QRegExp>
 #include <QStandardPaths>
 #include <QStyleFactory>
+#include "theme.h"
 #include <QTextStream>
 
 static QString safeName(const QString &s)
@@ -31,7 +32,7 @@ int main(int argc, char *argv[])
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication app(argc, argv);
     WidgetFactory::setBaseDir(sgabAppDir());   // relative Excel paths are next to the exe
-    if (QStyleFactory::keys().contains(QStringLiteral("Fusion"))) app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    Theme::apply(Theme::System);   // window chrome follows the Windows light/dark setting; forms keep their design
 
     QStringList args = app.arguments();
     const QString exe = QCoreApplication::applicationFilePath();

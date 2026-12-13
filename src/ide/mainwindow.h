@@ -2,8 +2,10 @@
 #include "project.h"
 #include "appspec.h"
 #include <QMainWindow>
+class QActionGroup;
 #include <QPointer>
 #include "runtime.h"
+#include "theme.h"
 
 class CodePanel;
 class LayoutCodePanel;
@@ -45,6 +47,8 @@ public:
     RuntimeWindow *runningApp() const { return m_running.data(); }
     void showFormTab(const QString &formName);
     void setDesignSplit(int designer, int code);
+    void resetLayout();                    // docks back to their default sizes
+    void setThemeMode(Theme::Mode m);      // applies and remembers light / dark / Windows
 
     // AI app designer: adds (or replaces) a form and its code module; undoable as one step.
     bool applyAiDesign(const AppSpec::Compiled &design, const QString &language, const QString &replacingForm, QString *error = 0);
@@ -148,5 +152,9 @@ private:
 
     QAction *m_actUndo, *m_actRedo, *m_actCut, *m_actCopy, *m_actPaste, *m_actDuplicate, *m_actDelete;
     QAction *m_actGrid;
+    QAction *m_actTheme;
+    QActionGroup *m_themeActions;
+    void updateThemeAction();
+    void refreshThemeIcons();
     QList<QAction *> m_selectionActions;
 };
