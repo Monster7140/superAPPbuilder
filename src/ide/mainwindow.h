@@ -11,6 +11,7 @@ class Database;
 class DesignerCanvas;
 class PropertyEditor;
 class QComboBox;
+class QDialog;
 class QLabel;
 class QLineEdit;
 class QMenu;
@@ -57,6 +58,8 @@ public slots:
     void editHandler(const QString &widget, const QString &event);
     bool applyLayoutCode();
     void showMacros();
+    QDialog *buildMacrosDialog();          // the Macros window (not shown)
+    void showMacroCode(const QString &module, const QString &name);
     bool runMacro(const QString &name);          // designer <- layout code
     void refreshLayoutCode(bool force = false);  // designer -> layout code
 

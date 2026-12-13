@@ -124,6 +124,22 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
     w.codeTabs()->setCurrentWidget(w.codePanel());
     w.setDesignSplit(560, 300);
 
+    // VBA macro code next to the sheet form, and the Macros window (Alt+F8)
+    if (w.canvas(QStringLiteral("Sheets"))) {
+        w.showFormTab(QStringLiteral("Sheets"));
+        w.setDesignSplit(470, 470);
+        w.showMacroCode(QString(), QStringLiteral("MarkTargets"));
+        QApplication::processEvents();
+        save(w.grab().toImage(), dir, QStringLiteral("macro_code.png"));
+        QDialog *md = w.buildMacrosDialog();
+        md->show();
+        QApplication::processEvents();
+        save(md->grab().toImage(), dir, QStringLiteral("macros_dialog.png"));
+        delete md;
+        w.showFormTab(QStringLiteral("Dashboard"));
+        w.setDesignSplit(560, 300);
+    }
+
     // custom sheet designer
     {
         SheetBuilderDialog d(w.database(), &w, QStringLiteral("RegionSummary"));
@@ -154,9 +170,12 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         // Sheets form: workbook shown directly, custom sheet, macro result, pivot, tree
         if (rw->runtime()->formNames().contains(QStringLiteral("Sheets"))) {
             rw->runtime()->showForm(QStringLiteral("Sheets"));
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("macro_before.png"));
             rw->runtime()->runMacro(QStringLiteral("MarkTargets"));
             QApplication::processEvents();
             save(rw->grab().toImage(), dir, QStringLiteral("sheets_and_macros.png"));
+            save(rw->grab().toImage(), dir, QStringLiteral("macro_after.png"));
             rw->runtime()->showForm(QStringLiteral("Dashboard"));
         }
         ReportBuilder r(w.database());

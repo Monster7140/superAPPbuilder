@@ -37,6 +37,7 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QListWidget>
+#include <QScopedPointer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -328,7 +329,9 @@ void MainWindow::createActions()
     QMenu *run = menuBar()->addMenu(tr("&Run"));
     QAction *aRun = run->addAction(playIcon(), tr("&Run app"), this, SLOT(runApp()), QKeySequence(Qt::Key_F5));
     QAction *aCheck = run->addAction(style()->standardIcon(QStyle::SP_DialogApplyButton), tr("&Check scripts"), this, SLOT(checkScripts()), QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_B));
-    run->addAction(tr("&Macros..."), this, SLOT(showMacros()), QKeySequence(Qt::ALT + Qt::Key_F8));
+    QAction *aMacros = run->addAction(glyphIcon(QStringLiteral("M"), QColor(0x1E, 0x84, 0x49)), tr("&Macros..."), this, SLOT(showMacros()), QKeySequence(Qt::ALT + Qt::Key_F8));
+    aMacros->setIconText(tr("Macros"));
+    aMacros->setToolTip(tr("Macros (Alt+F8): run, edit or create VBA macros that work on your sheets"));
     run->addAction(tr("Clear output"), m_output, SLOT(clear()));
     QString py = PythonBridge::findPython();
     QAction *pyInfo = run->addAction(py.isEmpty() ? tr("Python: not found (Python modules disabled)") : tr("Python: %1").arg(QDir::toNativeSeparators(py)));
@@ -377,6 +380,7 @@ void MainWindow::createActions()
     tb->addAction(aImport);
     tb->addSeparator();
     tb->addAction(aCheck);
+    tb->addAction(aMacros);
     tb->addAction(aRun);
     tb->addAction(aExe);
     aNew->setIconText(tr("New"));
@@ -1038,6 +1042,13 @@ void MainWindow::projectSettings()
 
 void MainWindow::editHandler(const QString &widget, const QString &event)
 {
+    // a button that runs a macro: double-click opens the macro's code
+    const WidgetItem *wi = m_project.findWidgetByName(widget);
+    if (wi && event == QLatin1String("clicked") && wi->prop("action").toString() == QLatin1String("runMacro")
+        && !wi->prop("actionArg").toString().isEmpty()) {
+        showMacroCode(QString(), wi->prop("actionArg").toString());
+        return;
+    }
     m_mainTabs->setCurrentIndex(0);
     QList<int> sizes = m_designSplit->sizes();
     if (sizes.size() == 2 && sizes.at(1) < 120) m_designSplit->setSizes(QList<int>() << 3 * (sizes.at(0) + sizes.at(1)) / 5 << 2 * (sizes.at(0) + sizes.at(1)) / 5);
@@ -1305,28 +1316,32 @@ bool MainWindow::runMacro(const QString &name)
     return ok;
 }
 
-void MainWindow::showMacros()
+QDialog *MainWindow::buildMacrosDialog()
 {
     m_code->commit();
     QList<QPair<QString, QString> > macros = ScriptHost::macros(m_project.scripts);
-    QDialog dlg(this);
-    dlg.setWindowTitle(tr("Macros"));
-    dlg.resize(460, 360);
-    QVBoxLayout *v = new QVBoxLayout(&dlg);
-    v->addWidget(new QLabel(tr("Subs / functions without parameters, in any module and language. "
-                               "Run one in the app, or attach it to a button (action = runMacro, actionArg = name)."), &dlg));
-    QListWidget *list = new QListWidget(&dlg);
+    QDialog *dlg = new QDialog(this);
+    dlg->setWindowTitle(tr("Macros"));
+    dlg->resize(520, 380);
+    QVBoxLayout *v = new QVBoxLayout(dlg);
+    QLabel *info = new QLabel(tr("Macros work like Excel macros, on the sheets of your app: Spreadsheet tabs and tables / custom sheets. "
+                                 "Run one, edit its code, or attach it to a button (action = runMacro, actionArg = name)."), dlg);
+    info->setWordWrap(true);
+    v->addWidget(info);
+    QListWidget *list = new QListWidget(dlg);
+    list->setObjectName(QStringLiteral("macroList"));
     for (int i = 0; i < macros.size(); ++i) {
         const ScriptModule *mod = 0;
         foreach (const ScriptModule &m, m_project.scripts) if (m.name == macros.at(i).first) mod = &m;
-        QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1    (%2, %3)").arg(macros.at(i).second, macros.at(i).first,
+        QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1    (module %2, %3)").arg(macros.at(i).second, macros.at(i).first,
                                                    mod ? Project::languageLabel(mod->language) : QString()), list);
         it->setData(Qt::UserRole, macros.at(i).second);
         it->setData(Qt::UserRole + 1, macros.at(i).first);
+        if (mod && mod->language == QLatin1String("vba")) { QFont f = it->font(); f.setBold(true); it->setFont(f); }
     }
     if (list->count()) list->setCurrentRow(0);
     v->addWidget(list, 1);
-    QDialogButtonBox *bb = new QDialogButtonBox(&dlg);
+    QDialogButtonBox *bb = new QDialogButtonBox(dlg);
     QPushButton *runB = bb->addButton(tr("Run"), QDialogButtonBox::AcceptRole);
     QPushButton *editB = bb->addButton(tr("Edit"), QDialogButtonBox::ActionRole);
     QPushButton *newB = bb->addButton(tr("New VBA macro"), QDialogButtonBox::ActionRole);
@@ -1334,13 +1349,48 @@ void MainWindow::showMacros()
     v->addWidget(bb);
     runB->setEnabled(list->count() > 0);
     editB->setEnabled(list->count() > 0);
-    connect(bb, SIGNAL(rejected()), &dlg, SLOT(reject()));
-    connect(runB, SIGNAL(clicked()), &dlg, SLOT(accept()));
-    connect(list, SIGNAL(itemDoubleClicked(QListWidgetItem*)), &dlg, SLOT(accept()));
-    QString action;
-    connect(editB, &QPushButton::clicked, &dlg, [&]() { action = QStringLiteral("edit"); dlg.accept(); });
-    connect(newB, &QPushButton::clicked, &dlg, [&]() { action = QStringLiteral("new"); dlg.accept(); });
+    connect(bb, SIGNAL(rejected()), dlg, SLOT(reject()));
+    connect(runB, SIGNAL(clicked()), dlg, SLOT(accept()));
+    connect(list, SIGNAL(itemDoubleClicked(QListWidgetItem*)), dlg, SLOT(accept()));
+    connect(editB, &QPushButton::clicked, dlg, [dlg]() { dlg->setProperty("macroAction", QStringLiteral("edit")); dlg->accept(); });
+    connect(newB, &QPushButton::clicked, dlg, [dlg]() { dlg->setProperty("macroAction", QStringLiteral("new")); dlg->accept(); });
+    return dlg;
+}
+
+void MainWindow::showMacroCode(const QString &module, const QString &name)
+{
+    m_mainTabs->setCurrentWidget(m_designSplit);
+    m_codeTabs->setCurrentWidget(m_code);
+    QList<int> sizes = m_designSplit->sizes();
+    if (sizes.size() == 2 && sizes.at(1) < 200) m_designSplit->setSizes(QList<int>() << (sizes.at(0) + sizes.at(1)) / 2 << (sizes.at(0) + sizes.at(1)) / 2);
+    QString mod = module;
+    if (mod.isEmpty())
+    {
+        QList<QPair<QString, QString> > all = ScriptHost::macros(m_project.scripts);
+        for (int i = 0; i < all.size(); ++i)
+            if (all.at(i).second.compare(name, Qt::CaseInsensitive) == 0) mod = all.at(i).first;
+    }
+    if (mod.isEmpty()) return;
+    m_code->selectModule(mod);
+    QStringList lines = m_code->editor()->toPlainText().split('\n');
+    for (int i = 0; i < lines.size(); ++i)
+        if (lines.at(i).contains(QRegExp(QStringLiteral("\\b(Sub|Function|function|def|void)\\s+%1\\b").arg(QRegExp::escape(name)), Qt::CaseInsensitive))) {
+            QTextCursor c(m_code->editor()->document()->findBlockByNumber(i));
+            m_code->editor()->setTextCursor(c);
+            m_code->editor()->centerCursor();
+            m_code->editor()->setFocus();
+            break;
+        }
+}
+
+void MainWindow::showMacros()
+{
+    QDialog *d = buildMacrosDialog();
+    QDialog &dlg = *d;
+    QListWidget *list = d->findChild<QListWidget *>(QStringLiteral("macroList"));
+    QScopedPointer<QDialog> holder(d);
     if (dlg.exec() != QDialog::Accepted) return;
+    QString action = dlg.property("macroAction").toString();
     if (action == QLatin1String("new")) {
         bool ok = false;
         QString n = QInputDialog::getText(this, tr("New VBA macro"), tr("Macro name:"), QLineEdit::Normal, QStringLiteral("Macro1"), &ok).trimmed();
@@ -1368,18 +1418,7 @@ void MainWindow::showMacros()
     if (!it) return;
     QString name = it->data(Qt::UserRole).toString();
     if (action == QLatin1String("edit")) {
-        QString mod = it->data(Qt::UserRole + 1).toString();
-        m_mainTabs->setCurrentWidget(m_designSplit);
-        m_codeTabs->setCurrentWidget(m_code);
-        m_code->selectModule(mod);
-        QStringList lines = m_code->editor()->toPlainText().split('\n');
-        for (int i = 0; i < lines.size(); ++i)
-            if (lines.at(i).contains(QRegExp(QStringLiteral("\\b%1\\s*\\(").arg(name))) || lines.at(i).trimmed().endsWith(name)) {
-                QTextCursor c(m_code->editor()->document()->findBlockByNumber(i));
-                m_code->editor()->setTextCursor(c);
-                m_code->editor()->setFocus();
-                break;
-            }
+        showMacroCode(it->data(Qt::UserRole + 1).toString(), name);
         return;
     }
     runMacro(name);
