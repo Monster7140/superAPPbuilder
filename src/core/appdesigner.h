@@ -66,7 +66,10 @@ public:
     DesignResult request(const QString &text);
 
     // The messages sent to the model (for tests and the "how it works" view).
-    QJsonArray modelMessages(const QString &text);
+    QJsonArray modelMessages(const QString &text, const QJsonObject &draft = QJsonObject());
+    // Adds to the model's spec the parts the request asked for that the model left out (taken from
+    // the built-in planner's draft). Returns what was added, in plain words.
+    static QStringList complete(QJsonObject &spec, const QJsonObject &draft);
 
 signals:
     void progress(const QString &text);

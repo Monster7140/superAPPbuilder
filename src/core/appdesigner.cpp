@@ -583,6 +583,7 @@ QJsonObject Planner::newForm(const Analysis &a, QString *reply)
         QJsonObject h = item("heading");
         h[QStringLiteral("text")] = title;
         items << h;
+        if (chart && !by.isEmpty() && cols.size() > 1) cols.removeAll(by);
         if (cols.isEmpty()) cols = m_voc.columns(table).mid(0, 10);
         bool requiredAsked = a.has(QStringLiteral("required"));
         int reqAt = a.index(QStringLiteral("required"));
@@ -658,6 +659,20 @@ QJsonObject Planner::newForm(const Analysis &a, QString *reply)
         if (shown.size() >= 2) g[QStringLiteral("columns")] = QJsonArray::fromStringList(shown);
         items << g;
         what = QObject::tr("a list of %1 with a search box").arg(table);
+    }
+    // a chart asked for on a data-entry or edit form
+    if ((add || edit) && chart && !dashboard) {
+        QString group = by.isEmpty() ? groupColumn(table) : by;
+        if (!group.isEmpty()) {
+            QJsonObject c = item("chart");
+            c[QStringLiteral("labelColumn")] = group;
+            QString value = valueColumn(a, table, group);
+            QString ag = aggFrom(a, value.isEmpty() ? QStringLiteral("count") : QStringLiteral("sum"));
+            if (!value.isEmpty() && ag != QLatin1String("count")) { c[QStringLiteral("valueColumn")] = value; c[QStringLiteral("aggregate")] = ag; }
+            QString ct = chartTypeFrom(a);
+            if (!ct.isEmpty()) c[QStringLiteral("chartType")] = ct;
+            items << c;
+        }
     }
     // extra buttons asked for
     QSet<QString> have;
@@ -1047,7 +1062,7 @@ const AiCatalog &AppDesigner::catalog()
     return m_catalog;
 }
 
-QJsonArray AppDesigner::modelMessages(const QString &text)
+QJsonArray AppDesigner::modelMessages(const QString &text, const QJsonObject &draft)
 {
     QString system = AppSpec::guide();
     system += QStringLiteral("\n\nThe data (tables, columns, types, example values):\n");
@@ -1083,6 +1098,12 @@ QJsonArray AppDesigner::modelMessages(const QString &text)
         user += QStringLiteral("Design a new form: ");
     }
     user += text;
+    if (!draft.isEmpty()) {
+        QJsonObject d = draft;
+        d.remove(QStringLiteral("message"));
+        user += QStringLiteral("\n\nA first draft made by simple rules (it may be wrong or incomplete; keep what fits the request, fix the rest):\n%1")
+                    .arg(QString::fromUtf8(QJsonDocument(d).toJson(QJsonDocument::Compact)));
+    }
     if (m_db) {
         QList<AiText::Correction> fixes = AiText::corrections(text, catalog().vocabulary);
         QStringList f;
@@ -1096,6 +1117,68 @@ QJsonArray AppDesigner::modelMessages(const QString &text)
     return messages;
 }
 
+QStringList AppDesigner::complete(QJsonObject &spec, const QJsonObject &draft)
+{
+    QStringList added;
+    if (draft.isEmpty()) return added;
+    QJsonArray items = spec.value(QStringLiteral("items")).toArray();
+    auto keyOf = [](const QJsonObject &o) {
+        QString k = o.value(QStringLiteral("kind")).toString().toLower();
+        if (k == QLatin1String("fields")) k = QStringLiteral("field");
+        if (k == QLatin1String("button")) {
+            QString a = o.value(QStringLiteral("action")).toString().toLower();
+            if (a == QLatin1String("save") || a == QLatin1String("delete") || a == QLatin1String("export") || a == QLatin1String("import") || a == QLatin1String("report"))
+                return k + QLatin1Char(':') + a;
+            return QString();
+        }
+        return k;
+    };
+    QSet<QString> have;
+    foreach (const QJsonValue &v, items) have.insert(keyOf(v.toObject()));
+    static const char *wanted[] = {"field", "chart", "search", "filter", "kpi", "grid", "calc", "navigator",
+                                   "button:save", "button:delete", "button:export", "button:import", "button:report", 0};
+    QSet<QString> want;
+    for (int i = 0; wanted[i]; ++i) want.insert(QLatin1String(wanted[i]));
+    QSet<QString> missing;
+    foreach (const QJsonValue &v, draft.value(QStringLiteral("items")).toArray()) {
+        const QString k = keyOf(v.toObject());
+        if (want.contains(k) && !have.contains(k)) missing.insert(k);
+    }
+    if (missing.isEmpty()) return added;
+    foreach (const QJsonValue &v, draft.value(QStringLiteral("items")).toArray()) {
+        QJsonObject o = v.toObject();
+        const QString k = keyOf(o);
+        if (!missing.contains(k)) continue;
+        // boxes and cards go after the title, the rest at the end
+        int at = items.size();
+        if (k == QLatin1String("field") || k == QLatin1String("kpi") || k == QLatin1String("calc")) {
+            at = 0;
+            for (int i = 0; i < items.size(); ++i) {
+                const QString ik = keyOf(items.at(i).toObject());
+                if (ik == QLatin1String("heading") || ik == QLatin1String("text") || ik == k) at = i + 1;
+            }
+        }
+        if (k == QLatin1String("button:save")) {
+            at = items.size();
+            for (int i = 0; i < items.size(); ++i) if (keyOf(items.at(i).toObject()) == QLatin1String("field")) at = i + 1;
+        }
+        items.insert(at, o);
+        QString what = k == QLatin1String("field") ? tr("boxes for the columns") : k == QLatin1String("kpi") ? tr("a total card")
+                     : k == QLatin1String("grid") ? tr("a list of the records") : k == QLatin1String("calc") ? tr("the calculation")
+                     : k == QLatin1String("navigator") ? tr("record buttons") : k.startsWith(QLatin1String("button:")) ? tr("a %1 button").arg(k.mid(7))
+                     : tr("a %1").arg(k);
+        if (!added.contains(what)) added << what;
+    }
+    // a form with boxes is about the planner's table and mode when the model did not say
+    if (missing.contains(QStringLiteral("field"))) {
+        if (spec.value(QStringLiteral("mode")).toString().isEmpty() || spec.value(QStringLiteral("mode")).toString() == QLatin1String("view"))
+            spec[QStringLiteral("mode")] = draft.value(QStringLiteral("mode"));
+        if (spec.value(QStringLiteral("table")).toString().isEmpty()) spec[QStringLiteral("table")] = draft.value(QStringLiteral("table"));
+    }
+    spec[QStringLiteral("items")] = items;
+    return added;
+}
+
 DesignResult AppDesigner::viaModel(const QString &text, QString *error)
 {
     DesignResult r;
@@ -1106,8 +1189,10 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
         connect(engine, &AiEngine::status, this, &AppDesigner::progress, Qt::UniqueConnection);
         if (!engine->ensureStarted(m_setup, error)) return r;
     }
-    QJsonArray messages = modelMessages(text);
     const Project &project = m_project ? *m_project : m_emptyProject;
+    // the built-in planner's answer grounds the small model and fills in what it forgets
+    QJsonObject draft = AppPlanner::plan(text, m_spec, m_db, project, 0, 0);
+    QJsonArray messages = modelMessages(text, draft);
     QString lastProblem;
     for (int attempt = 0; attempt < 3; ++attempt) {
         emit progress(attempt == 0 ? tr("The AI is designing the form...") : tr("The AI is fixing its answer (try %1)...").arg(attempt + 1));
@@ -1116,6 +1201,8 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
         if (answer.isEmpty()) { *error = err; return r; }
         QString perr;
         QJsonObject spec = AppSpec::parse(answer, &perr);
+        QStringList added;
+        if (!spec.isEmpty()) added = complete(spec, draft);
         QStringList problems;
         if (spec.isEmpty()) problems << perr;
         AppSpec::Compiled c;
@@ -1132,6 +1219,7 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
             r.compiled = c;
             r.reply = spec.value(QStringLiteral("message")).toString().trimmed();
             if (r.reply.isEmpty()) r.reply = tr("Here is the form. Tell me what to change, or press Apply.");
+            if (!added.isEmpty()) r.note = tr("I also added what you asked for that was missing: %1.").arg(added.join(QStringLiteral(", ")));
             return r;
         }
         lastProblem = problems.join(QLatin1Char(' '));

@@ -11,15 +11,18 @@ import subprocess
 import sys
 
 exe, project, report = sys.argv[1:4]
-requests = [
-    "form to add new custmers with name, city and credit limt, name is requird",
-    "add a delete buton and a list of the customers below",
-    "--new",
-    "sales dashbord with totl amount, number of orders and a chart of amount by regoin",
-    "make the chart a pie chart",
-    "--new",
-    "list of sales with a serch box and a filter by prodcut",
+# request, then what the result must contain (widget types, or text of the plain-language summary)
+cases = [
+    ("form to add new custmers with name, city and credit limt, name is requird", ["LineEdit:", "Button:", "Please fill in|checks that"]),
+    ("add a delete buton and a list of the customers below", ["DataGrid:", "deletes the"]),
+    ("--new", []),
+    ("sales dashbord with totl amount, number of orders and a chart of amount by regoin", ["KpiCard:", "Chart:", "Region"]),
+    ("make the chart a pie chart", ["pie chart"]),
+    ("--new", []),
+    ("list of sales with a serch box and a filter by prodcut", ["SearchBox:", "ComboBox:", "DataGrid:"]),
 ]
+requests = [c[0] for c in cases]
+expect = [c[1] for c in cases if c[0] != "--new"]
 env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
 p = subprocess.run([exe, "--ai-design", project, "--require-model"] + requests, env=env,
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3000)
@@ -29,7 +32,12 @@ md = ["# AI app designer with the real model", "", "exit code: %d" % p.returncod
 if lines:
     md += ["Setup: %s (model: %s, %s)" % (lines[0].get("setup"), lines[0].get("model"), lines[0].get("hardware")), ""]
 ok = p.returncode == 0 and len(lines) == 1 + len([r for r in requests if r != "--new"])
-for r in lines[1:]:
+import re
+for idx, r in enumerate(lines[1:]):
+    text = " ".join(r.get("widgets", []) + r.get("summary", []))
+    missing = [e for e in (expect[idx] if idx < len(expect) else []) if not re.search(e, text)]
+    if missing:
+        ok = False
     md += ["## %s" % r["request"], "",
            "- engine: **%s**, valid: **%s**, %.1f s" % (r.get("engine"), r.get("valid"), r.get("seconds", 0)),
            "- reply: %s" % r.get("reply")]
@@ -41,7 +49,8 @@ for r in lines[1:]:
         md.append("- fixed: %s" % f)
     for s in r.get("summary", []):
         md.append("  - %s" % s)
-    md += ["- widgets: %s" % ", ".join(r.get("widgets", [])), ""]
+    md += ["- widgets: %s" % ", ".join(r.get("widgets", []))]
+    md += ["- **MISSING: %s**" % ", ".join(missing) if missing else "- has everything asked for", ""]
     if not r.get("valid") or r.get("engine") != "ai":
         ok = False
 md += ["", "stderr (last lines):", "```", "\n".join(p.stderr.decode("utf-8", "replace").splitlines()[-15:]), "```"]

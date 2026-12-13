@@ -361,6 +361,35 @@ private slots:
         QVERIFY(c.form.widgets.last().geometry.top() > bottom);
     }
 
+    void missingPartsAreFilledIn()
+    {
+        // a small model answered "add customers" with a list and a card, but no boxes and no chart
+        QJsonObject model;
+        model["title"] = "Customers";
+        model["mode"] = "view";
+        model["items"] = QJsonArray() << QJsonObject{{"kind", "heading"}, {"text", "Customers"}} << QJsonObject{{"kind", "grid"}}
+                                      << QJsonObject{{"kind", "button"}, {"action", "save"}};
+        QJsonObject draft = AppPlanner::plan("form to add customers with name and city, and a chart by segment", QJsonObject(), &m_db, m_project, 0, 0);
+        QStringList added = AppDesigner::complete(model, draft);
+        QVERIFY2(!added.isEmpty(), "nothing added");
+        AppSpec::Compiled c = AppSpec::compile(model, &m_db, m_project);
+        checkValid(c);
+        QStringList types;
+        foreach (const WidgetItem &w, c.form.widgets) types << w.type;
+        QVERIFY2(types.contains("LineEdit") && types.contains("Chart"), qPrintable(types.join(",")));
+        QCOMPARE(c.spec.value("mode").toString(), QStringLiteral("add"));
+        QVERIFY(c.code.contains("db.insert(\"Customers\""));
+        // a chart without a group column is grouped by a sensible column, a Save button without boxes is left out
+        QJsonObject spec;
+        spec["table"] = "Sales";
+        spec["items"] = QJsonArray() << QJsonObject{{"kind", "chart"}, {"valueColumn", "Amount"}, {"title", "Amount by Region"}}
+                                     << QJsonObject{{"kind", "button"}, {"action", "save"}, {"text", "Save"}};
+        c = AppSpec::compile(spec, &m_db, m_project);
+        checkValid(c);
+        QCOMPARE(c.form.widgets.size(), 1);
+        QVERIFY(c.form.widgets.first().props.value("bindQuery").toString().contains("\"Region\""));
+    }
+
     void modelPathWithMockServer()
     {
         QString python = QStandardPaths::findExecutable("python3");
@@ -405,6 +434,7 @@ private slots:
         QString all = QString::fromUtf8(QJsonDocument(req.value("messages").toArray()).toJson());
         QVERIFY(all.contains("Credit_Limit"));
         QVERIFY2(all.contains("Customers"), "catalog missing");
+        QVERIFY2(all.contains("first draft"), "the planner's draft is not given to the model");
         lf.close();
 
         // a broken first answer: the designer asks again and succeeds

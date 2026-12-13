@@ -752,10 +752,28 @@ Compiled Compiler::run()
             QString lt = str(it, "labelColumn");
             if (lt.isEmpty()) lt = str(it, "column");
             QString label = findColumn(t, lt, QObject::tr("the chart"));
-            if (label.isEmpty()) {
-                if (lt.isEmpty()) note(QObject::tr("Left out a chart: it needs a column to group by (for example Region)."));
-                continue;
+            if (label.isEmpty() && lt.isEmpty()) {
+                // no group column given: "Amount by Region" in the title, a filter's column, or a short text column
+                QRegularExpressionMatch bm = QRegularExpression(QStringLiteral("\\b(?:by|per)\\s+([\\w ]+)$"), QRegularExpression::CaseInsensitiveOption).match(str(it, "title"));
+                if (bm.hasMatch()) label = m_data.column(t, bm.captured(1).trimmed());
+                for (int k = 0; label.isEmpty() && k < items.size(); ++k) {
+                    QJsonObject o = items.at(k).toObject();
+                    QString wt2;
+                    if (kindOf(o, &wt2) == QLatin1String("filter")) label = m_data.column(t, str(o, "column"));
+                }
+                int bestD = 1000000;
+                if (label.isEmpty()) {
+                    foreach (const QString &c, m_data.columnNames(t)) {
+                        const QString ty = m_data.type(t, c);
+                        if (isNumericType(ty) || ty.contains(QLatin1String("DATE"))) continue;
+                        int d = m_data.distinct(t, c);
+                        if (d >= 2 && d <= 50 && d < bestD) { bestD = d; label = c; }
+                    }
+                }
+                if (label.isEmpty()) { note(QObject::tr("Left out a chart: it needs a column to group by (for example Region).")); continue; }
+                note(QObject::tr("The chart did not say what to group by, so it groups by %1.").arg(label));
             }
+            if (label.isEmpty()) continue;
             QString value = str(it, "valueColumn").isEmpty() ? QString() : findColumn(t, str(it, "valueColumn"), QObject::tr("the chart's values"));
             QString a = agg(str(it, "aggregate"), value.isEmpty() ? QStringLiteral("count") : QStringLiteral("sum"));
             if (!value.isEmpty() && (a == QLatin1String("sum") || a == QLatin1String("avg")) && !isNumericType(m_data.type(t, value))) {
@@ -1255,6 +1273,10 @@ Compiled Compiler::run()
     }
 
     finishButtons();
+    if (m_blocks.isEmpty()) {
+        m_out.errors << QObject::tr("Nothing could be built from this request.");
+        return m_out;
+    }
     writeCode();
     layout();
 
@@ -1283,6 +1305,7 @@ Compiled Compiler::run()
 
 void Compiler::finishButtons()
 {
+    QStringList removed;
     for (int bi = 0; bi < m_blocks.size(); ++bi) {
         for (int wi = 0; wi < m_blocks[bi].widgets.size(); ++wi) {
             WidgetItem &w = m_blocks[bi].widgets[wi];
@@ -1293,7 +1316,11 @@ void Compiler::finishButtons()
             const QString text = w.props.value(QStringLiteral("text")).toString();
             const QString clearFn = QStringLiteral("clearBoxes_%1").arg(m_formName);
             if (action == QLatin1String("save")) {
-                if (m_fields.isEmpty()) { m_out.summary << QObject::tr("\"%1\" button: does nothing yet (there are no boxes to save).").arg(text); continue; }
+                if (m_fields.isEmpty()) {
+                    note(QObject::tr("Left out the button \"%1\": the form has no boxes to save.").arg(text));
+                    removed << w.name;
+                    continue;
+                }
                 if (m_mode != QLatin1String("add")) {
                     handler(w.name, QStringLiteral("clicked"), QString(), QObject::tr("\"%1\" button: edits are written to %2 as you type; this reloads every view.").arg(text, m_table),
                             QStringLiteral("app.refresh();\napp.setStatus(%1);").arg(jsStr(QObject::tr("Saved."))));
@@ -1351,6 +1378,16 @@ void Compiler::finishButtons()
                 m_out.summary << QObject::tr("\"%1\" button: deletes the %2 record (asks first).").arg(text, grid.isEmpty() ? QObject::tr("current") : QObject::tr("selected"));
             }
         }
+    }
+    if (removed.isEmpty()) return;
+    for (int bi = m_blocks.size() - 1; bi >= 0; --bi) {
+        for (int wi = m_blocks[bi].widgets.size() - 1; wi >= 0; --wi)
+            if (removed.contains(m_blocks[bi].widgets.at(wi).name)) m_blocks[bi].widgets.removeAt(wi);
+        if (m_blocks[bi].widgets.isEmpty()) m_blocks.removeAt(bi);
+    }
+    for (int i = m_cleanItems.size() - 1; i >= 0; --i) {
+        QJsonObject o = m_cleanItems.at(i).toObject();
+        if (o.value(QStringLiteral("kind")).toString() == QLatin1String("button") && o.value(QStringLiteral("action")).toString() == QLatin1String("save")) m_cleanItems.removeAt(i);
     }
 }
 

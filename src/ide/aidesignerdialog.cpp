@@ -329,6 +329,12 @@ bool AiDesignerDialog::send(const QString &textIn)
     QString html = esc(r.reply);
     if (!r.understood.isEmpty()) html += QStringLiteral("<br><span style='color:#888'>%1</span>").arg(esc(tr("I read: %1").arg(r.understood.join(QStringLiteral(", ")))));
     if (!r.note.isEmpty()) html += QStringLiteral("<br><span style='color:#B9770E'>%1</span>").arg(esc(r.note));
+    if (r.ok && r.engine == QLatin1String("ai") && !r.compiled.summary.isEmpty()) {
+        // what was really built (the model's own sentence can promise more)
+        html += QStringLiteral("<br><span style='color:#555'>%1</span><ul style='margin-top:0'>").arg(esc(tr("What the form has now:")));
+        foreach (const QString &f, r.compiled.summary) html += QStringLiteral("<li>%1</li>").arg(esc(f));
+        html += QStringLiteral("</ul>");
+    }
     if (r.ok && !r.compiled.fixes.isEmpty()) {
         html += QStringLiteral("<br><span style='color:#B9770E'>%1</span><ul style='margin-top:0'>").arg(esc(tr("Good to know:")));
         foreach (const QString &f, r.compiled.fixes) html += QStringLiteral("<li>%1</li>").arg(esc(f));
