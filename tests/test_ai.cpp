@@ -223,8 +223,7 @@ private slots:
 
         // nothing matches: a clear alert, not an invented number
         a = ai.ask("total amount for region mars");
-        QCOMPARE(int(a.status), int(AiAnswer::NoRows) == int(a.status) ? int(AiAnswer::NoRows) : int(AiAnswer::Answered));
-        QVERIFY(a.status == AiAnswer::NoRows || (a.result.rows.size() == 1 && a.result.rows.first().first().isNull()));
+        QCOMPARE(int(a.status), int(AiAnswer::NoRows));
 
         // a query that would change data never runs
         a = ai.ask("drop the sales table");

@@ -358,8 +358,12 @@ bool AiEngine::ensureStarted(const AiSetup &setup, QString *error, int timeoutMs
     QString program = setup.serverProgram;
     if (QFileInfo(program).suffix() == QLatin1String("py")) {
         // tests: a python stand-in for llama-server
+#ifdef Q_OS_WIN
+        program = QStandardPaths::findExecutable(QStringLiteral("python"));
+#else
         program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty()) program = QStandardPaths::findExecutable(QStringLiteral("python"));
+#endif
         args.prepend(setup.serverProgram);
     }
     m_proc->start(program, args);
@@ -1313,7 +1317,11 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
     }
     a.sql = sql;
     a.result = r;
-    if (r.rows.isEmpty()) {
+    bool allEmpty = true;
+    foreach (const QVariantList &row, r.rows)
+        foreach (const QVariant &v, row)
+            if (!v.isNull() && !(v.type() == QVariant::String && v.toString().isEmpty())) allEmpty = false;
+    if (r.rows.isEmpty() || allEmpty) {
         a.status = AiAnswer::NoRows;
         a.text = tr("No rows in the data match this question, so there is no result. Check the names and values (the query is shown below).");
         return a;
@@ -1344,12 +1352,21 @@ QStringList AiAssistant::suggestions()
     QStringList out;
     if (!m_db) return out;
     const AiCatalog &cat = catalog();
-    foreach (const QString &t, cat.tables) {
+    // biggest tables first: that is usually the data people ask about
+    QList<QPair<qint64, QString> > bySize;
+    foreach (const QString &t, cat.tables) bySize << qMakePair(-m_db->rowCount(t), t);
+    std::sort(bySize.begin(), bySize.end());
+    QStringList ordered;
+    for (int i = 0; i < bySize.size(); ++i) ordered << bySize.at(i).second;
+    foreach (const QString &t, ordered) {
         QString textCol, numCol, dateCol;
+        bool numMoney = false;
         foreach (const ColumnDef &c, m_db->columns(t)) {
             if (c.name == QLatin1String("_id")) continue;
             const QString type = c.type.toUpper();
-            if (numCol.isEmpty() && (type.contains(QLatin1String("REAL")) || type.contains(QLatin1String("NUM")))) numCol = c.name;
+            const bool num = type.contains(QLatin1String("REAL")) || type.contains(QLatin1String("NUM"));
+            const bool money = c.name.contains(QRegularExpression(QStringLiteral("amount|revenue|sales|total|value|cost"), QRegularExpression::CaseInsensitiveOption));
+            if (num && (numCol.isEmpty() || money)) { if (money && !numMoney) { numCol = c.name; numMoney = true; } else if (numCol.isEmpty()) numCol = c.name; }
             if (dateCol.isEmpty() && type.contains(QLatin1String("DATE"))) dateCol = c.name;
             if (textCol.isEmpty() && type.contains(QLatin1String("TEXT")) && cat.textValues.contains(t + QLatin1Char('.') + c.name)
                 && cat.textValues.value(t + QLatin1Char('.') + c.name).size() <= 12)

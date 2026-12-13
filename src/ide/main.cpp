@@ -27,6 +27,7 @@
 #include <QTabWidget>
 #include <QTextStream>
 #include <QTimer>
+#include <QElapsedTimer>
 
 #ifndef SGAB_VERSION
 #define SGAB_VERSION "1.0.0"
@@ -56,6 +57,7 @@ static void usage()
                         << "  SuperGUIAppBuilder --build-sheet data.db sheet.json   build a custom sheet from a JSON definition\n"
                         << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe] [--folder]\n"
                         << "                       export a stand-alone app as one file (or a folder with --folder)\n"
+                        << "                       --with-ai adds the offline AI assistant in a hidden \"ai\" folder next to it\n"
                         << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n"
                         << "  SuperGUIAppBuilder --ai-ask project.sgab|data.db [question ...]\n"
                         << "                       check the offline AI assistant on this PC and answer questions (JSON lines)\n";
@@ -219,6 +221,37 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         }
         w.discardChanges();   // the conversion was only for the screenshots
     }
+
+    // Offline AI data assistant: real answers when the AI pack is next to the builder
+    if (AiPanel *ai = w.aiPanel()) {
+        w.mainTabs()->setCurrentWidget(ai);
+        ai->setAlertPopups(false);
+        ai->clearChat();
+        QApplication::processEvents();
+        if (ai->assistant()->setup().usable()) {
+            QElapsedTimer t;
+            t.start();
+            ai->askNow(QStringLiteral("totl amout by regoin"));
+            ai->askNow(QStringLiteral("whcih prodcut sold the most units in the est?"));
+            QApplication::processEvents();
+            save(w.grab().toImage(), dir, QStringLiteral("ai_assistant.png"));
+            ai->clearChat();
+            ai->askNow(QStringLiteral("analyse the sales tabel and give recomendations"));
+            QApplication::processEvents();
+            save(w.grab().toImage(), dir, QStringLiteral("ai_analysis.png"));
+            ai->clearChat();
+            ai->askNow(QStringLiteral("write me a poem about the sea"));
+            ai->askNow(QStringLiteral("what is the profit margin of each product?"));
+            ai->askNow(QStringLiteral("total amount in region mars"));
+            QApplication::processEvents();
+            save(w.grab().toImage(), dir, QStringLiteral("ai_alerts.png"));
+            QTextStream(stdout) << "AI screenshots took " << t.elapsed() / 1000 << " s\n";
+            AiEngine::shared()->stop();
+        } else {
+            save(w.grab().toImage(), dir, QStringLiteral("ai_assistant.png"));
+        }
+        w.mainTabs()->setCurrentIndex(0);
+    }
     return 0;
 }
 
@@ -298,7 +331,8 @@ int main(int argc, char *argv[])
         QStringList log;
         // One single program file by default; --folder gives the program plus its runtime files.
         const bool single = !args.contains(QStringLiteral("--folder")) && !ExportExeDialog::launcherPath().isEmpty();
-        bool ok = ExportExeDialog::exportApp(p, p.databasePath(), args.at(i + 2), true, true, true, &log, &err, single);
+        bool ok = ExportExeDialog::exportApp(p, p.databasePath(), args.at(i + 2), true, true, true, &log, &err, single,
+                                             args.contains(QStringLiteral("--with-ai")));
         foreach (const QString &l, log) QTextStream(stdout) << l << "\n";
         if (!ok) { QTextStream(stderr) << err << "\n"; return 3; }
         return 0;

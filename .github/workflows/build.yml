@@ -21,6 +21,22 @@ jobs:
         run: cmake --build build -j4
       - name: Unit + designer tests
         run: cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
+      - name: Cache the offline AI pack
+        uses: actions/cache@v4
+        with:
+          path: aipack
+          key: aipack-linux-v1
+      - name: Offline AI pack (llama-server + small model) next to the builder
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/fetch_ai_pack.py --platform linux --out aipack
+          cp -a aipack build/ai
+          ls -la build/ai build/ai/models
+      - name: AI assistant with a real model (misspelled questions, off-topic, unanswerable)
+        run: |
+          mkdir -p shots
+          QT_QPA_PLATFORM=offscreen python3 tests/ai_eval.py build/SuperGUIAppBuilder examples/sales_manager.sgab examples/sales_manager.db shots/ai_eval_linux.md
       - name: Screenshots
         run: |
           mkdir -p shots/work && cp examples/* shots/work/
@@ -30,10 +46,18 @@ jobs:
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab out/SalesManager
           cp examples/sales_data.xlsx out/
           QT_QPA_PLATFORM=offscreen out/SalesManager --screenshot shots/exported_app.png
+      - name: Export with the AI assistant and ask the exported app
+        run: |
+          QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab outai/SalesManager --with-ai
+          ls -la outai outai/ai
+          QT_QPA_PLATFORM=offscreen outai/SalesManager --ai-ask "totl amout by regoin" "write a poem"
+          QT_QPA_PLATFORM=offscreen outai/SalesManager --screenshot shots/exported_app_ai.png --ai-question "totl amout by regoin" --ai-question "how mny orders in nort?"
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots-linux
-          path: shots/*.png
+          path: |
+            shots/*.png
+            shots/*.md
 
   linux-qt59:
     name: Linux (Qt 5.9, API compatibility)
@@ -56,7 +80,7 @@ jobs:
   windows:
     name: Windows (Qt 5.9 MSVC, packaged offline build)
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -94,6 +118,26 @@ jobs:
           Copy-Item -Recurse examples dist/examples
           Copy-Item README.md dist/
           Get-ChildItem dist | Out-Host
+      - name: Cache the offline AI pack
+        uses: actions/cache@v4
+        with:
+          path: aipack
+          key: aipack-win-v1
+      - name: Offline AI pack (llama-server + small model) in dist/ai
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python tools/fetch_ai_pack.py --platform win --out aipack
+          Copy-Item -Recurse aipack dist/ai
+          # the engine needs the Visual C++ and OpenMP runtimes too (a clean PC has neither)
+          Get-ChildItem -Recurse "$env:VCToolsRedistDir\x64" -Filter *.dll | Where-Object { $_.Directory.Name -like "Microsoft.VC*.CRT" -or $_.Directory.Name -like "Microsoft.VC*.OpenMP" } | Copy-Item -Destination dist/ai/
+          Get-ChildItem -Recurse dist/ai | Select-Object FullName, Length | Out-Host
+      - name: AI assistant with a real model (misspelled questions, off-topic, unanswerable)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          python tests/ai_eval.py dist/SuperGUIAppBuilder.exe dist/examples/sales_manager.sgab dist/examples/sales_manager.db shots/ai_eval_windows.md
       - name: Run the Windows build (screenshots + exported example app)
         shell: pwsh
         run: |
@@ -126,14 +170,41 @@ jobs:
           $env:LOCALAPPDATA = $saved.LOCALAPPDATA
           Get-ChildItem shots, out, $clean | Out-Host
           if (!(Test-Path "$clean\second.png")) { throw "the single-file app did not start a second time" }
+          # Export WITH the AI assistant and run it like on a clean PC: the .exe plus its hidden "ai" folder
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "outai/SalesManager.exe", "--with-ai"
+          Get-ChildItem -Force outai | Format-Table Name, Attributes, Length | Out-Host
+          if (!((Get-Item -Force outai/ai).Attributes -band [IO.FileAttributes]::Hidden)) { throw "the ai folder should be hidden" }
+          $cleanAi = "C:\cleanpc_ai"
+          New-Item -ItemType Directory -Force $cleanAi, "$cleanAi\localappdata" | Out-Null
+          Copy-Item outai/SalesManager.exe $cleanAi/
+          Copy-Item -Recurse -Force outai/ai "$cleanAi\ai"
+          Copy-Item examples/sales_data.xlsx $cleanAi/
+          $py = (Get-Command python).Source
+          $evalScript = (Resolve-Path tests/ai_eval.py).Path
+          $evalDb = (Resolve-Path dist/examples/sales_manager.db).Path
+          $aiShot = (Resolve-Path shots).Path + "\exported_app_ai.png"
+          $aiReport = (Resolve-Path shots).Path + "\ai_eval_exported_windows.md"
+          $saved = @{ PATH = $env:PATH; LOCALAPPDATA = $env:LOCALAPPDATA }
+          $env:PATH = "C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem"
+          $env:LOCALAPPDATA = "$cleanAi\localappdata"
+          & $py $evalScript "$cleanAi\SalesManager.exe" app $evalDb $aiReport --player
+          $aiOk = $LASTEXITCODE
+          $p = Start-Process -Wait -PassThru -WorkingDirectory $cleanAi -FilePath "$cleanAi\SalesManager.exe" -ArgumentList "--screenshot", $aiShot, "--ai-question", "totl amout by regoin", "--ai-question", "write me a poem"
+          $env:PATH = $saved.PATH
+          $env:LOCALAPPDATA = $saved.LOCALAPPDATA
+          if ($aiOk -ne 0) { throw "the exported app's AI assistant did not work on the clean PC" }
+          if (!(Test-Path $aiShot)) { throw "no screenshot of the exported app with the AI assistant" }
           Copy-Item out/SalesManager.exe SalesManager-example-single-file.exe
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
-          Compress-Archive -Path dist/* -DestinationPath SuperGUIAppBuilder-Qt5.9-windows-x64.zip
+          # the builder zip carries the AI pack (over 1 GB): 7-Zip handles big files faster than Compress-Archive
+          7z a -tzip -mx=5 SuperGUIAppBuilder-Qt5.9-windows-x64.zip ./dist/* | Select-Object -Last 3
           Compress-Archive -Path out/* -DestinationPath SalesManager-example-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots-windows
-          path: shots/*.png
+          path: |
+            shots/*.png
+            shots/*.md
       - uses: actions/upload-artifact@v4
         with:
           name: windows-zips
@@ -161,5 +232,5 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime and a portable Python are included). SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
-            art/windows-zips/*.zip art/windows-zips/*.exe art/screenshots-windows/*.png
+            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with a small model are included). SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
+            art/windows-zips/*.zip art/windows-zips/*.exe art/screenshots-windows/*.png art/screenshots-windows/*.md

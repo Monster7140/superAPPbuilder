@@ -1,6 +1,7 @@
 #include "exportexedialog.h"
 #include "onefile.h"
 #include "payload.h"
+#include "aiassistant.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -26,6 +27,7 @@
 #include <QVBoxLayout>
 
 #ifdef Q_OS_WIN
+#include <windows.h>
 static const char *kExeSuffix = ".exe";
 #else
 static const char *kExeSuffix = "";
@@ -82,9 +84,39 @@ static bool copyRecursively(const QString &src, const QString &dst, QStringList 
     return true;
 }
 
-bool ExportExeDialog::exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
-                                bool copyPython, QStringList *log, QString *error, bool singleFile)
+qint64 ExportExeDialog::aiPackSizeMB()
 {
+    const QString dir = AiSetup::aiPackDir();
+    if (dir.isEmpty()) return 0;
+    qint64 total = 0;
+    QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) { it.next(); total += it.fileInfo().size(); }
+    return total / 1048576;
+}
+
+bool ExportExeDialog::copyAiPack(const QString &outDir, QStringList *log)
+{
+    const QString src = AiSetup::aiPackDir();
+    if (src.isEmpty()) {
+        if (log) *log << QObject::tr("AI assistant not included: no AI pack (ai\\llama-server and ai\\models\\*.gguf) next to the builder.");
+        return false;
+    }
+    const QString dst = QDir(outDir).filePath(QStringLiteral("ai"));
+    if (QDir(src) == QDir(dst)) return true;
+    copyRecursively(src, dst, log);
+#ifdef Q_OS_WIN
+    // kept out of sight: users see just the program, the AI files sit in a hidden folder beside it
+    SetFileAttributesW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(dst).utf16()), FILE_ATTRIBUTE_HIDDEN);
+#endif
+    if (log) *log << QObject::tr("Included the offline AI assistant (%1 MB) in the hidden folder %2: copy it together with the program.")
+                         .arg(aiPackSizeMB()).arg(QDir::toNativeSeparators(dst));
+    return true;
+}
+
+bool ExportExeDialog::exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
+                                bool copyPython, QStringList *log, QString *error, bool singleFile, bool includeAi)
+{
+    if (includeAi && project.aiAssistant) copyAiPack(QFileInfo(outPath).absolutePath(), log);
     QString player = playerPath();
     if (player.isEmpty()) {
         if (error) *error = QObject::tr("The runtime player (sgab_player%1) was not found next to the IDE in %2.")
@@ -241,6 +273,16 @@ ExportExeDialog::ExportExeDialog(const Project &project, const QString &database
     l->addWidget(m_single);
     l->addWidget(m_runtime);
     l->addWidget(m_python);
+    const qint64 aiMB = aiPackSizeMB();
+    m_ai = new QCheckBox(this);
+    if (!project.aiAssistant) m_ai->setText(tr("Offline AI assistant: turned off in Project settings"));
+    else if (aiMB <= 0) m_ai->setText(tr("Offline AI assistant: no AI pack found next to the builder"));
+    else m_ai->setText(tr("Include the offline AI data assistant (engine + model, %1 MB, in a hidden \"ai\" folder next to the program)").arg(aiMB));
+    m_ai->setEnabled(project.aiAssistant && aiMB > 0);
+    m_ai->setChecked(project.aiAssistant && aiMB > 0);
+    m_ai->setToolTip(tr("Users of the app can ask questions about its data in plain words, fully offline. PCs that are too weak are told so, "
+                        "and the app works normally without it. Copy the \"ai\" folder together with the program."));
+    l->addWidget(m_ai);
 
     m_log = new QPlainTextEdit(this);
     m_log->setReadOnly(true);
@@ -282,7 +324,7 @@ void ExportExeDialog::accept()
     QString err;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     bool ok = exportApp(p, m_dbPath, out, m_includeDb->isChecked(), m_runtime->isChecked(), m_python->isChecked(), &log, &err,
-                        m_single->isChecked());
+                        m_single->isChecked(), m_ai->isChecked());
     QApplication::restoreOverrideCursor();
     foreach (const QString &s, log) m_log->appendPlainText(s);
     if (!ok) {
@@ -290,7 +332,9 @@ void ExportExeDialog::accept()
         QMessageBox::warning(this, tr("Export"), err);
         return;
     }
-    if (m_single->isChecked())
+    if (m_single->isChecked() && m_ai->isChecked())
+        m_log->appendPlainText(tr("Done. Copy %1 and its hidden \"ai\" folder to any PC and start it.").arg(QFileInfo(out).fileName()));
+    else if (m_single->isChecked())
         m_log->appendPlainText(tr("Done. Copy just %1 to any PC and start it. Nothing else is needed.").arg(QFileInfo(out).fileName()));
     else
     m_log->appendPlainText(tr("Done. Copy the whole folder %1 to any PC and start %2.")
