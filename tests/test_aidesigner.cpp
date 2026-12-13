@@ -388,6 +388,19 @@ private slots:
         checkValid(c);
         QCOMPARE(c.form.widgets.size(), 1);
         QVERIFY(c.form.widgets.first().props.value("bindQuery").toString().contains("\"Region\""));
+        // "make the chart a pie": the model sent the form back unchanged, the asked change is still made
+        QJsonObject previous;
+        previous["table"] = "Sales";
+        previous["items"] = QJsonArray() << QJsonObject{{"kind", "chart"}, {"chartType", "bar"}, {"labelColumn", "Region"}, {"valueColumn", "Amount"}}
+                                         << QJsonObject{{"kind", "button"}, {"action", "save"}, {"text", "Save"}};
+        QJsonObject changed = AppPlanner::plan("make the chart a pie chart", previous, &m_db, m_project, 0, 0);
+        QJsonObject answer = previous;
+        QJsonArray answerItems = answer["items"].toArray();
+        answerItems[1] = QJsonObject{{"kind", "button"}, {"text", "Save"}};
+        answer["items"] = answerItems;
+        added = AppDesigner::complete(answer, changed, previous);
+        QCOMPARE(answer["items"].toArray().at(0).toObject().value("chartType").toString(), QStringLiteral("pie"));
+        QVERIFY2(!added.join(" ").contains("save", Qt::CaseInsensitive), qPrintable(added.join(" | ")));
     }
 
     void modelPathWithMockServer()

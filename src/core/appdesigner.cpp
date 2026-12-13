@@ -1117,16 +1117,57 @@ QJsonArray AppDesigner::modelMessages(const QString &text, const QJsonObject &dr
     return messages;
 }
 
-QStringList AppDesigner::complete(QJsonObject &spec, const QJsonObject &draft)
+QStringList AppDesigner::complete(QJsonObject &spec, const QJsonObject &draft, const QJsonObject &previous)
 {
     QStringList added;
     if (draft.isEmpty()) return added;
+    // changes the rules made to the previous form ("make the chart a pie") that the model forgot
+    if (!previous.isEmpty()) {
+        QJsonArray mi = spec.value(QStringLiteral("items")).toArray();
+        const QJsonArray pi = previous.value(QStringLiteral("items")).toArray();
+        const QJsonArray di = draft.value(QStringLiteral("items")).toArray();
+        static const char *keys[] = {"chartType", "aggregate", "labelColumn", "valueColumn", "required", 0};
+        QHash<QString, int> seenP, seenD, seenM;
+        QHash<QString, QJsonObject> prevByKey, draftByKey;
+        foreach (const QJsonValue &v, pi) { QString k = v.toObject().value(QStringLiteral("kind")).toString(); prevByKey[k + QString::number(seenP[k]++)] = v.toObject(); }
+        foreach (const QJsonValue &v, di) { QString k = v.toObject().value(QStringLiteral("kind")).toString(); draftByKey[k + QString::number(seenD[k]++)] = v.toObject(); }
+        for (int i = 0; i < mi.size(); ++i) {
+            QJsonObject m = mi.at(i).toObject();
+            const QString k = m.value(QStringLiteral("kind")).toString();
+            const QString key = k + QString::number(seenM[k]++);
+            if (!prevByKey.contains(key) || !draftByKey.contains(key)) continue;
+            const QJsonObject p = prevByKey.value(key), d = draftByKey.value(key);
+            bool changed = false;
+            for (int j = 0; keys[j]; ++j) {
+                const QString pk = QLatin1String(keys[j]);
+                if (d.value(pk) == p.value(pk) || d.value(pk).isUndefined()) continue;      // the rules did not change it
+                if (m.value(pk) != p.value(pk) && !m.value(pk).isUndefined()) continue;     // the model changed it its own way
+                m[pk] = d.value(pk);
+                changed = true;
+            }
+            if (changed) {
+                if (k == QLatin1String("chart")) m.remove(QStringLiteral("title"));
+                mi[i] = m;
+                added << tr("the change to the %1").arg(k);
+            }
+        }
+        spec[QStringLiteral("items")] = mi;
+    }
     QJsonArray items = spec.value(QStringLiteral("items")).toArray();
     auto keyOf = [](const QJsonObject &o) {
         QString k = o.value(QStringLiteral("kind")).toString().toLower();
         if (k == QLatin1String("fields")) k = QStringLiteral("field");
         if (k == QLatin1String("button")) {
             QString a = o.value(QStringLiteral("action")).toString().toLower();
+            if (a.isEmpty() || a == QLatin1String("custom") || a == QLatin1String("message")) {
+                // the action said by the button's text ("Save", "Delete selected")
+                const QString t = norm(o.value(QStringLiteral("text")).toString());
+                static const char *const acts[] = {"save", "delete", "export", "import", "report", 0};
+                for (int ai = 0; acts[ai]; ++ai)
+                    if (t.startsWith(QLatin1String(acts[ai]))) a = QLatin1String(acts[ai]);
+                if (t.startsWith(QLatin1String("remove"))) a = QStringLiteral("delete");
+                if (t.startsWith(QLatin1String("add")) || t.startsWith(QLatin1String("submit"))) a = QStringLiteral("save");
+            }
             if (a == QLatin1String("save") || a == QLatin1String("delete") || a == QLatin1String("export") || a == QLatin1String("import") || a == QLatin1String("report"))
                 return k + QLatin1Char(':') + a;
             return QString();
@@ -1202,7 +1243,7 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
         QString perr;
         QJsonObject spec = AppSpec::parse(answer, &perr);
         QStringList added;
-        if (!spec.isEmpty()) added = complete(spec, draft);
+        if (!spec.isEmpty()) added = complete(spec, draft, m_spec);
         QStringList problems;
         if (spec.isEmpty()) problems << perr;
         AppSpec::Compiled c;
@@ -1219,7 +1260,7 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
             r.compiled = c;
             r.reply = spec.value(QStringLiteral("message")).toString().trimmed();
             if (r.reply.isEmpty()) r.reply = tr("Here is the form. Tell me what to change, or press Apply.");
-            if (!added.isEmpty()) r.note = tr("I also added what you asked for that was missing: %1.").arg(added.join(QStringLiteral(", ")));
+            if (!added.isEmpty()) r.note = tr("I also made what you asked for that the AI model missed: %1.").arg(added.join(QStringLiteral(", ")));
             return r;
         }
         lastProblem = problems.join(QLatin1Char(' '));

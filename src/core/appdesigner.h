@@ -69,7 +69,8 @@ public:
     QJsonArray modelMessages(const QString &text, const QJsonObject &draft = QJsonObject());
     // Adds to the model's spec the parts the request asked for that the model left out (taken from
     // the built-in planner's draft). Returns what was added, in plain words.
-    static QStringList complete(QJsonObject &spec, const QJsonObject &draft);
+    // previous: the form before the request, so changes the rules made to it are carried over too.
+    static QStringList complete(QJsonObject &spec, const QJsonObject &draft, const QJsonObject &previous = QJsonObject());
 
 signals:
     void progress(const QString &text);
