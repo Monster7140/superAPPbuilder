@@ -177,6 +177,18 @@ QStringList ScriptHost::handlerNames() const
     return out;
 }
 
+// Calls a script function through a JavaScript try/catch wrapper. The result is undefined or the
+// thrown error. This keeps error reporting identical on every Qt version: older QJSEngine
+// versions (Qt 5.9) could report an exception that the script itself had already caught.
+QJSValue ScriptHost::invoke(QJSValue fn, const QJSValueList &args)
+{
+    QJSValue wrapper = m_engine->globalObject().property(QStringLiteral("__sgabInvoke"));
+    if (!wrapper.isCallable()) return fn.call(args);
+    QJSValue arr = m_engine->newArray(args.size());
+    for (int i = 0; i < args.size(); ++i) arr.setProperty(i, args.at(i));
+    return wrapper.call(QJSValueList() << fn << arr);
+}
+
 bool ScriptHost::dispatch(const QString &widget, const QString &event, const QVariantList &args)
 {
     const QString key = Transpiler::handlerKey(widget + '_' + event);
@@ -185,7 +197,7 @@ bool ScriptHost::dispatch(const QString &widget, const QString &event, const QVa
         QJSValue fn = m_engine->globalObject().property(m_jsHandlers.value(key));
         QJSValueList jsArgs;
         foreach (const QVariant &a, args) jsArgs << m_engine->toScriptValue(a);
-        QJSValue r = fn.call(jsArgs);
+        QJSValue r = invoke(fn, jsArgs);
         m_engine->evaluate(QStringLiteral("if (typeof __flush === 'function') __flush();"));
         if (r.isError()) emit output(QStringLiteral("Error in %1(): %2").arg(m_jsHandlers.value(key), formatJsError(r)), true);
         handled = true;
@@ -204,7 +216,7 @@ bool ScriptHost::callFunction(const QString &name, const QVariantList &args)
         QJSValue fn = m_engine->globalObject().property(m_jsHandlers.value(key));
         QJSValueList jsArgs;
         foreach (const QVariant &a, args) jsArgs << m_engine->toScriptValue(a);
-        QJSValue r = fn.call(jsArgs);
+        QJSValue r = invoke(fn, jsArgs);
         m_engine->evaluate(QStringLiteral("if (typeof __flush === 'function') __flush();"));
         if (r.isError()) { emit output(QStringLiteral("Error in %1(): %2").arg(name, formatJsError(r)), true); return false; }
         return true;

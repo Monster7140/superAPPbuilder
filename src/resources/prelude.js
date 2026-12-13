@@ -630,3 +630,15 @@ function __rowify(o) {
     wrapped.current = function (t) { return __rowify(raw.current(t)); };
     db = wrapped;
 })();
+
+// Used by the host to call handlers: returns undefined, or the error the handler threw.
+function __sgabInvoke(f, args) {
+    try {
+        f.apply(null, args);
+    } catch (e) {
+        if (e instanceof Error) return e;
+        var err = new Error(String(e));
+        return err;
+    }
+    return undefined;
+}

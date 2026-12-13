@@ -49,6 +49,7 @@ signals:
 
 private:
     void collectJsHandlers(const QSet<QString> &before);
+    QJSValue invoke(QJSValue fn, const QJSValueList &args);
 
     AppRuntime *m_rt;
     QJSEngine *m_engine;
