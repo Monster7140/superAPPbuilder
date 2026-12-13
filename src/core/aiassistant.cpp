@@ -1255,9 +1255,9 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             return a;
         }
         static const QRegularExpression analysisWords(QStringLiteral("analy|insight|recommend|quality|outlier|overview|summar|duplicate|"
-                                                                     "anomal|problem|issue|improve|suggest|review|check the data|explore"),
+                                                                     "anomal|problem|issue|improve|suggest|review|check the data|explore|analis|anali|reccom|recom"),
                                                       QRegularExpression::CaseInsensitiveOption);
-        if (intent == QLatin1String("analysis") && !analysisWords.match(a.question + QLatin1Char(' ') + a.understood).hasMatch()) {
+        if (intent == QLatin1String("analysis") && !analysisWords.match(AiText::applyCorrections(a.question, fixes)).hasMatch()) {
             // a plain question (a count, a total) must be answered with a query, not with a general analysis
             prevSql.clear();
             prevErr = QStringLiteral("this is a specific question, not a request for a general analysis: answer it with intent \"sql\" and one "
