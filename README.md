@@ -60,6 +60,27 @@ Nothing in the builder or in exported apps uses the network:
 * JavaScript, VBA, C#, Java and C++ modules run in the embedded engine (`QJSEngine`).
 * Python modules run in the **local** Python 3. The builder looks for `SGAB_PYTHON`, then a `python` folder next to the program (a portable Python you can ship with the app), then `python3`/`python` on PATH. No packages need to be downloaded; you can import any package that is already installed.
 * Help, the scripting reference, the code blocks and the example project are all built in.
+* The **AI data assistant** runs a small language model on the PC itself (see below). It never uses the internet.
+
+---
+
+## Offline AI data assistant
+
+Ask questions about the imported Excel data in plain words, spelling mistakes included: *"totl amout by regoin"*, *"whcih prodcut sold the most units in the est?"*, *"analyse the sales tabel and give recomendations"*. The assistant is in the builder (**AI Assistant** tab, Ctrl+3) and in every exported app (**AI Assistant** in the menu bar, Ctrl+Shift+A).
+
+![AI assistant](docs/screenshots/ai_assistant.png)
+
+How it works:
+
+1. **Spelling is fixed first.** Misspelled table, column and value names are matched to the real names in the data (`regoin` becomes Region, `est` becomes East, `eletronics` becomes Electronics). The answer shows what was understood and what was fixed.
+2. **The model writes one query.** A small local model (default Qwen3.5-2B, run by llama.cpp's `llama-server` on 127.0.0.1) gets a description of the tables, columns, value lists and ranges. Its reply is forced into JSON: a SQL query, an analysis request, or a refusal.
+3. **The app runs the query itself.** Only one read-only `SELECT` is accepted, wrapped so nothing can change the data. Unknown names are fixed or sent back to the model with the error, up to 3 tries.
+4. **Every number is checked.** The model only words the answer. Every number in its text must appear in the query result. If one does not, the real result is shown instead. The rows behind the answer and the SQL are always shown.
+5. **Only data questions are answered.** General questions ("write a poem", "who won the world cup") are refused. Questions the data cannot answer ("profit margin" without a cost column) and questions with no matching rows get a clear alert. Analysis questions use the built-in analyzer's findings and recommendations.
+
+**Hardware.** The assistant is optional. At start it checks the PC's memory, CPU threads and AVX2, and picks the biggest model that fits. The default 2B model needs about 4 GB of RAM. PCs that are too weak get a one-time alert, and the rest of the app works normally without the AI. Old CPUs, few threads or little RAM give a "may be slow" note. *AI settings* in the panel can turn the assistant off or pick another model.
+
+**The AI pack.** The engine and model are an `ai` folder next to the program: `llama-server` with its libraries, and `models/*.gguf`. The Windows release zip already contains it. `python tools/fetch_ai_pack.py --platform win --out ai` downloads it once on a PC with internet. Any other GGUF model can be dropped into `ai/models`, for example Qwen3.5-4B or 9B on strong PCs. The folder is also found in `SGAB_AI_DIR` and in `%LOCALAPPDATA%\SuperGUIAppBuilder\ai`, where one shared copy serves every app. *Export app as executable* copies it into a hidden `ai` folder next to the exported program (`--with-ai` on the command line). Copy that folder along with the .exe. The model is Apache 2.0 and llama.cpp is MIT, so both may be shipped with your apps.
 
 ---
 
@@ -167,7 +188,8 @@ SuperGUIAppBuilder --build-sheet data.db sheet.json       build a custom sheet f
 SuperGUIAppBuilder --export-exe project.sgab out.exe [--folder]
                                                          export a stand-alone app as one .exe (or a folder)
 SuperGUIAppBuilder --screenshots dir [project.sgab]       save documentation screenshots
-<exported app> --reset-data | --data-path | --screenshot file.png
+SuperGUIAppBuilder --ai-ask project.sgab "question" ...   check the AI assistant on this PC and answer questions (JSON lines)
+<exported app> --reset-data | --data-path | --screenshot file.png [--ai-question "..."] | --ai-ask "question" ...
 ```
 
 ---
@@ -178,6 +200,8 @@ SuperGUIAppBuilder --screenshots dir [project.sgab]       save documentation scr
 
 * **Core**: ZIP inflate and deflate, reading an `.xlsx` written by openpyxl, xlsx write/read round trip, cell references, CSV, numeric text parsing, header detection on sheets with title rows, dynamic import with type inference, append mode with new columns, export back to the source workbook layout, analyzer findings (outliers, missing values, inconsistent spelling), report building, chart rendering, project save/load, the exe payload, creation of all 40 widget types, **code building the UI in all six languages** (create, change, move, remove widgets, new widgets firing their handlers), the layout-code round trip, the Spreadsheet widget with several files and tabs (JavaScript, VBA, Python), Pivot Table, Tree View, Gauge and the other new widgets bound to data, custom sheets built from several tables with joins and formulas (JavaScript, VBA, Python) and rebuilt after data changes, VBA macros on Spreadsheet tabs and custom sheets (run from a button and from code), irregular sheet import (range, two-row header, merged cells, notes below the table) and combining tabs from two files, data-binding synchronization (grid ↔ fields ↔ KPI), and one test per language (JavaScript, VBA, C#, Java, C++ and Python, each controlling widgets and the database). **Code conversion**: the whole example app converted to each of the six languages runs with exactly the same checks; every module goes through all 30 language pairs in a row (180 conversions, each result valid code of its language) and still behaves the same; common constructs (loops, if/else, switch, try/catch, functions with return values) run correctly after converting to each language; Python-only code is kept as TODO comments. It also covers the Excel and report API from scripts, handler naming, the runtime helpers, the built-in Import, Export and Report buttons, **the whole example app run headless in all six languages**, and the six code samples in this README.
 * **Designer**: adding a widget, moving and resizing it with the mouse, keyboard nudging, undo and redo, rubber-band selection, align, copy and paste with unique names, renaming a widget (its handlers are renamed in the code too), property edits, Check, then Run and clicking the button, saving and reopening a project, opening the example in the designer, two-way layout code (designer edits rewrite the code; code with loops creates, moves and deletes widgets; errors leave the form unchanged; undo; pending code applied before Run), the custom-sheet dialog plus a VBA macro run from the designer, switching a module's language in the language box (converted at once, Ctrl+Z goes back, unreadable code left unchanged, and the converted Python macro run in the app), and the single-file .exe (every file unpacked byte for byte, arguments passed on, the cache reused, damaged files refused, and the exported example started from it).
+
+A third suite tests the **AI assistant** without a model. It uses a stand-in for `llama-server` (`tests/data/mock_llama_server.py`) and covers: spelling fixes, refusing off-topic questions, rejecting SQL that would change data, fixing misspelled values and names in the model's SQL, retrying after an SQL error, the "no matching rows" alert, analysis answers, replacing an answer that invents a number, choosing a model for each hardware tier, and the panel itself. CI also checks the **real model**. `tests/ai_eval.py` asks 15 questions, most with typos, and compares the answers with values computed directly in SQL. The report is uploaded with the screenshots. On Windows the exported app with its `ai` folder is also run on a simulated clean PC.
 
 CI (`.github/workflows/build.yml`) builds and tests on Linux with Qt 5.15, Linux with Qt 5.9 (an API compatibility check against an older Qt 5), and Windows with MSVC and Qt 5.9. The Linux job also exports the example app and starts the exported program; the Windows job runs the Windows build, takes screenshots, exports the example app, and publishes the zip files as a release.
 

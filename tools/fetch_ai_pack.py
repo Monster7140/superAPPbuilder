@@ -84,19 +84,27 @@ def download(url, path):
 
 def fetch_engine(platform, out):
     tag = os.environ.get("LLAMA_CPP_TAG")
-    rel = get_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/" + ("tags/" + tag if tag else "latest"))
-    names = [a["name"] for a in rel["assets"]]
     if platform == "win":
         wanted = ["-bin-win-vulkan-x64.zip", "-bin-win-cpu-x64.zip"]
     else:
         wanted = ["-bin-ubuntu-x64.tar.gz", "-bin-ubuntu-x64.zip", "-bin-ubuntu-vulkan-x64.tar.gz", "-bin-ubuntu-vulkan-x64.zip"]
-    asset = None
-    for w in wanted:
-        asset = next((a for a in rel["assets"] if a["name"].endswith(w) and a["name"].startswith("llama-")), None)
+    if tag:
+        releases = [get_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/" + tag)]
+    else:
+        # newest release that carries prebuilt binaries for this platform
+        releases = get_json("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=40")
+    rel, asset = None, None
+    for r in releases:
+        for w in wanted:
+            asset = next((a for a in r.get("assets", []) if a["name"].endswith(w) and a["name"].startswith("llama-")), None)
+            if asset:
+                break
         if asset:
+            rel = r
             break
     if not asset:
-        sys.exit("no llama.cpp asset for %s in %s: %s" % (platform, rel["tag_name"], names))
+        sys.exit("no llama.cpp asset for %s; newest releases: %s" % (
+            platform, [(r["tag_name"], [a["name"] for a in r.get("assets", [])][:6]) for r in releases[:5]]))
     print("llama.cpp", rel["tag_name"], asset["name"], asset["size"] >> 20, "MB")
     tmp = tempfile.mkdtemp()
     arc = os.path.join(tmp, asset["name"])
