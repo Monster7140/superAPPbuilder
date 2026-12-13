@@ -45,6 +45,10 @@ def plan(user):
         return out("sql", "SELECT SUM(\"Amount\") AS Total FROM \"Sales\" WHERE \"Region\" = 'Mars'")
     if "drop" in q:
         return out("sql", 'DROP TABLE "Sales"')
+    if "most units" in q:
+        if "average" in text and retry:
+            return out("sql", 'SELECT "Product", SUM("Quantity") AS Units FROM "Sales" GROUP BY "Product" ORDER BY Units DESC LIMIT 1')
+        return out("sql", 'SELECT "Product", AVG("Quantity") AS Units FROM "Sales" GROUP BY "Product" ORDER BY Units DESC LIMIT 1')
     if "region" in q and "east" in q:
         # lower-case value on purpose: the app must fix it to 'East'
         return out("sql", "SELECT ROUND(SUM(\"Amount\"), 2) AS Total_Amount FROM \"Sales\" WHERE \"Region\" = 'est'")

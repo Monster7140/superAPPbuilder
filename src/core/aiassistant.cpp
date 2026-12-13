@@ -1312,6 +1312,15 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             prevErr = err;
             continue;
         }
+        static const QRegularExpression avgWord(QStringLiteral("averag|avg|mean|per (order|sale|item|row)|typical"), QRegularExpression::CaseInsensitiveOption);
+        if (attempt < 2 && sql.contains(QRegularExpression(QStringLiteral("\\bAVG\\s*\\("), QRegularExpression::CaseInsensitiveOption))
+            && !avgWord.match(AiText::applyCorrections(a.question, fixes)).hasMatch()) {
+            // small models like AVG for "most units sold": the user asked for a total
+            prevSql = sql;
+            prevErr = QStringLiteral("the user did not ask for an average; use SUM (or COUNT) instead of AVG");
+            sql.clear();
+            continue;
+        }
         QStringList valueFixes, unknownNames;
         const QString modelSql = sql;
         sql = fixSqlValues(sql, fixes, &valueFixes, &unknownNames);
