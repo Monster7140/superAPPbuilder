@@ -138,7 +138,8 @@ jobs:
         with:
           name: windows-zips
           path: |
-            *.zip
+            SuperGUIAppBuilder-Qt5.9-windows-x64.zip
+            SalesManager-example-windows-x64.zip
             SalesManager-example-single-file.exe
 
   release:
