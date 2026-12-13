@@ -454,7 +454,7 @@ var Parser = function Parser(options, input, startPos) {
   var reserved = "";
   if (!options.allowReserved) {
     for (var v = options.ecmaVersion;; v--)
-      { if (reserved = reservedWords[v]) { break } }
+      { if (reserved = reservedWords[v]) { break; } }
     if (options.sourceType === "module") { reserved += " await"; }
   }
   this.reservedWords = keywordRegexp(reserved);
@@ -840,8 +840,8 @@ pp$1.parseBreakContinueStatement = function(node, keyword) {
   for (; i < this.labels.length; ++i) {
     var lab = this$1.labels[i];
     if (node.label == null || lab.name === node.label.name) {
-      if (lab.kind != null && (isBreak || lab.kind === "loop")) { break }
-      if (node.label && isBreak) { break }
+      if (lab.kind != null && (isBreak || lab.kind === "loop")) { break; }
+      if (node.label && isBreak) { break; }
     }
   }
   if (i === this.labels.length) { this.raise(node.start, "Unsyntactic " + keyword); }
@@ -1078,7 +1078,7 @@ pp$1.parseLabeledStatement = function(node, maybeName, expr) {
       // Update information about previous labels on this node
       label$1.statementStart = this$1.start;
       label$1.kind = kind;
-    } else { break }
+    } else { break; }
   }
   this.labels.push({name: maybeName, kind: kind, statementStart: this.start});
   node.body = this.parseStatement(true);
@@ -1179,7 +1179,7 @@ pp$1.parseVar = function(node, isFor, kind) {
       decl.init = null;
     }
     node.declarations.push(this$1.finishNode(decl, "VariableDeclarator"));
-    if (!this$1.eat(types.comma)) { break }
+    if (!this$1.eat(types.comma)) { break; }
   }
   return node
 };
@@ -1457,7 +1457,7 @@ pp$1.parseExportSpecifiers = function(exports) {
   while (!this.eat(types.braceR)) {
     if (!first) {
       this$1.expect(types.comma);
-      if (this$1.afterTrailingComma(types.braceR)) { break }
+      if (this$1.afterTrailingComma(types.braceR)) { break; }
     } else { first = false; }
 
     var node = this$1.startNode();
@@ -1513,7 +1513,7 @@ pp$1.parseImportSpecifiers = function() {
   while (!this.eat(types.braceR)) {
     if (!first) {
       this$1.expect(types.comma);
-      if (this$1.afterTrailingComma(types.braceR)) { break }
+      if (this$1.afterTrailingComma(types.braceR)) { break; }
     } else { first = false; }
 
     var node$2 = this$1.startNode();
@@ -1559,12 +1559,12 @@ pp$2.toAssignable = function(node, isBinding, refDestructuringErrors) {
     case "Identifier":
       if (this.inAsync && node.name === "await")
         { this.raise(node.start, "Can not use 'await' as identifier inside an async function"); }
-      break
+      break;
 
     case "ObjectPattern":
     case "ArrayPattern":
     case "RestElement":
-      break
+      break;
 
     case "ObjectExpression":
       node.type = "ObjectPattern";
@@ -1585,26 +1585,26 @@ pp$2.toAssignable = function(node, isBinding, refDestructuringErrors) {
           this$1.raise(prop.argument.start, "Unexpected token");
         }
       }
-      break
+      break;
 
     case "Property":
       // AssignmentProperty has type === "Property"
       if (node.kind !== "init") { this.raise(node.key.start, "Object pattern can't contain getter or setter"); }
       this.toAssignable(node.value, isBinding);
-      break
+      break;
 
     case "ArrayExpression":
       node.type = "ArrayPattern";
       if (refDestructuringErrors) { this.checkPatternErrors(refDestructuringErrors, true); }
       this.toAssignableList(node.elements, isBinding);
-      break
+      break;
 
     case "SpreadElement":
       node.type = "RestElement";
       this.toAssignable(node.argument, isBinding);
       if (node.argument.type === "AssignmentPattern")
         { this.raise(node.argument.start, "Rest elements cannot have a default value"); }
-      break
+      break;
 
     case "AssignmentExpression":
       if (node.operator !== "=") { this.raise(node.left.end, "Only '=' operator can be used for specifying default value."); }
@@ -1614,14 +1614,14 @@ pp$2.toAssignable = function(node, isBinding, refDestructuringErrors) {
       // falls through to AssignmentPattern
 
     case "AssignmentPattern":
-      break
+      break;
 
     case "ParenthesizedExpression":
       this.toAssignable(node.expression, isBinding);
-      break
+      break;
 
     case "MemberExpression":
-      if (!isBinding) { break }
+      if (!isBinding) { break; }
 
     default:
       this.raise(node.start, "Assigning to rvalue");
@@ -1698,14 +1698,14 @@ pp$2.parseBindingList = function(close, allowEmpty, allowTrailingComma) {
     if (allowEmpty && this$1.type === types.comma) {
       elts.push(null);
     } else if (allowTrailingComma && this$1.afterTrailingComma(close)) {
-      break
+      break;
     } else if (this$1.type === types.ellipsis) {
       var rest = this$1.parseRestBinding();
       this$1.parseBindingListItem(rest);
       elts.push(rest);
       if (this$1.type === types.comma) { this$1.raise(this$1.start, "Comma is not permitted after the rest element"); }
       this$1.expect(close);
-      break
+      break;
     } else {
       var elem = this$1.parseMaybeDefault(this$1.start, this$1.startLoc);
       this$1.parseBindingListItem(elem);
@@ -1762,11 +1762,11 @@ pp$2.checkLVal = function(expr, bindingType, checkClashes) {
         this.declareLexicalName(expr.name);
       }
     }
-    break
+    break;
 
   case "MemberExpression":
     if (bindingType) { this.raiseRecoverable(expr.start, "Binding member expression"); }
-    break
+    break;
 
   case "ObjectPattern":
     for (var i = 0, list = expr.properties; i < list.length; i += 1)
@@ -1775,12 +1775,12 @@ pp$2.checkLVal = function(expr, bindingType, checkClashes) {
 
     this$1.checkLVal(prop, bindingType, checkClashes);
   }
-    break
+    break;
 
   case "Property":
     // AssignmentProperty has type === "Property"
     this.checkLVal(expr.value, bindingType, checkClashes);
-    break
+    break;
 
   case "ArrayPattern":
     for (var i$1 = 0, list$1 = expr.elements; i$1 < list$1.length; i$1 += 1) {
@@ -1788,19 +1788,19 @@ pp$2.checkLVal = function(expr, bindingType, checkClashes) {
 
     if (elem) { this$1.checkLVal(elem, bindingType, checkClashes); }
     }
-    break
+    break;
 
   case "AssignmentPattern":
     this.checkLVal(expr.left, bindingType, checkClashes);
-    break
+    break;
 
   case "RestElement":
     this.checkLVal(expr.argument, bindingType, checkClashes);
-    break
+    break;
 
   case "ParenthesizedExpression":
     this.checkLVal(expr.expression, bindingType, checkClashes);
-    break
+    break;
 
   default:
     this.raise(expr.start, (bindingType ? "Binding" : "Assigning to") + " rvalue");
@@ -1840,8 +1840,8 @@ pp$3.checkPropClash = function(prop, propHash, refDestructuringErrors) {
   var key = prop.key;
   var name;
   switch (key.type) {
-  case "Identifier": name = key.name; break
-  case "Literal": name = String(key.value); break
+  case "Identifier": name = key.name; break;
+  case "Literal": name = String(key.value); break;
   default: return
   }
   var kind = prop.kind;
@@ -2231,12 +2231,12 @@ pp$3.parseParenAndDistinguishExpression = function(canBeArrow) {
       first ? first = false : this$1.expect(types.comma);
       if (allowTrailingComma && this$1.afterTrailingComma(types.parenR, true)) {
         lastIsComma = true;
-        break
+        break;
       } else if (this$1.type === types.ellipsis) {
         spreadStart = this$1.start;
         exprList.push(this$1.parseParenItem(this$1.parseRestBinding()));
         if (this$1.type === types.comma) { this$1.raise(this$1.start, "Comma is not permitted after the rest element"); }
-        break
+        break;
       } else {
         exprList.push(this$1.parseMaybeAssign(false, refDestructuringErrors, this$1.parseParenItem));
       }
@@ -2377,7 +2377,7 @@ pp$3.parseObj = function(isPattern, refDestructuringErrors) {
   while (!this.eat(types.braceR)) {
     if (!first) {
       this$1.expect(types.comma);
-      if (this$1.afterTrailingComma(types.braceR)) { break }
+      if (this$1.afterTrailingComma(types.braceR)) { break; }
     } else { first = false; }
 
     var prop = this$1.parseProperty(isPattern, refDestructuringErrors);
@@ -2654,7 +2654,7 @@ pp$3.parseExprList = function(close, allowTrailingComma, allowEmpty, refDestruct
   while (!this.eat(close)) {
     if (!first) {
       this$1.expect(types.comma);
-      if (allowTrailingComma && this$1.afterTrailingComma(close)) { break }
+      if (allowTrailingComma && this$1.afterTrailingComma(close)) { break; }
     } else { first = false; }
 
     var elt = (void 0);
@@ -4687,7 +4687,7 @@ pp$8.skipSpace = function() {
     switch (ch) {
     case 32: case 160: // ' '
       ++this$1.pos;
-      break
+      break;
     case 13:
       if (this$1.input.charCodeAt(this$1.pos + 1) === 10) {
         ++this$1.pos;
@@ -4698,24 +4698,24 @@ pp$8.skipSpace = function() {
         ++this$1.curLine;
         this$1.lineStart = this$1.pos;
       }
-      break
+      break;
     case 47: // '/'
       switch (this$1.input.charCodeAt(this$1.pos + 1)) {
       case 42: // '*'
         this$1.skipBlockComment();
-        break
+        break;
       case 47:
         this$1.skipLineComment(2);
-        break
+        break;
       default:
-        break loop
+        break loop;
       }
-      break
+      break;
     default:
       if (ch > 8 && ch < 14 || ch >= 5760 && nonASCIIwhitespace.test(String.fromCharCode(ch))) {
         ++this$1.pos;
       } else {
-        break loop
+        break loop;
       }
     }
   }
@@ -4859,7 +4859,7 @@ pp$8.getTokenFromCode = function(code) {
   case 63: ++this.pos; return this.finishToken(types.question)
 
   case 96: // '`'
-    if (this.options.ecmaVersion < 6) { break }
+    if (this.options.ecmaVersion < 6) { break; }
     ++this.pos;
     return this.finishToken(types.backQuote)
 
@@ -4930,7 +4930,7 @@ pp$8.readRegexp = function() {
     if (!escaped) {
       if (ch === "[") { inClass = true; }
       else if (ch === "]" && inClass) { inClass = false; }
-      else if (ch === "/" && !inClass) { break }
+      else if (ch === "/" && !inClass) { break; }
       escaped = ch === "\\";
     } else { escaped = false; }
     ++this$1.pos;
@@ -4973,7 +4973,7 @@ pp$8.readInt = function(radix, len) {
     else if (code >= 65) { val = code - 65 + 10; } // A
     else if (code >= 48 && code <= 57) { val = code - 48; } // 0-9
     else { val = Infinity; }
-    if (val >= radix) { break }
+    if (val >= radix) { break; }
     ++this$1.pos;
     total = total * radix + val;
   }
@@ -5047,7 +5047,7 @@ pp$8.readString = function(quote) {
   for (;;) {
     if (this$1.pos >= this$1.input.length) { this$1.raise(this$1.start, "Unterminated string constant"); }
     var ch = this$1.input.charCodeAt(this$1.pos);
-    if (ch === quote) { break }
+    if (ch === quote) { break; }
     if (ch === 92) { // '\'
       out += this$1.input.slice(chunkStart, this$1.pos);
       out += this$1.readEscapedChar(false);
@@ -5120,10 +5120,10 @@ pp$8.readTmplToken = function() {
         if (this$1.input.charCodeAt(this$1.pos) === 10) { ++this$1.pos; }
       case 10:
         out += "\n";
-        break
+        break;
       default:
         out += String.fromCharCode(ch);
-        break
+        break;
       }
       if (this$1.options.locations) {
         ++this$1.curLine;
@@ -5144,11 +5144,11 @@ pp$8.readInvalidTemplateToken = function() {
     switch (this$1.input[this$1.pos]) {
     case "\\":
       ++this$1.pos;
-      break
+      break;
 
     case "$":
       if (this$1.input[this$1.pos + 1] !== "{") {
-        break
+        break;
       }
     // falls through
 
@@ -5241,7 +5241,7 @@ pp$8.readWord1 = function() {
       word += codePointToString(esc);
       chunkStart = this$1.pos;
     } else {
-      break
+      break;
     }
     first = false;
   }
