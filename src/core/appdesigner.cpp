@@ -2,7 +2,11 @@
 #include "compat.h"
 #include "database.h"
 
+#include "formcode.h"
+
 #include <QElapsedTimer>
+#include <QJSEngine>
+#include <QTextStream>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -1189,4 +1193,59 @@ DesignResult AppDesigner::request(const QString &textIn)
         m_history << r;
     }
     return r;
+}
+
+int aiDesignCommandLine(Database &db, const Project &project, const QStringList &requests, bool requireModel)
+{
+    QTextStream out(stdout);
+    AppDesigner d(&db);
+    d.setProject(&project);
+    AiSetup setup = AiSetup::detect();
+    d.setSetup(setup);
+    QJsonObject info;
+    info[QStringLiteral("setup")] = setup.message;
+    info[QStringLiteral("model")] = setup.model.name;
+    info[QStringLiteral("usable")] = setup.usable();
+    info[QStringLiteral("hardware")] = setup.hw.describe();
+    out << QJsonDocument(info).toJson(QJsonDocument::Compact) << "\n";
+    out.flush();
+    int rc = 0;
+    foreach (const QString &req, requests) {
+        if (req == QLatin1String("--new")) { d.start(); continue; }
+        DesignResult r = d.request(req);
+        QJsonObject o;
+        o[QStringLiteral("request")] = req;
+        o[QStringLiteral("ok")] = r.ok;
+        o[QStringLiteral("engine")] = r.engine;
+        o[QStringLiteral("reply")] = r.reply;
+        o[QStringLiteral("seconds")] = r.seconds;
+        if (!r.note.isEmpty()) o[QStringLiteral("note")] = r.note;
+        o[QStringLiteral("understood")] = QJsonArray::fromStringList(r.understood);
+        o[QStringLiteral("fixes")] = QJsonArray::fromStringList(r.compiled.fixes);
+        o[QStringLiteral("summary")] = QJsonArray::fromStringList(r.compiled.summary);
+        QStringList widgets;
+        foreach (const WidgetItem &w, r.compiled.form.widgets) widgets << w.type + QLatin1Char(':') + w.name;
+        o[QStringLiteral("widgets")] = QJsonArray::fromStringList(widgets);
+        // the result must be usable by the designer and the runtime
+        bool valid = r.ok;
+        if (r.ok) {
+            FormModel back = r.compiled.form;
+            QString err;
+            if (!FormCode::apply(FormCode::generate(r.compiled.form), back, &err)) { valid = false; o[QStringLiteral("layoutError")] = err; }
+            QJSEngine e;
+            QJSValue v = e.evaluate(QStringLiteral("(function(){\n%1\n})").arg(r.compiled.code));
+            if (v.isError()) { valid = false; o[QStringLiteral("codeError")] = v.toString(); }
+            foreach (const WidgetItem &w, r.compiled.form.widgets) {
+                QString q = w.props.value(QStringLiteral("bindQuery")).toString();
+                if (!q.isEmpty() && !db.query(q).ok()) { valid = false; o[QStringLiteral("queryError")] = q; }
+            }
+        }
+        o[QStringLiteral("valid")] = valid;
+        out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
+        out.flush();
+        if (!valid) rc = 4;
+        else if (requireModel && r.engine != QLatin1String("ai") && rc == 0) rc = 5;
+    }
+    AiEngine::shared()->stop();
+    return rc;
 }

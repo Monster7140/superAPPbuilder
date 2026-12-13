@@ -276,7 +276,7 @@ void AiPanel::addAnswer(const AiAnswer &a)
     QString h;
     if (!a.understood.isEmpty() && a.understood.compare(a.question, Qt::CaseInsensitive) != 0)
         h += QStringLiteral("<div style='color:#5d6d7e'>%1 <i>%2</i></div>").arg(tr("Understood as:"), esc(a.understood));
-    if (!a.corrections.isEmpty())
+    if (!a.corrections.isEmpty() && a.status != AiAnswer::OffTopic)
         h += QStringLiteral("<div style='color:#5d6d7e'>%1 %2</div>").arg(tr("Spelling fixed:"), esc(a.corrections.join(QStringLiteral(", "))));
     QString bg = QStringLiteral("#eef7ee"), border = QStringLiteral("#27ae60"), head;
     switch (a.status) {

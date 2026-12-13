@@ -19,7 +19,10 @@ public:
     // singleFile: one program file that carries the Qt runtime (and Python if the app uses it)
     // inside; otherwise the program plus the runtime files in its folder.
     static bool exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
-                          bool copyPython, QStringList *log, QString *error, bool singleFile = false);
+                          bool copyPython, QStringList *log, QString *error, bool singleFile = false, bool includeAi = false);
+    // Copies the AI pack (llama-server + models) into a hidden "ai" folder next to the exported program.
+    static bool copyAiPack(const QString &outDir, QStringList *log);
+    static qint64 aiPackSizeMB();
 
 public slots:
     void accept() override;
@@ -36,5 +39,6 @@ private:
     QCheckBox *m_runtime;
     QCheckBox *m_python;
     QCheckBox *m_single;
+    QCheckBox *m_ai;
     QPlainTextEdit *m_log;
 };

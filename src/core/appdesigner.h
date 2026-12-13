@@ -37,6 +37,11 @@ QJsonObject plan(const QString &request, const QJsonObject &current, Database *d
 QStringList examples(Database *db);
 }
 
+// Command line ("--ai-design project.sgab request [request ...]"): one conversation, each argument is
+// the next message ("--new" starts a new form). Prints one JSON line per answer. Exit code 0 when every
+// request gave a working form; with requireModel, also when the local model (not the planner) made them.
+int aiDesignCommandLine(Database &db, const Project &project, const QStringList &requests, bool requireModel);
+
 class AppDesigner : public QObject {
     Q_OBJECT
 public:

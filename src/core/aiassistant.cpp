@@ -356,10 +356,14 @@ bool AiEngine::ensureStarted(const AiSetup &setup, QString *error, int timeoutMs
          << QStringLiteral("-t") << QString::number(threads) << QStringLiteral("--api-key") << m_key;
     emit status(tr("Starting the AI engine (%1)...").arg(setup.model.name));
     QString program = setup.serverProgram;
-    if (!setup.serverPrefixArgs.isEmpty() && QFileInfo(program).suffix() == QLatin1String("py")) {
-        // tests: python mock server
+    if (QFileInfo(program).suffix() == QLatin1String("py")) {
+        // tests: a python stand-in for llama-server
+#ifdef Q_OS_WIN
+        program = QStandardPaths::findExecutable(QStringLiteral("python"));
+#else
         program = QStandardPaths::findExecutable(QStringLiteral("python3"));
         if (program.isEmpty()) program = QStandardPaths::findExecutable(QStringLiteral("python"));
+#endif
         args.prepend(setup.serverProgram);
     }
     m_proc->start(program, args);
@@ -575,9 +579,14 @@ QList<AiText::Correction> AiText::corrections(const QString &question, const QHa
         for (QHash<QString, Correction>::const_iterator it = vocabulary.constBegin(); it != vocabulary.constEnd(); ++it) {
             const QString &k = it.key();
             if (k.contains(QLatin1Char(' ')) || qAbs(k.size() - w.size()) > maxD) continue;
-            if (w.size() <= 3 && k.size() <= w.size()) continue;   // very short words: only missing letters ("est" -> "east")
+            if (w.size() <= 3 && (k.size() <= w.size() || !k.endsWith(w.right(2)))) continue;   // short words: only missing letters ("est" -> "east")
+            // typing mistakes rarely change the first letter: keep it, unless a letter is missing at the start ("est")
+            // or the first two letters are swapped ("rpoduct")
+            const bool startOk = k.at(0) == w.at(0) || k.mid(1) == w || (w.size() > 1 && k.size() > 1 && k.at(0) == w.at(1) && k.at(1) == w.at(0));
+            if (!startOk) continue;
             int d = editDistance(w, k);
             if (d > maxD || d * 3 > qMax(w.size(), k.size()) + 1) continue;
+            if (it.value().kind == QLatin1String("word") && d > 1 && w.size() < 8) continue;
             int p = correctionPriority(it.value().kind);
             bool sameStart = k.at(0) == w.at(0);
             bool bestSameStart = !bestKey.isEmpty() && bestKey.at(0) == w.at(0);
@@ -618,12 +627,14 @@ bool AiText::clearlyOffTopic(const QString &question, const QHash<QString, Corre
         if (w.size() > 3 && (vocabulary.contains(w.left(w.size() - 1)) || dw.contains(w.left(w.size() - 1)))) return false;
         if (w.at(0).isDigit()) return false;   // "2024", "q3" ... let the model decide
     }
-    // misspelled data words or names still count
-    if (!corrections(question, vocabulary).isEmpty()) return false;
+    // misspelled data words or names still count (same first letter, small typo)
     foreach (const QString &w, ws) {
-        if (w.size() < 4) continue;
+        if (w.size() < 4 || stopWords().contains(w)) continue;
+        const int maxD = w.size() <= 6 ? 1 : 2;
         foreach (const QString &d, dw)
-            if (qAbs(d.size() - w.size()) <= 2 && editDistance(w, d) <= (w.size() <= 5 ? 1 : 2)) return false;
+            if (d.at(0) == w.at(0) && qAbs(d.size() - w.size()) <= maxD && editDistance(w, d) <= maxD) return false;
+        foreach (const Correction &c, corrections(w, vocabulary))
+            if (c.kind != QLatin1String("word") && editDistance(c.from, c.to.toLower()) <= maxD) return false;
     }
     return true;
 }
@@ -958,6 +969,10 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
         "Text values must be written exactly as listed (same spelling and capitals). Dates are text 'YYYY-MM-DD': use strftime('%Y', \"Date\") "
         "for the year and strftime('%Y-%m', \"Date\") for the month. Use ROUND(x, 2) for averages and money. Give every computed column a "
         "short alias. Use ORDER BY and LIMIT for top/bottom questions. Never change data.\n"
+        "  Words like most, highest, top, total, sold, how much, how many units mean SUM (or COUNT(*) for \"how many orders/rows\") per group; "
+        "use AVG only when the user says average or mean.\n"
+        "  If the question needs a value the data does not hold (for example profit, margin, cost or tax without such a column), use "
+        "intent \"unanswerable\"; never invent a formula from other columns.\n"
         "- \"reason\": one short sentence for the user: what you will compute, or why it is off topic / cannot be answered / what is unclear.\n\n"
         "Example: question \"totl amount by regoin\" -> {\"understood\":\"Total Amount by Region\",\"intent\":\"sql\",\"table\":\"Sales\","
         "\"sql\":\"SELECT \\\"Region\\\", ROUND(SUM(\\\"Amount\\\"), 2) AS \\\"Total_Amount\\\" FROM \\\"Sales\\\" GROUP BY \\\"Region\\\" ORDER BY "
@@ -976,8 +991,11 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
         }
         user += QStringLiteral("\nSpelling hints: %1.\nThe question with spelling fixed may be: %2").arg(hints.join(QStringLiteral("; ")), understood);
     }
-    if (!previousError.isEmpty())
-        user += QStringLiteral("\nYour previous query failed.\nQuery: %1\nSQLite error: %2\nWrite a corrected query.").arg(previousSql, previousError);
+    if (!previousError.isEmpty() && previousSql.isEmpty())
+        user += QStringLiteral("\nYour previous answer was not accepted: %1.").arg(previousError);
+    else if (!previousError.isEmpty())
+        user += QStringLiteral("\nYour previous query failed.\nQuery: %1\nSQLite error: %2\nWrite a corrected query, or use intent "
+                               "\"unanswerable\" if the data cannot answer it.").arg(previousSql, previousError);
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system) << msg(QStringLiteral("user"), user);
     QString content = m_engine->chat(messages, planSchema(), 500, error);
@@ -999,29 +1017,67 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
 QString AiAssistant::explain(const QString &question, const QString &context, QString *error)
 {
     const QString system = QStringLiteral(
-        "You explain results from the user's own data in 1 to 3 short, plain sentences. Use ONLY the facts and numbers given; copy every "
-        "number exactly as written (you may add thousands separators). Do not calculate new numbers, do not round, do not guess, do not "
-        "add information that is not given. No markdown tables, no code.");
+        "You answer the user's question from results of their own data, in 1 or 2 short, plain sentences (up to 4 for an analysis). "
+        "Use ONLY the facts and numbers given; copy every number exactly as written (you may add thousands separators). Do not calculate "
+        "new numbers, do not round, do not guess, do not add information that is not given, and do not describe the query or how it was "
+        "computed. When there are many rows, name the top few and say the full list is in the table. No markdown, no code.");
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system) << msg(QStringLiteral("user"), QStringLiteral("Question: %1\n\n%2").arg(question, context));
     return m_engine->chat(messages, QJsonObject(), 300, error);
 }
 
-QString AiAssistant::fixSqlValues(const QString &sql, QStringList *fixes)
+QString AiAssistant::fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown)
 {
+    QHash<QString, QString> fromQuestion;
+    foreach (const AiText::Correction &c, questionFixes)
+        if (c.kind == QLatin1String("value")) fromQuestion.insert(c.from.toLower(), c.to);
     // Text values in the query must match the data exactly; fix case and small misspellings ('est' -> 'East').
     const AiCatalog &cat = catalog();
+    QSet<QString> names, aliases;
+    QStringList realNames;
+    for (QHash<QString, AiText::Correction>::const_iterator it = cat.vocabulary.constBegin(); it != cat.vocabulary.constEnd(); ++it)
+        if (it.value().kind == QLatin1String("table") || it.value().kind == QLatin1String("column")) {
+            if (!names.contains(it.value().to.toLower())) realNames << it.value().to;
+            names.insert(it.value().to.toLower());
+        }
+    names.insert(QStringLiteral("_id"));
+    QRegularExpressionMatchIterator ai = QRegularExpression(QStringLiteral("\\bAS\\s+(?:\"([^\"]+)\"|(\\w+))"),
+                                                           QRegularExpression::CaseInsensitiveOption).globalMatch(sql);
+    while (ai.hasNext()) {
+        QRegularExpressionMatch m = ai.next();
+        aliases.insert((m.captured(1).isEmpty() ? m.captured(2) : m.captured(1)).toLower());
+    }
+    QRegularExpressionMatchIterator ci = QRegularExpression(QStringLiteral("(?:\\bWITH|,)\\s*\"?(\\w+)\"?\\s+AS\\s*\\("),
+                                                           QRegularExpression::CaseInsensitiveOption).globalMatch(sql);
+    while (ci.hasNext()) aliases.insert(ci.next().captured(1).toLower());
     QStringList known;
     for (QHash<QString, QStringList>::const_iterator it = cat.textValues.constBegin(); it != cat.textValues.constEnd(); ++it) known << it.value();
-    if (known.isEmpty()) return sql;
     QString out;
     int i = 0;
     while (i < sql.size()) {
         QChar c = sql.at(i);
-        if (c == QLatin1Char('"')) {   // quoted identifier: copy as is
+        if (c == QLatin1Char('"')) {
+            // Quoted identifier. SQLite silently reads an unknown "name" as a text value, so every quoted
+            // name must be a real table/column (or an alias of the query); small misspellings are fixed.
             int j = sql.indexOf(QLatin1Char('"'), i + 1);
             if (j < 0) j = sql.size() - 1;
-            out += sql.mid(i, j - i + 1);
+            const QString name = sql.mid(i + 1, j - i - 1);
+            QString fixedName = name;
+            if (!names.contains(name.toLower()) && !aliases.contains(name.toLower())) {
+                QString best;
+                int bestD = 3;
+                foreach (const QString &n, realNames) {
+                    int d = AiText::editDistance(name.toLower(), n.toLower());
+                    if (d < bestD) { bestD = d; best = n; }
+                }
+                if (!best.isEmpty() && bestD <= qMax(1, name.size() / 4)) {
+                    fixedName = best;
+                    if (fixes) *fixes << QStringLiteral("%1 -> %2").arg(name, best);
+                } else if (unknown) {
+                    *unknown << name;
+                }
+            }
+            out += QLatin1Char('"') + fixedName + QLatin1Char('"');
             i = j + 1;
             continue;
         }
@@ -1042,12 +1098,21 @@ QString AiAssistant::fixSqlValues(const QString &sql, QStringList *fixes)
         if (!pattern && !numeric && lit.size() >= 2 && !known.contains(lit) && !lit.at(0).isDigit()) {
             QString best;
             int bestD = 99;
+            const QString low = lit.toLower();
             foreach (const QString &k, known) {
                 if (k.compare(lit, Qt::CaseInsensitive) == 0) { best = k; bestD = 0; break; }
-                int maxD = lit.size() <= 4 ? 1 : (lit.size() <= 7 ? 2 : 3);
-                if (qAbs(k.size() - lit.size()) > maxD) continue;
-                int d = AiText::editDistance(lit.toLower(), k.toLower());
-                if (d <= maxD && d < bestD) { bestD = d; best = k; }
+            }
+            if (best.isEmpty() && fromQuestion.contains(low) && known.contains(fromQuestion.value(low))) best = fromQuestion.value(low);
+            if (best.isEmpty()) {
+                bool bestSame = false;
+                foreach (const QString &k, known) {
+                    int maxD = lit.size() <= 4 ? 1 : (lit.size() <= 7 ? 2 : 3);
+                    if (qAbs(k.size() - lit.size()) > maxD) continue;
+                    const QString kl = k.toLower();
+                    int d = AiText::editDistance(low, kl);
+                    const bool same = kl.at(0) == low.at(0);
+                    if (d <= maxD && (d < bestD || (d == bestD && same && !bestSame))) { bestD = d; best = k; bestSame = same; }
+                }
             }
             if (!best.isEmpty()) {
                 fixed = best;
@@ -1152,7 +1217,7 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
     QList<AiText::Correction> fixes = AiText::corrections(a.question, cat.vocabulary);
     foreach (const AiText::Correction &c, fixes) a.corrections << QStringLiteral("%1 -> %2").arg(c.from, c.to);
     a.understood = AiText::applyCorrections(a.question, fixes);
-    if (AiText::clearlyOffTopic(a.understood, cat.vocabulary)) {
+    if (AiText::clearlyOffTopic(a.question, cat.vocabulary)) {
         a.status = AiAnswer::OffTopic;
         a.text = tr("I can only answer questions about the data in this app (tables: %1). Please ask about that data, for example \"%2\".")
                      .arg(cat.tables.join(QStringLiteral(", ")), suggestions().value(0));
@@ -1189,6 +1254,16 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             a.text = reason.isEmpty() ? tr("The question is not clear. Please say which table or column you mean.") : reason;
             return a;
         }
+        static const QRegularExpression analysisWords(QStringLiteral("analy|insight|recommend|quality|outlier|overview|summar|duplicate|"
+                                                                     "anomal|problem|issue|improve|suggest|review|check the data|explore"),
+                                                      QRegularExpression::CaseInsensitiveOption);
+        if (intent == QLatin1String("analysis") && !analysisWords.match(a.question + QLatin1Char(' ') + a.understood).hasMatch()) {
+            // a plain question (a count, a total) must be answered with a query, not with a general analysis
+            prevSql.clear();
+            prevErr = QStringLiteral("this is a specific question, not a request for a general analysis: answer it with intent \"sql\" and one "
+                                     "SELECT query, or with intent \"unanswerable\" if no column holds what is asked");
+            continue;
+        }
         if (intent == QLatin1String("analysis")) {
             QString t = matchTable(cat.tables, a.table);
             if (t.isEmpty()) t = cat.tables.first();
@@ -1214,7 +1289,6 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             QString text = explain(a.question, QStringLiteral("Findings of the analysis of table %1:\n- %2").arg(t, facts.join(QStringLiteral("\n- "))), &err);
             QList<double> allowed = AiText::numbersIn(facts.join(QLatin1Char('\n')));
             allowed << AiText::numbersIn(a.question) << double(an.rows) << double(an.duplicateRows);
-            collectNumbers(an.toMap(), allowed);
             a.result = r;
             a.status = AiAnswer::Answered;
             QStringList bad;
@@ -1227,14 +1301,26 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             a.verified = true;
             return a;
         }
+        if (p.value(QStringLiteral("sql")).toString().trimmed().isEmpty() && attempt > 0) {
+            a.status = AiAnswer::Unanswerable;
+            a.text = tr("This cannot be answered from the data. %1").arg(reason);
+            return a;
+        }
         sql = AiText::safeSql(p.value(QStringLiteral("sql")).toString(), &err);
         if (sql.isEmpty()) {
             prevSql = p.value(QStringLiteral("sql")).toString();
             prevErr = err;
             continue;
         }
-        QStringList valueFixes;
-        sql = fixSqlValues(sql, &valueFixes);
+        QStringList valueFixes, unknownNames;
+        const QString modelSql = sql;
+        sql = fixSqlValues(sql, fixes, &valueFixes, &unknownNames);
+        if (!unknownNames.isEmpty()) {
+            prevSql = modelSql;
+            prevErr = QStringLiteral("no such column or table: %1 (use only the names listed under THE DATA)").arg(unknownNames.join(QStringLiteral(", ")));
+            sql.clear();
+            continue;
+        }
         foreach (const QString &f, valueFixes)
             if (!a.corrections.contains(f)) a.corrections << f;
         emit progress(tr("Running the query on your data..."));
@@ -1253,7 +1339,11 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
     }
     a.sql = sql;
     a.result = r;
-    if (r.rows.isEmpty()) {
+    bool allEmpty = true;
+    foreach (const QVariantList &row, r.rows)
+        foreach (const QVariant &v, row)
+            if (!v.isNull() && !(v.type() == QVariant::String && v.toString().isEmpty())) allEmpty = false;
+    if (r.rows.isEmpty() || allEmpty) {
         a.status = AiAnswer::NoRows;
         a.text = tr("No rows in the data match this question, so there is no result. Check the names and values (the query is shown below).");
         return a;
@@ -1284,12 +1374,21 @@ QStringList AiAssistant::suggestions()
     QStringList out;
     if (!m_db) return out;
     const AiCatalog &cat = catalog();
-    foreach (const QString &t, cat.tables) {
+    // biggest tables first: that is usually the data people ask about
+    QList<QPair<qint64, QString> > bySize;
+    foreach (const QString &t, cat.tables) bySize << qMakePair(-m_db->rowCount(t), t);
+    std::sort(bySize.begin(), bySize.end());
+    QStringList ordered;
+    for (int i = 0; i < bySize.size(); ++i) ordered << bySize.at(i).second;
+    foreach (const QString &t, ordered) {
         QString textCol, numCol, dateCol;
+        bool numMoney = false;
         foreach (const ColumnDef &c, m_db->columns(t)) {
             if (c.name == QLatin1String("_id")) continue;
             const QString type = c.type.toUpper();
-            if (numCol.isEmpty() && (type.contains(QLatin1String("REAL")) || type.contains(QLatin1String("NUM")))) numCol = c.name;
+            const bool num = type.contains(QLatin1String("REAL")) || type.contains(QLatin1String("NUM"));
+            const bool money = c.name.contains(QRegularExpression(QStringLiteral("amount|revenue|sales|total|value|cost"), QRegularExpression::CaseInsensitiveOption));
+            if (num && (numCol.isEmpty() || money)) { if (money && !numMoney) { numCol = c.name; numMoney = true; } else if (numCol.isEmpty()) numCol = c.name; }
             if (dateCol.isEmpty() && type.contains(QLatin1String("DATE"))) dateCol = c.name;
             if (textCol.isEmpty() && type.contains(QLatin1String("TEXT")) && cat.textValues.contains(t + QLatin1Char('.') + c.name)
                 && cat.textValues.value(t + QLatin1Char('.') + c.name).size() <= 12)

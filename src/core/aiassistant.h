@@ -183,7 +183,7 @@ private:
     QJsonObject plan(const QString &question, const QString &understood, const QList<AiText::Correction> &fixes,
                      const QString &previousSql, const QString &previousError, QString *error);
     QString explain(const QString &question, const QString &context, QString *error);
-    QString fixSqlValues(const QString &sql, QStringList *fixes);
+    QString fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown);
     QueryResult runSql(const QString &sql);
 
     QPointer<Database> m_db;
