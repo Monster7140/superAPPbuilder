@@ -206,7 +206,61 @@ WidgetRegistry::WidgetRegistry()
              QList<PropDef>(), QStringList())
         << T("Timer", "Timer", basic, "⏱", "Fires a timeout event periodically (invisible at run time)", QSize(80, 40),
              QList<PropDef>() << P("interval", "int", 1000, "Properties", "Milliseconds") << P("running", "bool", false, "Properties", "Start automatically"),
-             QStringList() << "timeout");
+             QStringList() << "timeout")
+        << T("Spreadsheet", "Spreadsheet (Excel)", excel, "⊞", "Shows Excel workbooks directly: every tab of one or many .xlsx/.csv files, merged cells, editable, savable", QSize(520, 280),
+             QList<PropDef>() << P("filePath", "files", QString(), "Properties", "One or more .xlsx/.xlsm/.csv files separated by ; (relative paths are next to the project)")
+                              << P("sheet", "string", QString(), "Properties", "Comma-separated sheet names to show; empty = every tab")
+                              << P("editable", "bool", true) << P("showTabs", "bool", true)
+                              << P("bindTable", "table", QString(), "Data binding", "Or show a database table as a sheet"),
+             QStringList() << "changed" << "selected" << "sheetChanged")
+        << T("PivotTable", "Pivot Table", data, "⊡", "Cross-tab: rows x columns with sum/avg/count/min/max and totals", QSize(420, 220),
+             QList<PropDef>() << P("bindTable", "table", QString(), "Data binding")
+                              << P("rowField", "column", QString(), "Data binding", "Values become rows")
+                              << P("columnField", "column", QString(), "Data binding", "Values become columns (empty = one value column)")
+                              << P("valueField", "column", QString(), "Data binding", "Column to aggregate (empty = count rows)")
+                              << E("aggregate", QStringList() << "sum" << "avg" << "count" << "min" << "max", "sum", "Data binding")
+                              << P("filter", "string", QString(), "Data binding", "SQL WHERE clause")
+                              << P("showTotals", "bool", true) << P("decimals", "int", 0),
+             QStringList() << "selected")
+        << T("TreeView", "Tree View", data, "⑂", "Hierarchy grouped by columns (e.g. Region > Rep) or from 'A/B/C' items", QSize(240, 220),
+             QList<PropDef>() << P("items", "list", QStringList(), "Properties", "Paths such as Europe/France/Paris")
+                              << P("bindTable", "table", QString(), "Data binding")
+                              << P("groupColumns", "string", QString(), "Data binding", "Comma-separated columns, e.g. region, rep")
+                              << P("valueField", "column", QString(), "Data binding", "Summed per node (empty = row count)")
+                              << P("filter", "string", QString(), "Data binding") << P("showCounts", "bool", true),
+             QStringList() << "selected")
+        << T("Gauge", "Gauge", data, "◔", "Dial gauge for a value or a query (e.g. % of target)", QSize(200, 140),
+             QList<PropDef>() << P("title", "string", QStringLiteral("Gauge")) << P("value", "double", 0.0)
+                              << P("minimum", "double", 0.0) << P("maximum", "double", 100.0) << P("suffix", "string", QString())
+                              << P("decimals", "int", 0) << P("accent", "color", QStringLiteral("#2E86DE"))
+                              << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value"),
+             QStringList() << "clicked")
+        << T("LcdNumber", "LCD Number", basic, "88", "Digital number display (value or query)", QSize(140, 50),
+             QList<PropDef>() << P("value", "double", 0.0) << P("digits", "int", 8)
+                              << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value"),
+             QStringList())
+        << T("Dial", "Dial", in, "◴", "Rotary knob", QSize(90, 90),
+             QList<PropDef>() << P("value", "int", 0) << P("minimum", "int", 0) << P("maximum", "int", 100) << P("notches", "bool", true) << bindField(),
+             QStringList() << "changed")
+        << T("TimeEdit", "Time Picker", in, "◷", "Time input (HH:mm:ss)", QSize(110, 28),
+             QList<PropDef>() << P("value", "string", QString()) << P("format", "string", QStringLiteral("HH:mm")) << bindField(),
+             QStringList() << "changed")
+        << T("DateTimeEdit", "Date-Time Picker", in, "▦◷", "Date and time input", QSize(170, 28),
+             QList<PropDef>() << P("value", "string", QString()) << P("format", "string", QStringLiteral("yyyy-MM-dd HH:mm")) << bindField(),
+             QStringList() << "changed")
+        << T("ToggleSwitch", "Toggle Switch", in, "◐●", "On/off switch", QSize(140, 26),
+             QList<PropDef>() << P("text", "string", QStringLiteral("On")) << P("checked", "bool", false) << bindField(),
+             QStringList() << "changed")
+        << T("FilePicker", "File Picker", in, "📂", "Path box with Browse button (files, many files, folder or save-as)", QSize(260, 28),
+             QList<PropDef>() << P("text", "string", QString(), "Properties", "Path(s); several files are separated by ;")
+                              << E("mode", QStringList() << "open" << "openMany" << "save" << "folder", "open")
+                              << P("filter", "string", QString(), "Properties", "e.g. Excel (*.xlsx *.csv)")
+                              << P("placeholder", "string", QStringLiteral("Choose a file...")) << P("buttonText", "string", QStringLiteral("...")),
+             QStringList() << "changed" << "picked")
+        << T("Hyperlink", "Hyperlink", basic, "🔗", "Clickable link to a web page, file or folder", QSize(140, 24),
+             QList<PropDef>() << P("text", "string", QStringLiteral("Open link")) << P("url", "string", QString())
+                              << P("openUrl", "bool", true, "Properties", "Open the url when clicked (in addition to the clicked event)"),
+             QStringList() << "clicked");
 }
 
 const WidgetRegistry &WidgetRegistry::instance()

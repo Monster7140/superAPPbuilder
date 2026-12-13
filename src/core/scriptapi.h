@@ -228,6 +228,32 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
+    // spreadsheets (Excel sheets shown directly); sheet = name or index, default = current tab.
+    // Cells: (row, col) are 1-based like Excel, col can be a letter; or one "B3" reference.
+    Q_INVOKABLE bool load(const QVariant &paths, const QVariant &sheets = QVariant());
+    Q_INVOKABLE QVariant sheets();
+    Q_INVOKABLE QVariant currentSheet();
+    Q_INVOKABLE void selectSheet(const QVariant &sheet);
+    Q_INVOKABLE QVariant cell(const QVariant &a, const QVariant &b = QVariant(), const QVariant &sheet = QVariant());
+    Q_INVOKABLE void setCell(const QVariant &a, const QVariant &b, const QVariant &c = QVariant(), const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant rowCount(const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant columnCount(const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant sheetRows(const QVariant &sheet = QVariant());
+    Q_INVOKABLE void addSheet(const QVariant &name, const QVariant &rows = QVariant());
+    Q_INVOKABLE bool save(const QVariant &path);
+    Q_INVOKABLE QVariant toTable(const QVariant &table, const QVariant &sheet = QVariant(), const QVariant &headerRow = QVariant());
+    Q_INVOKABLE QVariant files();
+    Q_INVOKABLE bool Load(const QVariant &p, const QVariant &s = QVariant()) { return load(p, s); }
+    Q_INVOKABLE QVariant Sheets() { return sheets(); }
+    Q_INVOKABLE void SelectSheet(const QVariant &s) { selectSheet(s); }
+    Q_INVOKABLE QVariant Cell(const QVariant &a, const QVariant &b = QVariant(), const QVariant &s = QVariant()) { return cell(a, b, s); }
+    Q_INVOKABLE void SetCell(const QVariant &a, const QVariant &b, const QVariant &c = QVariant(), const QVariant &s = QVariant()) { setCell(a, b, c, s); }
+    Q_INVOKABLE QVariant RowCount(const QVariant &s = QVariant()) { return rowCount(s); }
+    Q_INVOKABLE QVariant ColumnCount(const QVariant &s = QVariant()) { return columnCount(s); }
+    Q_INVOKABLE QVariant SheetRows(const QVariant &s = QVariant()) { return sheetRows(s); }
+    Q_INVOKABLE void AddSheet(const QVariant &n, const QVariant &r = QVariant()) { addSheet(n, r); }
+    Q_INVOKABLE bool Save(const QVariant &p) { return save(p); }
+    Q_INVOKABLE QVariant ToTable(const QVariant &t, const QVariant &s = QVariant(), const QVariant &h = QVariant()) { return toTable(t, s, h); }
     // charts
     Q_INVOKABLE void setData(const QVariant &rows, const QVariant &seriesNames = QVariant());
     Q_INVOKABLE void setChartType(const QVariant &type);

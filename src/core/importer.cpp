@@ -232,6 +232,15 @@ SheetData prepareSheet(const SheetData &in, const ImportOptions &opts)
         foreach (const QRect &m, s.merges) {
             QVariant v = s.cell(m.top(), m.left());
             if (!v.isValid()) continue;
+            // a single-row banner (title merged across the table, nothing else in that row) is not data:
+            // filling it would make it look like a header row
+            if (m.height() == 1 && m.width() > 1) {
+                const QVariantList row = s.rows.value(m.top());
+                bool alone = true;
+                for (int c = 0; c < row.size() && alone; ++c)
+                    if ((c < m.left() || c > m.right()) && !row.at(c).toString().trimmed().isEmpty()) alone = false;
+                if (alone) continue;
+            }
             for (int r = m.top(); r <= m.bottom(); ++r) {
                 if (s.rows.size() <= r) s.rows.resize(r + 1);
                 QVariantList &row = s.rows[r];

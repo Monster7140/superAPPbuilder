@@ -19,6 +19,8 @@
 #include "importer.h"
 #include "payload.h"
 #include "formcode.h"
+#include "extrawidgets.h"
+#include <QLCDNumber>
 #include "project.h"
 #include "pythonbridge.h"
 #include "report.h"
@@ -921,6 +923,140 @@ private slots:
         QVERIFY(err.contains("twice"));
         QVERIFY(!FormCode::apply("var x = 1;\nadd('Button',;", bad, &err, &line));
         QCOMPARE(line, 2);
+    }
+
+    // ------------------------------------------------------------ spreadsheet + new widgets
+    void spreadsheetShowsWorkbooks_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("javascript") << "javascript" <<
+            "function btnCalc_clicked() {\n"
+            "  var ss = app.createWidget('Spreadsheet', 'ss', 10, 10, 500, 300);\n"
+            "  ss.load(['%1', '%2']);\n"
+            "  ss.selectSheet('Budget');\n"
+            "  ss.setCell('D3', 999);\n"
+            "  ss.setCell(3, 1, 'Changed');\n"
+            "  lblResult.text = ss.sheets().length + '|' + ss.cell('B2', 'Budget') + '|' + ss.cell(1, 1, 3) + '|' + ss.rowCount('Budget');\n"
+            "  ss.toTable('CustomBudget', 'Budget');\n"
+            "  ss.save('%3');\n"
+            "}\n";
+        QTest::newRow("vba") << "vba" <<
+            "Sub btnCalc_Click()\n"
+            "  Dim ss\n"
+            "  Set ss = app.CreateWidget(\"Spreadsheet\", \"ss\", 10, 10, 500, 300)\n"
+            "  ss.Load Array(\"%1\", \"%2\")\n"
+            "  ss.SelectSheet \"Budget\"\n"
+            "  ss.SetCell \"D3\", 999\n"
+            "  ss.SetCell 3, 1, \"Changed\"\n"
+            "  lblResult.Text = UBound(ss.Sheets()) + 1 & \"|\" & ss.Cell(\"B2\", \"Budget\") & \"|\" & ss.Cell(1, 1, 3) & \"|\" & ss.RowCount(\"Budget\")\n"
+            "  ss.ToTable \"CustomBudget\", \"Budget\"\n"
+            "  ss.Save \"%3\"\n"
+            "End Sub\n";
+        QTest::newRow("python") << "python" <<
+            "def btnCalc_clicked():\n"
+            "    ss = app.createWidget('Spreadsheet', 'ss', 10, 10, 500, 300)\n"
+            "    ss.load(['%1', '%2'])\n"
+            "    ss.selectSheet('Budget')\n"
+            "    ss.setCell('D3', 999)\n"
+            "    ss.setCell(3, 1, 'Changed')\n"
+            "    lblResult.text = '%d|%s|%s|%d' % (len(ss.sheets()), ss.cell('B2', 'Budget'), ss.cell(1, 1, 3), ss.rowCount('Budget'))\n"
+            "    ss.toTable('CustomBudget', 'Budget')\n"
+            "    ss.save('%3')\n";
+    }
+
+    void spreadsheetShowsWorkbooks()
+    {
+        QFETCH(QString, language);
+        QFETCH(QString, code);
+        if (language == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        // file A: two tabs, a title row merged across 4 columns; file B: one tab
+        WorkbookData a, b;
+        SheetData s1; s1.name = "Budget";
+        s1.rows << (QVariantList() << "Budget 2026" << QVariant() << QVariant() << QVariant())
+                << (QVariantList() << "Dept" << "Q1" << "Q2" << "Total")
+                << (QVariantList() << "Sales" << 100.0 << 120.0 << 220.0)
+                << (QVariantList() << "Ops" << 50.0 << 55.0 << 105.0);
+        s1.merges << QRect(0, 0, 4, 1);
+        SheetData s2; s2.name = "Notes";
+        s2.rows << (QVariantList() << "Note") << (QVariantList() << "Check Q2");
+        a.sheets << s1 << s2;
+        SheetData s3; s3.name = "Staff";
+        s3.rows << (QVariantList() << "Name" << "Dept") << (QVariantList() << "Ann" << "Sales");
+        b.sheets << s3;
+        QString fa = m_tmp.filePath("budget.xlsx"), fb = m_tmp.filePath("staff.xlsx"), out = m_tmp.filePath("saved_" + language + ".xlsx");
+        QVERIFY(Xlsx::write(fa, a, false));
+        QVERIFY(Xlsx::write(fb, b, false));
+        ScriptModule m;
+        m.language = language;
+        m.name = "Sheets";
+        m.code = code.arg(fa, fb, out);
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QVERIFY(rt->scripts()->dispatch("btnCalc", "clicked"));
+        if (language == "python") QVERIFY(rt->scripts()->waitForPython(20000));
+        QApplication::processEvents();
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + rt->scripts()->translatedSource("Sheets")));
+        SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(rt->widget("ss"));
+        QVERIFY(sw);
+        QCOMPARE(sw->sheetCount(), 3);                       // every tab of both files
+        QCOMPARE(sw->sheetNames().at(2), QStringLiteral("staff.xlsx / Staff"));
+        QCOMPARE(sw->sheetData(0).merges.value(0), QRect(0, 0, 4, 1));   // merged title shown as a span
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("3|Q1|Name|4"));
+        QCOMPARE(sw->cell(0, 2, 3).toDouble(), 999.0);
+        QCOMPARE(sw->cell(0, 2, 0).toString(), QStringLiteral("Changed"));
+        // sheet -> SQLite table (title row skipped, header detected)
+        QVERIFY(rt->database()->tables().contains("CustomBudget"));
+        QCOMPARE(rt->database()->scalar("SELECT Total FROM CustomBudget WHERE Dept = 'Ops'").toDouble(), 105.0);
+        // saved workbook keeps all tabs and the merge
+        WorkbookData back;
+        QVERIFY(Xlsx::read(out, back));
+        QCOMPARE(back.sheets.size(), 3);
+        QCOMPARE(back.sheets.first().merges.size(), 1);
+        QCOMPARE(back.sheets.first().cell(2, 3).toDouble(), 999.0);
+        QCOMPARE(rt->database()->scalar("SELECT Total FROM CustomBudget WHERE Dept = 'Changed'").toDouble(), 999.0);
+        delete rt;
+    }
+
+    void newWidgetsBindToData()
+    {
+        QVariantMap pivot; pivot["bindTable"] = "Sales"; pivot["rowField"] = "Region"; pivot["columnField"] = "Product"; pivot["valueField"] = "Amount";
+        QVariantMap tree; tree["bindTable"] = "Sales"; tree["groupColumns"] = "Region, Product";
+        QVariantMap gauge; gauge["bindQuery"] = "SELECT COUNT(*) FROM Sales"; gauge["maximum"] = 100.0;
+        QVariantMap lcd; lcd["bindQuery"] = "SELECT COUNT(*) FROM Sales";
+        QVariantMap sheet; sheet["bindTable"] = "Sales";
+        QVariantMap tog; tog["text"] = "Active";
+        ScriptModule m;
+        m.code = "function pvt_selected(r, c, v) { lblResult.text = r + '/' + c + '=' + v; }\n"
+                 "function btnCalc_clicked() { tgl.checked = true; dial1.value = 42; tm1.value = '13:45'; dt1.value = '2026-03-04 08:30';\n"
+                 "  fp1.text = 'a.xlsx;b.xlsx'; lblResult.text = [tgl.checked, dial1.value, tm1.value, dt1.value, fp1.value, g1.value, tree1.items.length > 3].join('|'); }\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m, QList<WidgetItem>()
+            << makeItem("PivotTable", "pvt", QRect(10, 600, 400, 200), pivot) << makeItem("TreeView", "tree1", QRect(420, 600, 200, 200), tree)
+            << makeItem("Gauge", "g1", QRect(630, 600, 200, 140), gauge) << makeItem("LcdNumber", "lcd1", QRect(630, 750, 140, 50), lcd)
+            << makeItem("Spreadsheet", "sheet1", QRect(10, 820, 400, 200), sheet) << makeItem("ToggleSwitch", "tgl", QRect(420, 820, 140, 26), tog)
+            << makeItem("Dial", "dial1", QRect(420, 850, 90, 90)) << makeItem("TimeEdit", "tm1", QRect(520, 850, 100, 26))
+            << makeItem("DateTimeEdit", "dt1", QRect(520, 880, 170, 26)) << makeItem("FilePicker", "fp1", QRect(520, 910, 250, 26))
+            << makeItem("Hyperlink", "lnk1", QRect(520, 940, 140, 24)));
+        int rows = rt->database()->scalar("SELECT COUNT(*) FROM Sales").toInt();
+        PivotTableWidget *pv = qobject_cast<PivotTableWidget *>(rt->widget("pvt"));
+        QVERIFY(pv && pv->rowCount() > 1 && pv->columnCount() > 2);
+        // grand total (bottom-right) equals SUM(Amount)
+        double sum = rt->database()->scalar("SELECT SUM(Amount) FROM Sales").toDouble();
+        QCOMPARE(qRound(pv->item(pv->rowCount() - 1, pv->columnCount() - 1)->data(Qt::UserRole).toDouble()), qRound(sum));
+        TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(rt->widget("tree1"));
+        QVERIFY(tv && tv->topLevelItemCount() == rt->database()->scalar("SELECT COUNT(DISTINCT Region) FROM Sales").toInt());
+        QCOMPARE(qobject_cast<GaugeWidget *>(rt->widget("g1"))->value(), double(rows));
+        QCOMPARE(qobject_cast<QLCDNumber *>(rt->widget("lcd1"))->value(), double(rows));
+        SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(rt->widget("sheet1"));
+        QVERIFY(sw && sw->sheetCount() == 1 && sw->rowCount(0) == rows + 1);
+        QVERIFY(rt->scripts()->dispatch("btnCalc", "clicked"));
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log));
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(),
+                 QStringLiteral("true|42|13:45:00|2026-03-04T08:30:00|a.xlsx;b.xlsx|%1|true").arg(rows));
+        emit pv->cellPicked("North", "Widget", 5.0);
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("North/Widget=5"));
+        delete rt;
     }
 
     void readmeExamples_data()

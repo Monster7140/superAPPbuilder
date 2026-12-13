@@ -1,12 +1,17 @@
 #include "databinder.h"
 #include "chartwidget.h"
 #include "compat.h"
+#include "extrawidgets.h"
+#include "importer.h"
 #include "widgetfactory.h"
 
 #include <QCalendarWidget>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QDateTimeEdit>
+#include <QDial>
+#include <QLCDNumber>
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QHeaderView>
@@ -232,7 +237,8 @@ void DataBinder::bind(QWidget *w, const WidgetItem &item)
     // Field widgets bound to a table column
     if (!bindTable.isEmpty() && !bindColumn.isEmpty() &&
         (t == QLatin1String("LineEdit") || t == QLatin1String("TextEdit") || t == QLatin1String("SpinBox") || t == QLatin1String("DoubleSpinBox") ||
-         t == QLatin1String("CheckBox") || t == QLatin1String("ComboBox") || t == QLatin1String("DateEdit") || t == QLatin1String("Calendar"))) {
+         t == QLatin1String("CheckBox") || t == QLatin1String("ComboBox") || t == QLatin1String("DateEdit") || t == QLatin1String("Calendar") ||
+         t == QLatin1String("Dial") || t == QLatin1String("TimeEdit") || t == QLatin1String("DateTimeEdit") || t == QLatin1String("ToggleSwitch"))) {
         w->setProperty("sgabBindTable", bindTable);
         w->setProperty("sgabBindColumn", bindColumn);
         if (!context(bindTable)) {
@@ -264,6 +270,8 @@ void DataBinder::connectField(QWidget *w)
     else if (QComboBox *c = qobject_cast<QComboBox *>(w)) connect(c, SIGNAL(activated(int)), this, SLOT(onFieldEdited()));
     else if (QDateEdit *d = qobject_cast<QDateEdit *>(w)) connect(d, SIGNAL(editingFinished()), this, SLOT(onFieldEdited()));
     else if (QCalendarWidget *c = qobject_cast<QCalendarWidget *>(w)) connect(c, SIGNAL(clicked(QDate)), this, SLOT(onFieldEdited()));
+    else if (QDateTimeEdit *d = qobject_cast<QDateTimeEdit *>(w)) connect(d, SIGNAL(editingFinished()), this, SLOT(onFieldEdited()));
+    else if (QDial *d = qobject_cast<QDial *>(w)) connect(d, SIGNAL(sliderReleased()), this, SLOT(onFieldEdited()));
 }
 
 void DataBinder::onFieldEdited()
@@ -527,6 +535,55 @@ void DataBinder::refreshQueryWidget(const Binding &b)
     } else if (t == QLatin1String("DataGrid")) {
         QTableView *v = static_cast<QTableView *>(w);
         if (!v->property("sgabGridQuery").toString().isEmpty()) setGridFilter(v, v->property("sgabGridFilter").toString());
+    } else if ((t == QLatin1String("Gauge") || t == QLatin1String("LcdNumber")) && !sql.isEmpty()) {
+        QueryResult r = m_db->query(sql);
+        if (!r.ok()) { w->setToolTip(QStringLiteral("SQL error: ") + r.error); return; }
+        double v = r.rows.isEmpty() || r.rows.first().isEmpty() ? 0.0 : r.rows.first().first().toDouble();
+        if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) g->setValue(v);
+        else if (QLCDNumber *l = qobject_cast<QLCDNumber *>(w)) l->display(v);
+    } else if (t == QLatin1String("PivotTable")) {
+        QString table = item.prop("bindTable").toString().trimmed();
+        QString rf = item.prop("rowField").toString().trimmed();
+        if (table.isEmpty() || rf.isEmpty()) return;
+        QString cf = item.prop("columnField").toString().trimmed();
+        QString vf = item.prop("valueField").toString().trimmed();
+        QString agg = item.prop("aggregate", QStringLiteral("sum")).toString().toUpper();
+        if (agg != QLatin1String("SUM") && agg != QLatin1String("AVG") && agg != QLatin1String("COUNT") && agg != QLatin1String("MIN") && agg != QLatin1String("MAX"))
+            agg = QStringLiteral("SUM");
+        QString vexpr = vf.isEmpty() ? QStringLiteral("COUNT(*)") : QStringLiteral("%1(%2)").arg(agg, Database::quoteIdent(vf));
+        QString cexpr = cf.isEmpty() ? QStringLiteral("'%1'").arg(vf.isEmpty() ? QStringLiteral("count") : QString(vf).replace('\'', QLatin1String("''")))
+                                     : Database::quoteIdent(cf);
+        QString where = item.prop("filter").toString().trimmed();
+        QString q = QStringLiteral("SELECT %1, %2, %3 FROM %4%5 GROUP BY 1, 2 ORDER BY 1, 2")
+                        .arg(Database::quoteIdent(rf), cexpr, vexpr, Database::quoteIdent(table), where.isEmpty() ? QString() : QStringLiteral(" WHERE ") + where);
+        QueryResult r = m_db->query(q);
+        if (!r.ok()) { emit error(QStringLiteral("%1: %2").arg(item.name, r.error)); return; }
+        static_cast<PivotTableWidget *>(w)->setPivot(r.rows.toList(), item.prop("decimals", 0).toInt(), item.prop("showTotals", true).toBool(), rf);
+    } else if (t == QLatin1String("TreeView")) {
+        QString table = item.prop("bindTable").toString().trimmed();
+        QStringList groups;
+        foreach (const QString &g, item.prop("groupColumns").toString().split(QLatin1Char(','), SGAB_SKIP_EMPTY))
+            if (!g.trimmed().isEmpty()) groups << Database::quoteIdent(g.trimmed());
+        if (table.isEmpty() || groups.isEmpty()) return;
+        QString vf = item.prop("valueField").toString().trimmed();
+        QString where = item.prop("filter").toString().trimmed();
+        QString q = QStringLiteral("SELECT %1, %2 FROM %3%4 GROUP BY %1 ORDER BY %1")
+                        .arg(groups.join(QStringLiteral(", ")), vf.isEmpty() ? QStringLiteral("COUNT(*)") : QStringLiteral("SUM(%1)").arg(Database::quoteIdent(vf)),
+                             Database::quoteIdent(table), where.isEmpty() ? QString() : QStringLiteral(" WHERE ") + where);
+        QueryResult r = m_db->query(q);
+        if (!r.ok()) { emit error(QStringLiteral("%1: %2").arg(item.name, r.error)); return; }
+        static_cast<TreeViewWidget *>(w)->setGroups(r.rows.toList(), groups.size(), item.prop("showCounts", true).toBool(), vf.isEmpty() ? QStringLiteral("Rows") : vf);
+    } else if (t == QLatin1String("Spreadsheet")) {
+        QString table = item.prop("bindTable").toString().trimmed();
+        if (table.isEmpty() || !item.prop("filePath").toString().trimmed().isEmpty()) return;
+        SpreadsheetWidget *sw = static_cast<SpreadsheetWidget *>(w);
+        if (!m_db->tables().contains(table, Qt::CaseInsensitive)) return;
+        int cur = sw->currentSheet();
+        sw->clearSheets();
+        WorkbookData wb;
+        wb.sheets << Importer::tableToSheet(*m_db, table, table);
+        sw->loadWorkbook(wb, QString());
+        sw->setCurrentSheet(cur);
     }
 }
 

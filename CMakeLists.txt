@@ -40,6 +40,7 @@ set(CORE_SOURCES
   src/core/runtime.cpp
   src/core/payload.cpp
   src/core/formcode.cpp
+  src/core/extrawidgets.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )

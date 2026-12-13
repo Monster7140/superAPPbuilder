@@ -272,7 +272,7 @@ QWidget *PropertyEditor::makeEditor(const QString &key, const QString &type, con
             if (e->isModified()) { e->setModified(false); emitChange(key, e->text(), forForm); }
         });
     }
-    if (type == QLatin1String("text") || type == QLatin1String("sql") || type == QLatin1String("list") || type == QLatin1String("file")) {
+    if (type == QLatin1String("text") || type == QLatin1String("sql") || type == QLatin1String("list") || type == QLatin1String("file") || type == QLatin1String("files")) {
         QToolButton *more = new QToolButton(w);
         more->setText(QStringLiteral("..."));
         h->addWidget(more);
@@ -281,6 +281,15 @@ QWidget *PropertyEditor::makeEditor(const QString &key, const QString &type, con
             if (type == QLatin1String("file")) {
                 QString p = QFileDialog::getOpenFileName(this, tr("Choose file"), e->text());
                 if (p.isEmpty()) return;
+                e->setText(p);
+                emitChange(key, p, forForm);
+                return;
+            }
+            if (type == QLatin1String("files")) {
+                QStringList ps = QFileDialog::getOpenFileNames(this, tr("Choose one or more Excel / CSV files"), e->text().split(';').value(0),
+                                                               tr("Excel and CSV files (*.xlsx *.xlsm *.csv *.tsv *.txt);;All files (*)"));
+                if (ps.isEmpty()) return;
+                QString p = ps.join(QLatin1Char(';'));
                 e->setText(p);
                 emitChange(key, p, forForm);
                 return;

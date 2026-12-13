@@ -78,6 +78,10 @@ namespace WidgetFactory {
 QWidget *create(const WidgetItem &item, QWidget *parent, bool designMode);
 void applyProperties(QWidget *w, const WidgetItem &item, bool designMode);
 QString typeOf(const QObject *w);
+// Relative file paths (Spreadsheet, Image...) are resolved against the project's folder.
+void setBaseDir(const QString &dir);
+QString baseDir();
+QString resolvePath(const QString &path);
 
 } // namespace WidgetFactory
 

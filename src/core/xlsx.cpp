@@ -444,7 +444,14 @@ bool write(const QString &path, const WorkbookData &wb, bool boldHeader, QString
             }
             x += QStringLiteral("</row>");
         }
-        x += QStringLiteral("</sheetData></worksheet>");
+        x += QStringLiteral("</sheetData>");
+        if (!s.merges.isEmpty()) {
+            x += QStringLiteral("<mergeCells count=\"%1\">").arg(s.merges.size());
+            foreach (const QRect &m, s.merges)
+                x += QStringLiteral("<mergeCell ref=\"%1%2:%3%4\"/>").arg(columnName(m.left())).arg(m.top() + 1).arg(columnName(m.right())).arg(m.bottom() + 1);
+            x += QStringLiteral("</mergeCells>");
+        }
+        x += QStringLiteral("</worksheet>");
         zip.add(QStringLiteral("xl/worksheets/sheet%1.xml").arg(idx), x.toUtf8());
     }
     contentTypes += QStringLiteral("</Types>");

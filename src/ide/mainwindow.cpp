@@ -13,6 +13,7 @@
 #include "runtime.h"
 #include "scripthost.h"
 #include "transpiler.h"
+#include "widgetfactory.h"
 #include "widgetpalette.h"
 #include "widgetregistry.h"
 
@@ -572,6 +573,7 @@ void MainWindow::updateRecentMenu()
 
 void MainWindow::loadIntoUi()
 {
+    WidgetFactory::setBaseDir(m_project.filePath.isEmpty() ? QString() : QFileInfo(m_project.filePath).absolutePath());
     m_restoring = true;
     m_props->setContext(&m_project, m_db);
     m_code->setProject(&m_project);

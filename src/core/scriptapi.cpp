@@ -3,6 +3,7 @@
 #include "analyzer.h"
 #include "chartwidget.h"
 #include "databinder.h"
+#include "extrawidgets.h"
 #include "importer.h"
 #include "runtime.h"
 #include "scripthost.h"
@@ -750,7 +751,155 @@ QVariant WidgetProxy::selectedRow()
     return table.isEmpty() ? QVariant(QVariantMap()) : QVariant(b->currentRecord(table));
 }
 QVariant WidgetProxy::selectedIndex() { REQUIRE_W(-1); return m_rt->binder() ? m_rt->binder()->gridSelectedRow(w()) : -1; }
-QVariant WidgetProxy::rows() { REQUIRE_W(QVariantList()); return m_rt->binder() ? m_rt->binder()->gridRows(w()) : QVariantList(); }
+QVariant WidgetProxy::rows()
+{
+    REQUIRE_W(QVariantList());
+    if (qobject_cast<SpreadsheetWidget *>(w())) return sheetRows();
+    if (PivotTableWidget *pv = qobject_cast<PivotTableWidget *>(w())) return pv->pivotRows();
+    return m_rt->binder() ? m_rt->binder()->gridRows(w()) : QVariantList();
+}
+
+// ---------------------------------------------------------------- spreadsheet
+
+#define REQUIRE_SHEET(ret) REQUIRE_W(ret) SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w()); \
+    if (!sw) { m_rt->reportError(QStringLiteral("%1 is not a Spreadsheet").arg(m_name)); return ret; }
+
+static int sheetArg(SpreadsheetWidget *sw, const QVariant &sheet)
+{
+    QVariant v = normalize(sheet);
+    if (!v.isValid() || v.isNull()) return sw->currentSheet();
+    if (v.type() == QVariant::Double || v.type() == QVariant::Int || v.type() == QVariant::LongLong) {
+        int i = v.toInt() - 1;   // Worksheets(1) is the first sheet, like Excel
+        return i >= 0 && i < sw->sheetCount() ? i : -1;
+    }
+    bool ok = false;
+    int n = v.toString().toInt(&ok);
+    if (ok && sw->sheetIndex(v.toString()) < 0) return n - 1 >= 0 && n - 1 < sw->sheetCount() ? n - 1 : -1;
+    return sw->sheetIndex(v.toString());
+}
+
+static int colArg(const QVariant &c)
+{
+    QVariant v = normalize(c);
+    if (v.type() == QVariant::String) {
+        bool ok = false;
+        int n = v.toString().toInt(&ok);
+        if (ok) return n - 1;
+        int r = 0, col = -1;
+        if (Xlsx::parseCellRef(v.toString().trimmed().toUpper() + QStringLiteral("1"), r, col)) return col;
+        return -1;
+    }
+    return v.toInt() - 1;
+}
+
+// (row, col, ...) with 1-based numbers, or ("B3", ...): returns the remaining arguments in rest
+static bool cellArgs(const QVariant &a, const QVariant &b, int &row, int &col, bool *usedB)
+{
+    QVariant va = normalize(a);
+    if (va.type() == QVariant::String && Xlsx::parseCellRef(va.toString().trimmed().toUpper(), row, col)) { *usedB = false; return true; }
+    row = va.toInt() - 1;
+    col = colArg(b);
+    *usedB = true;
+    return row >= 0 && col >= 0;
+}
+
+bool WidgetProxy::load(const QVariant &paths, const QVariant &sheetsV)
+{
+    REQUIRE_SHEET(false);
+    QVariant p = normalize(paths);
+    QString joined = p.type() == QVariant::List || p.type() == QVariant::StringList ? p.toStringList().join(QLatin1Char(';')) : p.toString();
+    QVariant sv = normalize(sheetsV);
+    QString sheetsJoined = sv.type() == QVariant::List || sv.type() == QVariant::StringList ? sv.toStringList().join(QLatin1Char(',')) : sv.toString();
+    m_rt->setWidgetProperty(m_name, QStringLiteral("sheet"), sheetsJoined);
+    m_rt->setWidgetProperty(m_name, QStringLiteral("filePath"), joined);
+    if (!sw->toolTip().isEmpty() && sw->sheetCount() == 0) { m_rt->reportError(QStringLiteral("%1.load: %2").arg(m_name, sw->toolTip())); return false; }
+    return sw->sheetCount() > 0;
+}
+
+QVariant WidgetProxy::sheets() { REQUIRE_SHEET(QVariant()); return sw->sheetNames(); }
+QVariant WidgetProxy::files() { REQUIRE_SHEET(QVariant()); return sw->files(); }
+QVariant WidgetProxy::currentSheet() { REQUIRE_SHEET(QVariant()); return sw->sheetNames().value(sw->currentSheet()); }
+
+void WidgetProxy::selectSheet(const QVariant &sheet)
+{
+    REQUIRE_SHEET();
+    int i = sheetArg(sw, sheet);
+    if (i < 0) { m_rt->reportError(QStringLiteral("%1: no sheet %2").arg(m_name, str(sheet))); return; }
+    sw->setCurrentSheet(i);
+}
+
+QVariant WidgetProxy::cell(const QVariant &a, const QVariant &b, const QVariant &sheet)
+{
+    REQUIRE_SHEET(QVariant());
+    int r = 0, c = 0;
+    bool usedB = false;
+    if (!cellArgs(a, b, r, c, &usedB)) { m_rt->reportError(QStringLiteral("%1.cell: invalid cell").arg(m_name)); return QVariant(); }
+    int s = sheetArg(sw, usedB ? sheet : b);
+    return cellForScript(sw->cell(s, r, c));
+}
+
+void WidgetProxy::setCell(const QVariant &a, const QVariant &b, const QVariant &c3, const QVariant &sheet)
+{
+    REQUIRE_SHEET();
+    int r = 0, c = 0;
+    bool usedB = false;
+    if (!cellArgs(a, b, r, c, &usedB)) { m_rt->reportError(QStringLiteral("%1.setCell: invalid cell").arg(m_name)); return; }
+    QVariant value = normalize(usedB ? c3 : b);
+    int s = sheetArg(sw, usedB ? sheet : c3);
+    if (s < 0) { if (sw->sheetCount() == 0) { sw->addSheet(QStringLiteral("Sheet1")); s = 0; } else return; }
+    if (value.type() == QVariant::Int || value.type() == QVariant::LongLong) value = value.toDouble();
+    sw->setCell(s, r, c, value);
+}
+
+QVariant WidgetProxy::rowCount(const QVariant &sheet) { REQUIRE_SHEET(0); return sw->rowCount(sheetArg(sw, sheet)); }
+QVariant WidgetProxy::columnCount(const QVariant &sheet) { REQUIRE_SHEET(0); return sw->columnCount(sheetArg(sw, sheet)); }
+
+QVariant WidgetProxy::sheetRows(const QVariant &sheet)
+{
+    REQUIRE_SHEET(QVariantList());
+    SheetData d = sw->sheetData(sheetArg(sw, sheet));
+    QVariantList out;
+    foreach (const QVariantList &row, d.rows) {
+        QVariantList r;
+        foreach (const QVariant &v, row) r << cellForScript(v);
+        out << QVariant(r);
+    }
+    return out;
+}
+
+void WidgetProxy::addSheet(const QVariant &name, const QVariant &rowsV)
+{
+    REQUIRE_SHEET();
+    QVector<QVariantList> rows;
+    foreach (const QVariant &r, toList(rowsV)) rows << toList(r);
+    sw->addSheet(str(name).isEmpty() ? QStringLiteral("Sheet%1").arg(sw->sheetCount() + 1) : str(name), rows);
+}
+
+bool WidgetProxy::save(const QVariant &path)
+{
+    REQUIRE_SHEET(false);
+    QString err;
+    QString p = str(path);
+    if (p.isEmpty() && sw->files().size() == 1 && sw->files().first().endsWith(QLatin1String(".xlsx"), Qt::CaseInsensitive)) p = sw->files().first();
+    if (p.isEmpty()) { m_rt->reportError(QStringLiteral("%1.save: no file name").arg(m_name)); return false; }
+    if (!sw->save(p, &err)) { m_rt->reportError(QStringLiteral("%1.save: %2").arg(m_name, err)); return false; }
+    return true;
+}
+
+QVariant WidgetProxy::toTable(const QVariant &table, const QVariant &sheet, const QVariant &headerRow)
+{
+    REQUIRE_SHEET(QVariant());
+    int s = sheetArg(sw, sheet);
+    if (s < 0) { m_rt->reportError(QStringLiteral("%1.toTable: no such sheet").arg(m_name)); return QVariant(); }
+    ImportOptions opts;
+    opts.tableName = str(table);
+    QVariant hr = normalize(headerRow);
+    if (hr.isValid() && !hr.isNull()) opts.headerRow = hr.toInt() - 1;
+    ImportResult r = Importer::importSheet(*m_rt->database(), sw->sheetData(s), opts, sw->sheetFile(s));
+    if (!r.ok()) { m_rt->reportError(QStringLiteral("%1.toTable: %2").arg(m_name, r.error)); return QVariant(); }
+    if (m_rt->binder()) m_rt->binder()->refreshAll();
+    return r.rows;
+}
 QVariant WidgetProxy::current()
 {
     REQUIRE_W(QVariantMap());

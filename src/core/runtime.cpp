@@ -1,4 +1,8 @@
 #include "runtime.h"
+#include "extrawidgets.h"
+#include <QDateTimeEdit>
+#include <QDial>
+#include <QTimeEdit>
 #include "widgetregistry.h"
 #ifndef SGAB_VERSION
 #define SGAB_VERSION "1.0.0"
@@ -71,6 +75,7 @@ bool AppRuntime::start(QString *error, const QString &databasePath, bool runScri
 {
     QString dbPath = databasePath.isEmpty() ? m_project.databasePath() : databasePath;
     if (dbPath.isEmpty()) dbPath = QStringLiteral(":memory:");
+    if (!m_project.filePath.isEmpty()) WidgetFactory::setBaseDir(QFileInfo(m_project.filePath).absolutePath());
     if (!m_db->open(dbPath)) {
         if (error) *error = QStringLiteral("Cannot open database %1: %2").arg(dbPath, m_db->lastError());
         return false;
@@ -298,6 +303,35 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
     } else if (TimerWidget *tw = qobject_cast<TimerWidget *>(w)) {
         connect(tw->timer(), &QTimer::timeout, this, [this, name]() { dispatch(name, QStringLiteral("timeout")); });
         if (item.prop("running", false).toBool()) tw->timer()->start();
+    } else if (QTimeEdit *te = qobject_cast<QTimeEdit *>(w)) {
+        connect(te, &QTimeEdit::timeChanged, this, [this, name](const QTime &tm) { dispatch(name, QStringLiteral("changed"), QVariantList() << tm.toString(QStringLiteral("HH:mm:ss"))); });
+    } else if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
+        connect(de, &QDateTimeEdit::dateTimeChanged, this, [this, name](const QDateTime &dt) { dispatch(name, QStringLiteral("changed"), QVariantList() << dt.toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss"))); });
+    } else if (QDial *d = qobject_cast<QDial *>(w)) {
+        connect(d, &QDial::valueChanged, this, [this, name](int v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+    } else if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) {
+        connect(sw, &SpreadsheetWidget::cellEdited, this, [this, name, sw](int sheet, int r, int c, const QVariant &v) {
+            dispatch(name, QStringLiteral("changed"), QVariantList() << r << c << v << sw->sheetNames().value(sheet));
+        });
+        connect(sw, &SpreadsheetWidget::cellSelected, this, [this, name, sw](int sheet, int r, int c, const QVariant &v) {
+            dispatch(name, QStringLiteral("selected"), QVariantList() << r << c << v << sw->sheetNames().value(sheet));
+        });
+        connect(sw, &SpreadsheetWidget::sheetChanged, this, [this, name, sw](int sheet, const QString &) {
+            dispatch(name, QStringLiteral("sheetChanged"), QVariantList() << sw->sheetNames().value(sheet) << sheet);
+        });
+    } else if (PivotTableWidget *pv = qobject_cast<PivotTableWidget *>(w)) {
+        connect(pv, &PivotTableWidget::cellPicked, this, [this, name](const QString &rk, const QString &ck, const QVariant &v) {
+            dispatch(name, QStringLiteral("selected"), QVariantList() << rk << ck << v);
+        });
+    } else if (TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(w)) {
+        connect(tv, &TreeViewWidget::pathSelected, this, [this, name](const QString &p) { dispatch(name, QStringLiteral("selected"), QVariantList() << p); });
+    } else if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) {
+        connect(g, &GaugeWidget::clicked, this, [this, name]() { dispatch(name, QStringLiteral("clicked")); });
+    } else if (FilePicker *fp = qobject_cast<FilePicker *>(w)) {
+        connect(fp, &FilePicker::pathChanged, this, [this, name](const QString &p) { dispatch(name, QStringLiteral("changed"), QVariantList() << p); });
+        connect(fp, &FilePicker::picked, this, [this, name](const QString &p) { dispatch(name, QStringLiteral("picked"), QVariantList() << p); });
+    } else if (HyperlinkLabel *hl = qobject_cast<HyperlinkLabel *>(w)) {
+        connect(hl, &HyperlinkLabel::clicked, this, [this, name](const QString &u) { dispatch(name, QStringLiteral("clicked"), QVariantList() << u); });
     } else if (t == QLatin1String("Label")) {
         w->installEventFilter(new ClickFilter(w, [this, name]() { dispatch(name, QStringLiteral("clicked")); }));
     }

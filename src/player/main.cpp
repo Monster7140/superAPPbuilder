@@ -1,3 +1,4 @@
+#include "widgetfactory.h"
 // Runtime player: the executable that runs an exported app.
 // The app (project + database) is appended to this binary as a payload. On first start the
 // database is copied to the user's data folder so the data persists between runs and can be
@@ -26,6 +27,7 @@ int main(int argc, char *argv[])
 {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication app(argc, argv);
+    WidgetFactory::setBaseDir(QCoreApplication::applicationDirPath());   // relative Excel paths are next to the exe
     if (QStyleFactory::keys().contains(QStringLiteral("Fusion"))) app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
     QStringList args = app.arguments();

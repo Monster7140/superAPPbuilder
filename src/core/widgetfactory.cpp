@@ -1,11 +1,19 @@
 #include "widgetfactory.h"
 #include "chartwidget.h"
+#include "compat.h"
+#include "extrawidgets.h"
 #include "widgetregistry.h"
 
 #include <QCalendarWidget>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QDateTimeEdit>
+#include <QDial>
+#include <QDir>
+#include <QFileInfo>
+#include <QLCDNumber>
+#include <QTimeEdit>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -133,6 +141,18 @@ TimerWidget::TimerWidget(QWidget *parent) : QLabel(parent)
 // ---------------------------------------------------------------- Factory
 namespace WidgetFactory {
 
+static QString s_baseDir;
+
+void setBaseDir(const QString &dir) { s_baseDir = dir; }
+QString baseDir() { return s_baseDir; }
+
+QString resolvePath(const QString &path)
+{
+    if (path.isEmpty() || QFileInfo(path).isAbsolute() || s_baseDir.isEmpty()) return path;
+    QString p = QDir(s_baseDir).filePath(path);
+    return QFileInfo::exists(p) || !QFileInfo::exists(path) ? p : path;
+}
+
 QString typeOf(const QObject *w)
 {
     return w ? w->property("sgabType").toString() : QString();
@@ -188,6 +208,17 @@ QWidget *create(const WidgetItem &item, QWidget *parent, bool designMode)
         w = c;
     }
     else if (t == QLatin1String("Timer")) w = new TimerWidget(parent);
+    else if (t == QLatin1String("Spreadsheet")) w = new SpreadsheetWidget(parent);
+    else if (t == QLatin1String("PivotTable")) w = new PivotTableWidget(parent);
+    else if (t == QLatin1String("TreeView")) w = new TreeViewWidget(parent);
+    else if (t == QLatin1String("Gauge")) w = new GaugeWidget(parent);
+    else if (t == QLatin1String("LcdNumber")) { QLCDNumber *l = new QLCDNumber(parent); l->setSegmentStyle(QLCDNumber::Flat); w = l; }
+    else if (t == QLatin1String("Dial")) w = new QDial(parent);
+    else if (t == QLatin1String("TimeEdit")) w = new QTimeEdit(parent);
+    else if (t == QLatin1String("DateTimeEdit")) { QDateTimeEdit *d = new QDateTimeEdit(parent); d->setCalendarPopup(true); w = d; }
+    else if (t == QLatin1String("ToggleSwitch")) w = new ToggleSwitch(parent);
+    else if (t == QLatin1String("FilePicker")) w = new FilePicker(parent);
+    else if (t == QLatin1String("Hyperlink")) w = new HyperlinkLabel(parent);
     else {
         QLabel *l = new QLabel(QStringLiteral("Unknown widget: %1").arg(t), parent);
         l->setStyleSheet(QStringLiteral("color: red; border: 1px dashed red;"));
@@ -313,7 +344,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         fr->setFrameShape(PROP("orientation").toString() == QLatin1String("vertical") ? QFrame::VLine : QFrame::HLine);
         fr->setFrameShadow(QFrame::Sunken);
     } else if (t == QLatin1String("Image")) {
-        static_cast<ImageView *>(w)->setImagePath(PROP("path").toString(), PROP("scaled").toBool());
+        static_cast<ImageView *>(w)->setImagePath(resolvePath(PROP("path").toString()), PROP("scaled").toBool());
     } else if (t == QLatin1String("DataGrid")) {
         QTableView *v = static_cast<QTableView *>(w);
         v->setAlternatingRowColors(PROP("alternatingRows").toBool());
@@ -347,6 +378,78 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
     } else if (t == QLatin1String("Timer")) {
         TimerWidget *tw = static_cast<TimerWidget *>(w);
         tw->timer()->setInterval(qMax(10, PROP("interval").toInt()));
+    } else if (t == QLatin1String("Spreadsheet")) {
+        SpreadsheetWidget *sw = static_cast<SpreadsheetWidget *>(w);
+        sw->setEditable(PROP("editable").toBool() && !designMode);
+        sw->setShowTabs(PROP("showTabs").toBool());
+        QString files = PROP("filePath").toString().trimmed();
+        QString key = files + QLatin1Char('|') + PROP("sheet").toString();
+        if (w->property("sgabLoadedKey").toString() != key) {
+            w->setProperty("sgabLoadedKey", key);
+            QStringList paths;
+            foreach (const QString &f, files.split(QLatin1Char(';'), SGAB_SKIP_EMPTY)) paths << resolvePath(f.trimmed());
+            QStringList sheets;
+            foreach (const QString &sh, PROP("sheet").toString().split(QLatin1Char(','), SGAB_SKIP_EMPTY)) sheets << sh.trimmed();
+            if (!paths.isEmpty()) {
+                QString err;
+                sw->load(paths, sheets, &err);
+                if (!err.isEmpty()) sw->setToolTip(err);
+            } else if (PROP("bindTable").toString().isEmpty()) {
+                sw->clearSheets();
+            }
+        }
+    } else if (t == QLatin1String("TreeView")) {
+        QStringList items = PROP("items").toStringList();
+        if (!items.isEmpty() || PROP("bindTable").toString().isEmpty())
+            static_cast<TreeViewWidget *>(w)->setPaths(items.isEmpty() && designMode ? QStringList() << "Group A/Item 1" << "Group A/Item 2" << "Group B/Item 3" : items);
+    } else if (t == QLatin1String("PivotTable")) {
+        PivotTableWidget *pv = static_cast<PivotTableWidget *>(w);
+        if (designMode && PROP("bindTable").toString().isEmpty())
+            pv->setPivot(QList<QVariantList>() << (QVariantList() << "Row 1" << "Col A" << 10) << (QVariantList() << "Row 1" << "Col B" << 20)
+                                               << (QVariantList() << "Row 2" << "Col A" << 30), 0, PROP("showTotals").toBool(), PROP("rowField").toString());
+    } else if (t == QLatin1String("Gauge")) {
+        GaugeWidget *g = static_cast<GaugeWidget *>(w);
+        g->setTitle(PROP("title").toString());
+        g->setRange(PROP("minimum").toDouble(), PROP("maximum").toDouble());
+        g->setValue(PROP("value").toDouble());
+        g->setSuffix(PROP("suffix").toString());
+        g->setDecimals(PROP("decimals").toInt());
+        QColor accent(PROP("accent").toString());
+        g->setAccent(accent.isValid() ? accent : QColor("#2E86DE"));
+    } else if (t == QLatin1String("LcdNumber")) {
+        QLCDNumber *l = static_cast<QLCDNumber *>(w);
+        l->setDigitCount(qBound(1, PROP("digits").toInt(), 30));
+        l->display(PROP("value").toDouble());
+    } else if (t == QLatin1String("Dial")) {
+        QDial *d = static_cast<QDial *>(w);
+        d->setRange(PROP("minimum").toInt(), PROP("maximum").toInt());
+        d->setValue(PROP("value").toInt());
+        d->setNotchesVisible(PROP("notches").toBool());
+    } else if (t == QLatin1String("TimeEdit")) {
+        QTimeEdit *te = static_cast<QTimeEdit *>(w);
+        te->setDisplayFormat(PROP("format").toString().isEmpty() ? QStringLiteral("HH:mm") : PROP("format").toString());
+        QTime tm = QTime::fromString(PROP("value").toString(), Qt::ISODate);
+        te->setTime(tm.isValid() ? tm : QTime(9, 0));
+    } else if (t == QLatin1String("DateTimeEdit")) {
+        QDateTimeEdit *de = static_cast<QDateTimeEdit *>(w);
+        de->setDisplayFormat(PROP("format").toString().isEmpty() ? QStringLiteral("yyyy-MM-dd HH:mm") : PROP("format").toString());
+        QDateTime dt = QDateTime::fromString(PROP("value").toString(), Qt::ISODate);
+        de->setDateTime(dt.isValid() ? dt : QDateTime(QDate::currentDate(), QTime(9, 0)));
+    } else if (t == QLatin1String("ToggleSwitch")) {
+        ToggleSwitch *ts = static_cast<ToggleSwitch *>(w);
+        ts->setText(PROP("text").toString());
+        ts->setChecked(PROP("checked").toBool());
+    } else if (t == QLatin1String("FilePicker")) {
+        FilePicker *fp = static_cast<FilePicker *>(w);
+        fp->setPath(PROP("text").toString());
+        fp->setMode(PROP("mode").toString());
+        fp->setFilter(PROP("filter").toString());
+        fp->setPlaceholder(PROP("placeholder").toString());
+        fp->setButtonText(PROP("buttonText").toString());
+    } else if (t == QLatin1String("Hyperlink")) {
+        HyperlinkLabel *h = static_cast<HyperlinkLabel *>(w);
+        h->setLink(PROP("text").toString(), PROP("url").toString());
+        h->setOpenUrl(PROP("openUrl").toBool() && !designMode);
     }
     if (!css.isEmpty() || t != QLatin1String("KpiCard")) {
         // Keep factory default styles for special buttons unless the user overrides colors.
@@ -370,6 +473,15 @@ QVariant value(QWidget *w)
     if (QSpinBox *s = qobject_cast<QSpinBox *>(w)) return s->value();
     if (QDoubleSpinBox *s = qobject_cast<QDoubleSpinBox *>(w)) return s->value();
     if (QDateEdit *d = qobject_cast<QDateEdit *>(w)) return d->date().toString(Qt::ISODate);
+    if (QTimeEdit *te = qobject_cast<QTimeEdit *>(w)) return te->time().toString(QStringLiteral("HH:mm:ss"));
+    if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) return de->dateTime().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss"));
+    if (QDial *d = qobject_cast<QDial *>(w)) return d->value();
+    if (QLCDNumber *l = qobject_cast<QLCDNumber *>(w)) return l->value();
+    if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) return g->value();
+    if (FilePicker *fp = qobject_cast<FilePicker *>(w)) return fp->path();
+    if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) return sw->sheetNames().value(sw->currentSheet());
+    if (TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(w)) return tv->selectedPath();
+    if (HyperlinkLabel *h = qobject_cast<HyperlinkLabel *>(w)) return h->url();
     if (QCalendarWidget *c = qobject_cast<QCalendarWidget *>(w)) return c->selectedDate().toString(Qt::ISODate);
     if (qobject_cast<QCheckBox *>(w) || qobject_cast<QRadioButton *>(w)) return static_cast<QAbstractButton *>(w)->isChecked();
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) return c->currentText();
@@ -398,6 +510,23 @@ void setValue(QWidget *w, const QVariant &v)
         if (date.isValid()) d->setDate(date);
         return;
     }
+    if (QTimeEdit *te = qobject_cast<QTimeEdit *>(w)) {
+        QTime tm = v.type() == QVariant::Time ? v.toTime() : QTime::fromString(v.toString().trimmed(), Qt::ISODate);
+        if (!tm.isValid()) tm = QTime::fromString(v.toString().trimmed(), QStringLiteral("H:mm"));
+        if (tm.isValid()) te->setTime(tm);
+        return;
+    }
+    if (QDateTimeEdit *de = qobject_cast<QDateTimeEdit *>(w)) {
+        QDateTime dt = v.type() == QVariant::DateTime ? v.toDateTime() : QDateTime::fromString(v.toString().trimmed().replace(' ', 'T'), Qt::ISODate);
+        if (dt.isValid()) de->setDateTime(dt);
+        return;
+    }
+    if (QDial *d = qobject_cast<QDial *>(w)) { d->setValue(v.toInt()); return; }
+    if (QLCDNumber *l = qobject_cast<QLCDNumber *>(w)) { l->display(v.toDouble()); return; }
+    if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) { g->setValue(v.toDouble()); return; }
+    if (FilePicker *fp = qobject_cast<FilePicker *>(w)) { fp->setPath(v.toString()); return; }
+    if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) { sw->setCurrentSheet(sw->sheetIndex(v)); return; }
+    if (HyperlinkLabel *h = qobject_cast<HyperlinkLabel *>(w)) { h->setLink(h->linkText(), v.toString()); return; }
     if (QCalendarWidget *c = qobject_cast<QCalendarWidget *>(w)) {
         QDate date = v.type() == QVariant::Date ? v.toDate() : QDate::fromString(v.toString().left(10), Qt::ISODate);
         if (date.isValid()) c->setSelectedDate(date);
@@ -431,6 +560,10 @@ void setValue(QWidget *w, const QVariant &v)
 
 QString text(QWidget *w)
 {
+    if (HyperlinkLabel *h = qobject_cast<HyperlinkLabel *>(w)) return h->linkText();
+    if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) return g->title();
+    if (qobject_cast<FilePicker *>(w) || qobject_cast<SpreadsheetWidget *>(w) || qobject_cast<TreeViewWidget *>(w)
+        || qobject_cast<QDial *>(w) || qobject_cast<QLCDNumber *>(w)) return value(w).toString();
     if (QLabel *l = qobject_cast<QLabel *>(w)) return l->text();
     if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w)) return b->text();
     if (QGroupBox *g = qobject_cast<QGroupBox *>(w)) return g->title();
@@ -446,6 +579,8 @@ QString text(QWidget *w)
 
 void setText(QWidget *w, const QString &t)
 {
+    if (HyperlinkLabel *h = qobject_cast<HyperlinkLabel *>(w)) { h->setLink(t, h->url()); return; }
+    if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) { g->setTitle(t); return; }
     if (QLabel *l = qobject_cast<QLabel *>(w)) { l->setText(t); return; }
     if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w)) { b->setText(t); return; }
     if (QGroupBox *g = qobject_cast<QGroupBox *>(w)) { g->setTitle(t); return; }
@@ -461,6 +596,18 @@ QVariantList items(QWidget *w)
     QVariantList out;
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) for (int i = 0; i < c->count(); ++i) out << c->itemText(i);
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) for (int i = 0; i < l->count(); ++i) out << l->item(i)->text();
+    else if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) foreach (const QString &n, sw->sheetNames()) out << n;
+    else if (TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(w)) {
+        QList<QTreeWidgetItem *> stack;
+        for (int i = tv->topLevelItemCount() - 1; i >= 0; --i) stack << tv->topLevelItem(i);
+        while (!stack.isEmpty()) {
+            QTreeWidgetItem *it = stack.takeLast();
+            QStringList parts;
+            for (QTreeWidgetItem *p = it; p; p = p->parent()) parts.prepend(p->text(0));
+            out << parts.join(QLatin1Char('/'));
+            for (int i = it->childCount() - 1; i >= 0; --i) stack << it->child(i);
+        }
+    }
     return out;
 }
 
@@ -481,6 +628,8 @@ void setItems(QWidget *w, const QVariantList &items)
         l->clear();
         l->addItems(s);
         l->blockSignals(b);
+    } else if (TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(w)) {
+        tv->setPaths(s);
     }
 }
 
@@ -488,6 +637,12 @@ void addItem(QWidget *w, const QVariant &item)
 {
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) c->addItem(item.toString());
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) l->addItem(item.toString());
+    else if (TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(w)) {
+        QStringList all;
+        foreach (const QVariant &v, items(w)) all << v.toString();
+        all << item.toString();
+        tv->setPaths(all);
+    }
     else if (QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(w)) e->appendPlainText(item.toString());
 }
 
@@ -495,6 +650,8 @@ void clear(QWidget *w)
 {
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) c->clear();
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) l->clear();
+    else if (QTreeWidget *tw = qobject_cast<QTreeWidget *>(w)) tw->clear();
+    else if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) sw->clearSheets();
     else if (QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(w)) e->clear();
     else if (QLineEdit *e = qobject_cast<QLineEdit *>(w)) e->clear();
     else if (ChartWidget *c = qobject_cast<ChartWidget *>(w)) c->clear();
@@ -506,6 +663,7 @@ int currentIndex(QWidget *w)
 {
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) return c->currentIndex();
     if (QListWidget *l = qobject_cast<QListWidget *>(w)) return l->currentRow();
+    if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) return sw->currentSheet();
     if (QTableView *t = qobject_cast<QTableView *>(w)) return t->currentIndex().isValid() ? t->currentIndex().row() : -1;
     return -1;
 }
@@ -514,6 +672,7 @@ void setCurrentIndex(QWidget *w, int i)
 {
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) c->setCurrentIndex(i);
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) l->setCurrentRow(i);
+    else if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) sw->setCurrentSheet(i);
     else if (QTableView *t = qobject_cast<QTableView *>(w)) { if (t->model()) t->selectRow(i); }
 }
 
