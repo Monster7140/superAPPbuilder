@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QQueue>
 
+class AiPanel;
 class DataBinder;
 class ScriptHost;
 class QDockWidget;
@@ -131,4 +132,9 @@ private:
     QTabBar *m_tabs;
     QPlainTextEdit *m_console;
     QDockWidget *m_consoleDock;
+    QDockWidget *m_aiDock = 0;
+
+public:
+    // The AI assistant panel (created on first use); 0 when the app does not offer it.
+    AiPanel *aiPanel(bool create = false);
 };

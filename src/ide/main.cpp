@@ -14,6 +14,8 @@
 #include "importdialog.h"
 #include "importer.h"
 #include "report.h"
+#include "aiassistant.h"
+#include "aipanel.h"
 #include "runtime.h"
 
 #include <QApplication>
@@ -54,7 +56,9 @@ static void usage()
                         << "  SuperGUIAppBuilder --build-sheet data.db sheet.json   build a custom sheet from a JSON definition\n"
                         << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe] [--folder]\n"
                         << "                       export a stand-alone app as one file (or a folder with --folder)\n"
-                        << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n";
+                        << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n"
+                        << "  SuperGUIAppBuilder --ai-ask project.sgab|data.db [question ...]\n"
+                        << "                       check the offline AI assistant on this PC and answer questions (JSON lines)\n";
 }
 
 static void save(const QImage &img, const QString &dir, const QString &name)
@@ -270,6 +274,20 @@ int main(int argc, char *argv[])
         if (n < 0) { QTextStream(stderr) << err << "\n"; return 3; }
         QTextStream(stdout) << "Built custom sheet with " << n << " rows\n";
         return 0;
+    }
+    i = args.indexOf(QStringLiteral("--ai-ask"));
+    if (i >= 0) {
+        if (i + 1 >= args.size()) { usage(); return 1; }
+        QString dbPath = args.at(i + 1);
+        if (dbPath.endsWith(QLatin1String(".sgab"), Qt::CaseInsensitive)) {
+            Project p;
+            QString err;
+            if (!Project::load(dbPath, p, &err)) { QTextStream(stderr) << err << "\n"; return 2; }
+            dbPath = p.databasePath();
+        }
+        Database db;
+        if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        return aiCommandLine(db, args.mid(i + 2));
     }
     i = args.indexOf(QStringLiteral("--export-exe"));
     if (i >= 0) {

@@ -11,7 +11,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 option(SGAB_BUILD_TESTS "Build unit tests" ON)
 option(SGAB_BUILD_IDE "Build the IDE and the runtime player" ON)
 
-find_package(Qt5 5.7 REQUIRED COMPONENTS Core Gui Widgets Sql Qml PrintSupport)
+find_package(Qt5 5.7 REQUIRED COMPONENTS Core Gui Widgets Sql Qml PrintSupport Network)
 
 if(MSVC)
   add_compile_options(/W3 /utf-8)
@@ -44,13 +44,15 @@ set(CORE_SOURCES
   src/core/sheetbuilder.cpp
   src/core/onefile.cpp
   src/core/codeconverter.cpp
+  src/core/aiassistant.cpp
+  src/core/aipanel.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
 
 add_library(sgab_core STATIC ${CORE_SOURCES})
 target_include_directories(sgab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
-target_link_libraries(sgab_core PUBLIC Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql Qt5::Qml Qt5::PrintSupport)
+target_link_libraries(sgab_core PUBLIC Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql Qt5::Qml Qt5::PrintSupport Qt5::Network)
 
 set(IDE_SOURCES
   src/ide/mainwindow.cpp

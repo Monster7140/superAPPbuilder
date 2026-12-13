@@ -47,6 +47,7 @@ public:
     QString startForm;
     bool showFormTabs = true;
     bool showConsole = false;
+    bool aiAssistant = true;     // offer the offline AI data assistant when the AI pack is available
     QList<FormModel> forms;
     QList<ScriptModule> scripts;
 

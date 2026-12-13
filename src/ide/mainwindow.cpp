@@ -6,6 +6,7 @@
 #include "layoutcodepanel.h"
 #include "database.h"
 #include "datapanel.h"
+#include "aipanel.h"
 #include "designercanvas.h"
 #include "exportexedialog.h"
 #include "importdialog.h"
@@ -124,6 +125,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_data = new DataPanel(m_mainTabs);
     m_mainTabs->addTab(m_designSplit, glyphIcon(QStringLiteral("UI"), QColor(0x2E, 0x86, 0xDE)), tr("Designer + Code"));
     m_mainTabs->addTab(m_data, glyphIcon(QStringLiteral("DB"), QColor(0x8E, 0x44, 0xAD)), tr("Data (SQLite)"));
+    m_ai = new AiPanel(m_db, m_mainTabs);
+    m_mainTabs->addTab(m_ai, glyphIcon(QStringLiteral("AI"), QColor(0x16, 0xA0, 0x85)), tr("AI Assistant"));
     setCentralWidget(m_mainTabs);
 
     createDocks();
@@ -356,6 +359,7 @@ void MainWindow::createActions()
     view->addSeparator();
     view->addAction(tr("Designer + Code"), this, [this]() { m_mainTabs->setCurrentIndex(0); }, QKeySequence(Qt::CTRL + Qt::Key_1));
     view->addAction(tr("Data"), this, [this]() { m_mainTabs->setCurrentIndex(1); }, QKeySequence(Qt::CTRL + Qt::Key_2));
+    view->addAction(tr("AI Assistant"), this, [this]() { m_mainTabs->setCurrentWidget(m_ai); }, QKeySequence(Qt::CTRL + Qt::Key_3));
     view->addAction(tr("Code only"), this, [this]() { m_mainTabs->setCurrentIndex(0); m_designSplit->setSizes(QList<int>() << 0 << 1); });
     view->addAction(tr("Designer only"), this, [this]() { m_mainTabs->setCurrentIndex(0); m_designSplit->setSizes(QList<int>() << 1 << 0); });
     view->addAction(tr("Designer and code"), this, [this]() { m_mainTabs->setCurrentIndex(0); m_designSplit->setSizes(QList<int>() << 3 << 2); });
@@ -1014,6 +1018,8 @@ void MainWindow::projectSettings()
     tabs->setChecked(m_project.showFormTabs);
     QCheckBox *console = new QCheckBox(tr("Show the output console at run time"), &d);
     console->setChecked(m_project.showConsole);
+    QCheckBox *ai = new QCheckBox(tr("Offer the offline AI data assistant in the app (when the AI pack is next to it)"), &d);
+    ai->setChecked(m_project.aiAssistant);
     QLabel *db = new QLabel(QDir::toNativeSeparators(m_db->path()), &d);
     db->setTextInteractionFlags(Qt::TextSelectableByMouse);
     db->setWordWrap(true);
@@ -1023,6 +1029,7 @@ void MainWindow::projectSettings()
     f->addRow(tr("Start form"), start);
     f->addRow(QString(), tabs);
     f->addRow(QString(), console);
+    f->addRow(QString(), ai);
     f->addRow(tr("Database"), db);
     QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
     connect(bb, SIGNAL(accepted()), &d, SLOT(accept()));
@@ -1036,6 +1043,7 @@ void MainWindow::projectSettings()
     m_project.startForm = start->currentText();
     m_project.showFormTabs = tabs->isChecked();
     m_project.showConsole = console->isChecked();
+    m_project.aiAssistant = ai->isChecked();
     pushUndo();
     setDirty(true);
 }

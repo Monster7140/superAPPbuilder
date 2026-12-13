@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "aipanel.h"
 #include "extrawidgets.h"
 #include <QDateTimeEdit>
 #include <QDial>
@@ -631,6 +632,24 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     appMenu->addAction(QStringLiteral("E&xit"), this, SLOT(close()));
     QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
     view->addAction(m_consoleDock->toggleViewAction());
+    if (runtime->project().aiAssistant) {
+        // Offline AI data assistant: a dock on the right, opened from the menu bar (Ctrl+Shift+A).
+        m_aiDock = new QDockWidget(QStringLiteral("AI Assistant"), this);
+        m_aiDock->setObjectName(QStringLiteral("aiDock"));
+        m_aiDock->setVisible(false);
+        addDockWidget(Qt::RightDockWidgetArea, m_aiDock);
+        QAction *aiAct = m_aiDock->toggleViewAction();
+        aiAct->setText(QStringLiteral("&AI Assistant"));
+        aiAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
+        connect(aiAct, &QAction::toggled, this, [this](bool on) {
+            if (on && !m_aiDock->widget()) {
+                AiPanel *p = new AiPanel(m_runtime->database(), m_aiDock);
+                p->setMinimumWidth(420);
+                m_aiDock->setWidget(p);
+            }
+        });
+        menuBar()->addAction(aiAct);
+    }
     QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
     help->addAction(QStringLiteral("About"), this, SLOT(about()));
 
@@ -716,4 +735,11 @@ bool AppRuntime::runMacro(const QString &name)
     if (!m_scripts->callFunction(n)) return false;
     if (m_binder) m_binder->refreshAll();
     return true;
+}
+
+AiPanel *RuntimeWindow::aiPanel(bool create)
+{
+    if (!m_aiDock) return 0;
+    if (create && !m_aiDock->widget()) m_aiDock->toggleViewAction()->setChecked(true);
+    return qobject_cast<AiPanel *>(m_aiDock->widget());
 }

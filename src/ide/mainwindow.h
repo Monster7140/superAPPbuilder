@@ -7,6 +7,7 @@
 class CodePanel;
 class LayoutCodePanel;
 class DataPanel;
+class AiPanel;
 class Database;
 class DesignerCanvas;
 class PropertyEditor;
@@ -38,6 +39,7 @@ public:
     QTabWidget *codeTabs() const { return m_codeTabs; }
     DataPanel *dataPanel() const { return m_data; }
     QTabWidget *mainTabs() const { return m_mainTabs; }
+    AiPanel *aiPanel() const { return m_ai; }
     RuntimeWindow *runningApp() const { return m_running.data(); }
     void showFormTab(const QString &formName);
     void setDesignSplit(int designer, int code);
@@ -117,6 +119,7 @@ private:
     bool m_layoutApplying = false;
     bool applyPendingLayout();
     DataPanel *m_data;
+    AiPanel *m_ai;
     WidgetPalette *m_palette;
     QTreeWidget *m_objects;
     PropertyEditor *m_props;

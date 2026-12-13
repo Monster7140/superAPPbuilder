@@ -127,6 +127,7 @@ QJsonObject Project::toJson() const
     o["startForm"] = startForm;
     o["showFormTabs"] = showFormTabs;
     o["showConsole"] = showConsole;
+    o["aiAssistant"] = aiAssistant;
     QJsonArray fa, sa;
     foreach (const FormModel &f, forms) fa << f.toJson();
     foreach (const ScriptModule &s, scripts) sa << s.toJson();
@@ -150,6 +151,7 @@ Project Project::fromJson(const QJsonObject &o)
     p.startForm = o.value("startForm").toString();
     p.showFormTabs = o.value("showFormTabs").toBool(true);
     p.showConsole = o.value("showConsole").toBool(false);
+    p.aiAssistant = o.value("aiAssistant").toBool(true);
     foreach (const QJsonValue &v, o.value("forms").toArray()) p.forms << FormModel::fromJson(v.toObject());
     foreach (const QJsonValue &v, o.value("scripts").toArray()) p.scripts << ScriptModule::fromJson(v.toObject());
     if (p.forms.isEmpty()) p.forms << FormModel();

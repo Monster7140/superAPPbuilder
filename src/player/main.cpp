@@ -6,6 +6,8 @@
 #include "compat.h"
 #include "payload.h"
 #include "runtime.h"
+#include "aiassistant.h"
+#include "aipanel.h"
 
 #include <QApplication>
 #include <QDir>
@@ -75,6 +77,13 @@ int main(int argc, char *argv[])
         if (args.contains(QStringLiteral("--data-path"))) { QTextStream(stdout) << dbPath << "\n"; return 0; }
     }
 
+    // --ai-ask [question ...]: check the AI assistant of this exported app (CI test on a clean PC)
+    int ai = args.indexOf(QStringLiteral("--ai-ask"));
+    if (ai >= 0) {
+        Database db;
+        if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        return aiCommandLine(db, args.mid(ai + 1));
+    }
     AppRuntime *rt = new AppRuntime(content.project);
     if (!rt->start(&err, dbPath)) {
         QMessageBox::critical(0, appName, QStringLiteral("The app could not start:\n%1").arg(err));
@@ -86,6 +95,18 @@ int main(int argc, char *argv[])
     int si = args.indexOf(QStringLiteral("--screenshot"));
     if (si >= 0 && si + 1 < args.size()) {
         w->resize(1240, 860);
+        // --ai-question "..." (repeatable): open the AI assistant and ask before the screenshot
+        QStringList qs;
+        for (int k = 0; k + 1 < args.size(); ++k)
+            if (args.at(k) == QLatin1String("--ai-question")) qs << args.at(k + 1);
+        if (!qs.isEmpty()) {
+            w->resize(1500, 900);
+            if (AiPanel *p = w->aiPanel(true)) {
+                p->setAlertPopups(false);
+                QApplication::processEvents();
+                foreach (const QString &q, qs) p->askNow(q);
+            }
+        }
         QApplication::processEvents();
         bool ok = w->grab().toImage().save(args.at(si + 1));
         QTextStream(stdout) << (ok ? "saved " : "could not save ") << args.at(si + 1) << "\n";
