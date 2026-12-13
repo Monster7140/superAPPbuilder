@@ -52,7 +52,8 @@ static void usage()
                         << "  SuperGUIAppBuilder --run project.sgab        run an app without the designer\n"
                         << "  SuperGUIAppBuilder --import-excel book.xlsx data.db [--append]   import every sheet into SQLite\n"
                         << "  SuperGUIAppBuilder --build-sheet data.db sheet.json   build a custom sheet from a JSON definition\n"
-                        << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe]   export a stand-alone app\n"
+                        << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe] [--folder]\n"
+                        << "                       export a stand-alone app as one file (or a folder with --folder)\n"
                         << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n";
 }
 
@@ -252,7 +253,9 @@ int main(int argc, char *argv[])
         QString err;
         if (!Project::load(args.at(i + 1), p, &err)) { QTextStream(stderr) << err << "\n"; return 2; }
         QStringList log;
-        bool ok = ExportExeDialog::exportApp(p, p.databasePath(), args.at(i + 2), true, true, true, &log, &err);
+        // One single program file by default; --folder gives the program plus its runtime files.
+        const bool single = !args.contains(QStringLiteral("--folder")) && !ExportExeDialog::launcherPath().isEmpty();
+        bool ok = ExportExeDialog::exportApp(p, p.databasePath(), args.at(i + 2), true, true, true, &log, &err, single);
         foreach (const QString &l, log) QTextStream(stdout) << l << "\n";
         if (!ok) { QTextStream(stderr) << err << "\n"; return 3; }
         return 0;

@@ -1,10 +1,14 @@
 // Designer (IDE) tests: drives the real main window with simulated mouse/keyboard input.
 #include <QtTest>
 #include <QTemporaryDir>
+#include <QProcess>
 #include <QAbstractButton>
 #include <QLabel>
 
 #include "codeeditor.h"
+#include "exportexedialog.h"
+#include "onefile.h"
+#include "payload.h"
 #include "codepanel.h"
 #include "layoutcodepanel.h"
 #include "sheetbuilderdialog.h"
@@ -283,6 +287,128 @@ private slots:
         QCOMPARE(w3.project().forms.first().widgets.first().type, QStringLiteral("KpiCard"));
         QCOMPARE(QFileInfo(w3.database()->path()).fileName(), QStringLiteral("app.db"));
         QVERIFY(w3.database()->hasTable("t"));
+    }
+
+#ifdef Q_OS_UNIX
+    // The single-file launcher unpacks every file byte for byte (binary, random, repetitive,
+    // empty, nested) into the cache, starts the main program with the arguments and tells it
+    // where the user's file is. A second start reuses the cache.
+    void singleFileBundleUnpacks()
+    {
+        const QString launcher = ExportExeDialog::launcherPath();
+        QVERIFY2(!launcher.isEmpty(), "sgab_launcher must be built next to the tests");
+        QTemporaryDir tmp;
+        QList<OneFile::Entry> entries;
+        OneFile::Entry m;
+        m.path = QStringLiteral("run.sh");
+        m.data = "#!/bin/sh\nd=$(dirname \"$0\")\ncp -r \"$d/data\" \"$1/\"\necho \"$SGAB_APP_DIR\" > \"$1/appdir.txt\"\necho \"$2\" > \"$1/arg2.txt\"\n";
+        m.flags = OneFile::MainProgram | OneFile::Executable;
+        entries << m;
+        QByteArray random;
+        qsrand(7);
+        for (int i = 0; i < 1500000; ++i) random.append(char(qrand() & 0xFF));
+        QByteArray text;
+        for (int i = 0; i < 60000; ++i) text += "Region,North,Revenue," + QByteArray::number(i % 977) + "\n";
+        QFile self(QCoreApplication::applicationFilePath());
+        QVERIFY(self.open(QIODevice::ReadOnly));
+        QList<QPair<QString, QByteArray> > files;
+        files << qMakePair(QStringLiteral("data/binary.bin"), self.readAll()) << qMakePair(QStringLiteral("data/random.bin"), random)
+              << qMakePair(QStringLiteral("data/text.csv"), text) << qMakePair(QStringLiteral("data/empty.txt"), QByteArray())
+              << qMakePair(QStringLiteral("data/sub/dir/x.txt"), QByteArray("x"));
+        for (int i = 0; i < files.size(); ++i) {
+            OneFile::Entry e;
+            e.path = files.at(i).first;
+            e.data = files.at(i).second;
+            entries << e;
+        }
+        const QString exe = tmp.filePath(QStringLiteral("one/App"));
+        QDir().mkpath(tmp.filePath(QStringLiteral("one")));
+        QString err;
+        QVERIFY2(OneFile::build(launcher, exe, QStringLiteral("Bundle test"), entries, 0, &err), qPrintable(err));
+        for (int run = 0; run < 2; ++run) {
+            const QString outDir = tmp.filePath(QStringLiteral("out%1").arg(run));
+            QDir().mkpath(outDir);
+            QProcess p;
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("XDG_CACHE_HOME"), tmp.filePath(QStringLiteral("cache")));
+            p.setProcessEnvironment(env);
+            p.start(exe, QStringList() << outDir << QStringLiteral("second arg"));
+            QVERIFY(p.waitForFinished(60000));
+            QCOMPARE(p.exitCode(), 0);
+            for (int i = 0; i < files.size(); ++i) {
+                QFile f(QDir(outDir).filePath(files.at(i).first));
+                QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable(files.at(i).first));
+                QVERIFY2(f.readAll() == files.at(i).second, qPrintable(files.at(i).first));
+            }
+            QFile a(QDir(outDir).filePath(QStringLiteral("appdir.txt")));
+            QVERIFY(a.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromLocal8Bit(a.readAll()).trimmed(), tmp.filePath(QStringLiteral("one")));
+            QFile b(QDir(outDir).filePath(QStringLiteral("arg2.txt")));
+            QVERIFY(b.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromLocal8Bit(b.readAll()).trimmed(), QStringLiteral("second arg"));
+        }
+        // unpacked once, into one folder named after the app
+        QDir cache(tmp.filePath(QStringLiteral("cache/sgab-apps/Bundle test")));
+        QCOMPARE(cache.entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 1);
+        // a damaged file is refused with a message instead of running anything
+        QFile f(exe);
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        f.seek(QFileInfo(launcher).size() + 100);
+        f.write("garbage!");
+        f.close();
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("XDG_CACHE_HOME"), tmp.filePath(QStringLiteral("cache2")));
+        p.setProcessEnvironment(env);
+        p.start(exe, QStringList() << tmp.filePath(QStringLiteral("out_bad")));
+        QVERIFY(p.waitForFinished(60000));
+        QVERIFY(p.exitCode() != 0);
+    }
+#endif
+
+    // Export as one file: the bundle holds the player with the app payload and starts it.
+    void singleFileExportRuns()
+    {
+        Project project;
+        QString err;
+        QVERIFY2(Project::load(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.sgab"), project, &err), qPrintable(err));
+        QTemporaryDir tmp;
+#ifdef Q_OS_WIN
+        const QString exe = tmp.filePath(QStringLiteral("Sales.exe"));
+#else
+        const QString exe = tmp.filePath(QStringLiteral("Sales"));
+#endif
+        QStringList log;
+        QVERIFY2(ExportExeDialog::exportApp(project, project.databasePath(), exe, true, true, true, &log, &err, true), qPrintable(err));
+        QVERIFY(log.join(QLatin1Char('\n')).contains(QStringLiteral("single-file")));
+        QString name;
+        QList<OneFile::Entry> entries;
+        QVERIFY2(OneFile::read(exe, &name, &entries, &err), qPrintable(err));
+        QCOMPARE(name, project.name);
+        QVERIFY(!entries.isEmpty());
+        QCOMPARE(int(entries.first().flags & OneFile::MainProgram), int(OneFile::MainProgram));
+        QCOMPARE(entries.first().path, QFileInfo(exe).fileName());
+        QFile inner(tmp.filePath(QStringLiteral("inner")));
+        QVERIFY(inner.open(QIODevice::WriteOnly));
+        inner.write(entries.first().data);
+        inner.close();
+        Payload::Content content;
+        QVERIFY2(Payload::readFromExecutable(inner.fileName(), content, &err), qPrintable(err));
+        QCOMPARE(content.project.forms.size(), project.forms.size());
+        QVERIFY(!content.database.isEmpty());
+        // only this one file is written: no DLLs or folders next to it
+        QCOMPARE(QDir(tmp.path()).entryList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot).size(), 2);   // + "inner"
+        // start it: --data-path prints where the app keeps its data and exits
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("XDG_CACHE_HOME"), tmp.filePath(QStringLiteral("cache")));
+        env.insert(QStringLiteral("XDG_DATA_HOME"), tmp.filePath(QStringLiteral("data")));
+        env.insert(QStringLiteral("LOCALAPPDATA"), tmp.filePath(QStringLiteral("local")));
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        p.setProcessEnvironment(env);
+        p.start(exe, QStringList() << QStringLiteral("--data-path"));
+        QVERIFY(p.waitForFinished(120000));
+        QCOMPARE(p.exitCode(), 0);
     }
 
     void exampleOpensInDesigner()

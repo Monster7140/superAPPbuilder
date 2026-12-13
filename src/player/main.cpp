@@ -3,6 +3,7 @@
 // The app (project + database) is appended to this binary as a payload. On first start the
 // database is copied to the user's data folder so the data persists between runs and can be
 // written even when the program is installed in a read-only location. Works fully offline.
+#include "compat.h"
 #include "payload.h"
 #include "runtime.h"
 
@@ -27,7 +28,7 @@ int main(int argc, char *argv[])
 {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication app(argc, argv);
-    WidgetFactory::setBaseDir(QCoreApplication::applicationDirPath());   // relative Excel paths are next to the exe
+    WidgetFactory::setBaseDir(sgabAppDir());   // relative Excel paths are next to the exe
     if (QStyleFactory::keys().contains(QStringLiteral("Fusion"))) app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
     QStringList args = app.arguments();

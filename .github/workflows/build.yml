@@ -81,6 +81,9 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/SuperGUIAppBuilder.exe dist/
           Copy-Item build/sgab_player.exe dist/
+          Copy-Item build/sgab_launcher.exe dist/
+          # the launcher must not need any DLL (static C runtime): list its imports
+          dumpbin /dependents dist/sgab_launcher.exe | Out-Host
           windeployqt --release --no-translations --no-system-d3d-compiler dist/SuperGUIAppBuilder.exe
           windeployqt --release --no-translations --no-system-d3d-compiler dist/sgab_player.exe
           # Visual C++ runtime next to the program, so no installer is needed on the target PC
@@ -98,9 +101,32 @@ jobs:
           Copy-Item examples/* shots/work/
           Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots", "shots/work/sales_manager.sgab"
           Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "out/SalesManager.exe"
+          # Export makes ONE file: nothing else may be in the output folder
+          $made = Get-ChildItem out
+          $made | Out-Host
+          if ($made.Count -ne 1 -or $made[0].Name -ne "SalesManager.exe") { throw "export must produce only SalesManager.exe" }
+          # Run it like on a clean PC: a new folder with only the .exe (and the Excel file the example opens),
+          # no Qt on PATH, no Qt environment variables, an empty user profile cache
+          $clean = "C:\cleanpc"
+          New-Item -ItemType Directory -Force $clean, "$clean\localappdata" | Out-Null
+          Copy-Item out/SalesManager.exe $clean/
+          Copy-Item examples/sales_data.xlsx $clean/
           Copy-Item examples/sales_data.xlsx out/
-          Start-Process -Wait -FilePath out/SalesManager.exe -ArgumentList "--screenshot", "shots/exported_app.png"
-          Get-ChildItem shots, out | Out-Host
+          $shot = (Resolve-Path shots).Path + "\exported_app.png"
+          $saved = @{ PATH = $env:PATH; LOCALAPPDATA = $env:LOCALAPPDATA }
+          $env:PATH = "C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem"
+          $env:LOCALAPPDATA = "$clean\localappdata"
+          foreach ($v in "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "Qt5_DIR", "Qt5_Dir", "QT_ROOT_DIR", "QTDIR") { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          $t = Measure-Command { $p = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", $shot }
+          Write-Host "first start (unpacks once): $($t.TotalSeconds) s, exit code $($p.ExitCode)"
+          $t = Measure-Command { $p = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", "$clean\second.png" }
+          Write-Host "second start: $($t.TotalSeconds) s, exit code $($p.ExitCode)"
+          Get-ChildItem -Recurse "$clean\localappdata" -Depth 2 | Select-Object -First 15 | Out-Host
+          $env:PATH = $saved.PATH
+          $env:LOCALAPPDATA = $saved.LOCALAPPDATA
+          Get-ChildItem shots, out, $clean | Out-Host
+          if (!(Test-Path "$clean\second.png")) { throw "the single-file app did not start a second time" }
+          Copy-Item out/SalesManager.exe SalesManager-example-single-file.exe
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
           Compress-Archive -Path dist/* -DestinationPath SuperGUIAppBuilder-Qt5.9-windows-x64.zip
           Compress-Archive -Path out/* -DestinationPath SalesManager-example-windows-x64.zip
@@ -111,7 +137,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-zips
-          path: '*.zip'
+          path: |
+            *.zip
+            SalesManager-example-single-file.exe
 
   release:
     name: Publish Windows download
@@ -132,5 +160,5 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime and a portable Python are included). SalesManager-example-windows-x64.zip is the example app exported as a stand-alone .exe." \
-            art/windows-zips/*.zip art/screenshots-windows/*.png
+            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime and a portable Python are included). SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
+            art/windows-zips/*.zip art/windows-zips/*.exe art/screenshots-windows/*.png

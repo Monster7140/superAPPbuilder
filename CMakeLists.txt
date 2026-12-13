@@ -42,6 +42,7 @@ set(CORE_SOURCES
   src/core/formcode.cpp
   src/core/extrawidgets.cpp
   src/core/sheetbuilder.cpp
+  src/core/onefile.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
@@ -76,6 +77,14 @@ target_link_libraries(SuperGUIAppBuilder PRIVATE sgab_ide)
 # The runtime player: the user's app is this binary plus an appended project payload.
 add_executable(sgab_player WIN32 src/player/main.cpp)
 target_link_libraries(sgab_player PRIVATE sgab_core)
+
+# Single-file launcher: exported apps can be one .exe (launcher + compressed player, Qt DLLs
+# and plugins). Plain C++ with no Qt; static C runtime on MSVC so it needs no DLL at all.
+add_executable(sgab_launcher WIN32 src/launcher/launcher.cpp)
+if(MSVC)
+  target_compile_options(sgab_launcher PRIVATE $<$<CONFIG:Debug>:/MTd> $<$<NOT:$<CONFIG:Debug>>:/MT>)
+endif()
+add_dependencies(SuperGUIAppBuilder sgab_launcher sgab_player)
 endif()
 
 if(SGAB_BUILD_TESTS)

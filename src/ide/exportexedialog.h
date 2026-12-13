@@ -14,9 +14,12 @@ class ExportExeDialog : public QDialog {
 public:
     ExportExeDialog(const Project &project, const QString &databasePath, QWidget *parent = 0);
     static QString playerPath();
+    static QString launcherPath();   // empty when the single-file launcher is not next to the builder
     // Non-interactive export used by the dialog and by the command line (--export-exe).
+    // singleFile: one program file that carries the Qt runtime (and Python if the app uses it)
+    // inside; otherwise the program plus the runtime files in its folder.
     static bool exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
-                          bool copyPython, QStringList *log, QString *error);
+                          bool copyPython, QStringList *log, QString *error, bool singleFile = false);
 
 public slots:
     void accept() override;
@@ -32,5 +35,6 @@ private:
     QCheckBox *m_includeDb;
     QCheckBox *m_runtime;
     QCheckBox *m_python;
+    QCheckBox *m_single;
     QPlainTextEdit *m_log;
 };

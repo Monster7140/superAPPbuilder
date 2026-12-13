@@ -1,4 +1,5 @@
 #include "scriptapi.h"
+#include "compat.h"
 #include "widgetregistry.h"
 #include "analyzer.h"
 #include "chartwidget.h"
@@ -221,7 +222,7 @@ void AppApi::refresh() { if (m_rt->binder()) m_rt->binder()->refreshAll(); }
 void AppApi::quit() { m_rt->quit(); }
 QVariant AppApi::now() { return QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")); }
 QVariant AppApi::today() { return QDate::currentDate().toString(Qt::ISODate); }
-QVariant AppApi::appDir() { return QCoreApplication::applicationDirPath(); }
+QVariant AppApi::appDir() { return sgabAppDir(); }
 QVariant AppApi::dataDir()
 {
     QString d = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);

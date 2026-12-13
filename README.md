@@ -24,7 +24,7 @@ Built with Qt 5 (Qt 5.7 or newer, C++11). The builder reads and writes `.xlsx` f
 | **Code panel** | Write the code in **JavaScript, Python, VBA, C#, Java or C++**. Each script module can use a different language, and all modules share the widgets, the database and global functions. The editor has syntax highlighting, line numbers, auto indent and completion of the API and widget names (Ctrl+Space). *Code blocks* inserts ready-made code for Excel, database, widget, chart and report tasks in the module's language. *Event handler* creates a handler or jumps to it. *Check* reports errors with line numbers, and *Show JavaScript* shows how a module was translated. |
 | **Script API** | `app` (messages, input, file dialogs, forms, status), `db` (query, exec, insert, update, remove, transactions, current record), `excel` (read sheets, import, export tables or queries, write several sheets, export back to the source layout), `analysis` (statistics, outliers, correlations, insights, recommendations), `report` (KPIs, tables, charts, analysis, then show, save as HTML or save as PDF), plus every widget by name (`grid1.setFilter(...)`, `chart1.setData(...)`, `lblTotal.text = ...`). |
 | **Run, analyze, report** | Press F5 to run the app. The *Output* window shows `print()` output and errors (double-click an error to jump to its line), and the *Immediate* window evaluates code against the running app. Every app can produce an analysis report with an overview, per-column statistics, outliers, duplicates, inconsistent spellings, correlations, plain-language insights and **recommendations**. Reports can be saved as one self-contained HTML file or as a PDF, or printed. |
-| **Export as .exe** | *File → Export app as executable* writes your app (forms, scripts and optionally the database) into a copy of the runtime player and copies the Qt runtime files next to it. On first start the app copies its database to the user's data folder, so every user keeps their own data. The result runs on a PC without Qt, without the builder and without internet. |
+| **Export as one .exe** | *File → Export app as executable* makes **one single .exe file**, with no DLLs or folders next to it. The file holds your app (forms, scripts and optionally the database), the runtime player, the Qt DLLs and plugins, the Visual C++ runtime and, if the app has Python modules, a portable Python, all compressed. On its first start it unpacks itself once into the user's local app-data folder (`%LOCALAPPDATA%\SGAB Apps\<app>`), which takes a few seconds; later starts are immediate. A new export unpacks into a new folder, so it never runs old files. The app copies its database to the user's data folder, so every user keeps their own data. Copy the .exe to any Windows PC: it runs without Qt, without the builder, without an installer and without internet. Untick *One single .exe file* (or pass `--folder`) to get the program plus its runtime files in a folder instead. |
 
 ### Screenshots
 
@@ -149,9 +149,10 @@ The build produces:
 
 * `SuperGUIAppBuilder`: the builder (IDE).
 * `sgab_player`: the runtime that exported apps are built from. It must stay next to the builder.
+* `sgab_launcher`: the start-up part of a single-file app (plain C++, no Qt). It must stay next to the builder.
 * `sgab_tests` and `sgab_ide_tests`: the test suites.
 
-**Windows deployment.** Run `windeployqt SuperGUIAppBuilder.exe` and `windeployqt sgab_player.exe` in the output folder. Then *Export app as executable* copies the Qt runtime from that folder next to each exported app, so the exported folder runs on any Windows PC with no installation and no internet. CI builds this folder for you with Qt 5.9: download `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` from the [windows-latest release](https://github.com/Monster7140/superAPPbuilder/releases/tag/windows-latest). It includes the Qt and Visual C++ runtimes and a portable Python, so it runs offline with no installation.
+**Windows deployment.** Run `windeployqt SuperGUIAppBuilder.exe` and `windeployqt sgab_player.exe` in the output folder. Then *Export app as executable* packs the Qt runtime from that folder into each exported .exe (or copies it next to the app with `--folder`), so the exported app runs on any Windows PC with no installation and no internet. `sgab_launcher.exe` (the small start-up part of a single-file app, built with the static C runtime so it needs no DLL) must also stay next to the builder. CI builds this folder for you with Qt 5.9: download `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` from the [windows-latest release](https://github.com/Monster7140/superAPPbuilder/releases/tag/windows-latest). It includes the Qt and Visual C++ runtimes and a portable Python, so it runs offline with no installation.
 
 ### Command line
 
@@ -160,7 +161,8 @@ SuperGUIAppBuilder [project.sgab]                         open the designer
 SuperGUIAppBuilder --run project.sgab                     run an app without the designer
 SuperGUIAppBuilder --import-excel book.xlsx data.db       import every sheet into SQLite (add --append to append)
 SuperGUIAppBuilder --build-sheet data.db sheet.json       build a custom sheet from a JSON definition
-SuperGUIAppBuilder --export-exe project.sgab out.exe      export a stand-alone app
+SuperGUIAppBuilder --export-exe project.sgab out.exe [--folder]
+                                                         export a stand-alone app as one .exe (or a folder)
 SuperGUIAppBuilder --screenshots dir [project.sgab]       save documentation screenshots
 <exported app> --reset-data | --data-path | --screenshot file.png
 ```
@@ -169,10 +171,10 @@ SuperGUIAppBuilder --screenshots dir [project.sgab]       save documentation scr
 
 ## Tests
 
-`ctest` runs two suites, and both pass: 54 core test cases, and 9 designer tests that drive the real main window with simulated mouse and keyboard input.
+`ctest` runs two suites, and both pass: 54 core test cases, and 11 designer and export tests that drive the real main window with simulated mouse and keyboard input.
 
 * **Core**: ZIP inflate and deflate, reading an `.xlsx` written by openpyxl, xlsx write/read round trip, cell references, CSV, numeric text parsing, header detection on sheets with title rows, dynamic import with type inference, append mode with new columns, export back to the source workbook layout, analyzer findings (outliers, missing values, inconsistent spelling), report building, chart rendering, project save/load, the exe payload, creation of all 40 widget types, **code building the UI in all six languages** (create, change, move, remove widgets, new widgets firing their handlers), the layout-code round trip, the Spreadsheet widget with several files and tabs (JavaScript, VBA, Python), Pivot Table, Tree View, Gauge and the other new widgets bound to data, custom sheets built from several tables with joins and formulas (JavaScript, VBA, Python) and rebuilt after data changes, VBA macros on Spreadsheet tabs and custom sheets (run from a button and from code), irregular sheet import (range, two-row header, merged cells, notes below the table) and combining tabs from two files, data-binding synchronization (grid ↔ fields ↔ KPI), and one test per language (JavaScript, VBA, C#, Java, C++ and Python, each controlling widgets and the database). It also covers the Excel and report API from scripts, handler naming, the runtime helpers, the built-in Import, Export and Report buttons, **the whole example app run headless in all six languages**, and the six code samples in this README.
-* **Designer**: adding a widget, moving and resizing it with the mouse, keyboard nudging, undo and redo, rubber-band selection, align, copy and paste with unique names, renaming a widget (its handlers are renamed in the code too), property edits, Check, then Run and clicking the button, saving and reopening a project, opening the example in the designer, two-way layout code (designer edits rewrite the code; code with loops creates, moves and deletes widgets; errors leave the form unchanged; undo; pending code applied before Run), and the custom-sheet dialog plus a VBA macro run from the designer.
+* **Designer**: adding a widget, moving and resizing it with the mouse, keyboard nudging, undo and redo, rubber-band selection, align, copy and paste with unique names, renaming a widget (its handlers are renamed in the code too), property edits, Check, then Run and clicking the button, saving and reopening a project, opening the example in the designer, two-way layout code (designer edits rewrite the code; code with loops creates, moves and deletes widgets; errors leave the form unchanged; undo; pending code applied before Run), the custom-sheet dialog plus a VBA macro run from the designer, and the single-file .exe (every file unpacked byte for byte, arguments passed on, the cache reused, damaged files refused, and the exported example started from it).
 
 CI (`.github/workflows/build.yml`) builds and tests on Linux with Qt 5.15, Linux with Qt 5.9 (an API compatibility check against an older Qt 5), and Windows with MSVC and Qt 5.9. The Linux job also exports the example app and starts the exported program; the Windows job runs the Windows build, takes screenshots, exports the example app, and publishes the zip files as a release.
 
@@ -186,6 +188,7 @@ src/core/       engine: zip, xlsx, csv, database, importer, analyzer, report, wi
 src/ide/        designer: main window, form canvas, widget palette, property editor, code editor/panel,
                 code blocks, data workspace, Excel import wizard, executable export
 src/player/     runtime player used for exported apps
+src/launcher/   single-file launcher (unpacks and starts a one-file exported app)
 src/resources/  JavaScript runtime shims (prelude.js) and the Python bridge (sgab_bridge.py)
 examples/       sales_data.xlsx, sales_manager.sgab (+ .db): complete demo app
 tests/          core and designer test suites, test workbooks

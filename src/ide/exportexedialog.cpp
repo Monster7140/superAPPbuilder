@@ -1,4 +1,5 @@
 #include "exportexedialog.h"
+#include "onefile.h"
 #include "payload.h"
 
 #include <QApplication>
@@ -19,6 +20,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -34,6 +36,33 @@ QString ExportExeDialog::playerPath()
     QDir d(QCoreApplication::applicationDirPath());
     QString p = d.filePath(QStringLiteral("sgab_player") + QLatin1String(kExeSuffix));
     return QFileInfo::exists(p) ? p : QString();
+}
+
+QString ExportExeDialog::launcherPath()
+{
+    QDir d(QCoreApplication::applicationDirPath());
+    QString p = d.filePath(QStringLiteral("sgab_launcher") + QLatin1String(kExeSuffix));
+    return QFileInfo::exists(p) ? p : QString();
+}
+
+static const QStringList &runtimeSubdirs()
+{
+    static const QStringList dirs = QStringList() << "platforms" << "sqldrivers" << "imageformats" << "styles" << "printsupport"
+                                                  << "iconengines" << "translations" << "lib" << "plugins";
+    return dirs;
+}
+
+static QStringList runtimeLibraries(const QDir &ad)
+{
+    return ad.entryList(QStringList() << QStringLiteral("*.dll") << QStringLiteral("*.so*") << QStringLiteral("*.dylib")
+                                      << QStringLiteral("qt.conf"), QDir::Files);
+}
+
+static bool usesPython(const Project &project)
+{
+    foreach (const ScriptModule &m, project.scripts)
+        if (m.language == QLatin1String("python") && !m.code.trimmed().isEmpty()) return true;
+    return false;
 }
 
 static bool copyRecursively(const QString &src, const QString &dst, QStringList *log)
@@ -54,7 +83,7 @@ static bool copyRecursively(const QString &src, const QString &dst, QStringList 
 }
 
 bool ExportExeDialog::exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
-                                bool copyPython, QStringList *log, QString *error)
+                                bool copyPython, QStringList *log, QString *error, bool singleFile)
 {
     QString player = playerPath();
     if (player.isEmpty()) {
@@ -64,6 +93,64 @@ bool ExportExeDialog::exportApp(const Project &project, const QString &databaseP
     }
     QFileInfo out(outPath);
     QDir().mkpath(out.absolutePath());
+    if (singleFile) {
+        const QString launcher = launcherPath();
+        if (launcher.isEmpty()) {
+            if (error) *error = QObject::tr("The single-file launcher (sgab_launcher%1) was not found next to the builder in %2.")
+                                    .arg(QLatin1String(kExeSuffix), QDir::toNativeSeparators(QCoreApplication::applicationDirPath()));
+            return false;
+        }
+        QTemporaryDir tmp;
+        if (!tmp.isValid()) {
+            if (error) *error = QObject::tr("Cannot create a temporary folder.");
+            return false;
+        }
+        // The program inside the bundle keeps the exported file's name (shown in the task manager).
+        const QString mainName = out.fileName();
+        const QString inner = QDir(tmp.path()).filePath(mainName);
+        if (!Payload::appendToExecutable(player, inner, project, includeDb ? databasePath : QString(), error)) return false;
+        QList<OneFile::Entry> entries;
+        OneFile::Entry m;
+        m.path = mainName;
+        m.source = inner;
+        m.flags = OneFile::MainProgram | OneFile::Executable;
+        entries << m;
+        const QDir ad(QCoreApplication::applicationDirPath());
+        int libs = 0;
+        if (copyRuntime) {
+            foreach (const QString &l, runtimeLibraries(ad)) {
+                OneFile::Entry e;
+                e.path = l;
+                e.source = ad.filePath(l);
+                entries << e;
+                ++libs;
+            }
+            foreach (const QString &sub, runtimeSubdirs())
+                if (QDir(ad.filePath(sub)).exists()) OneFile::addDirectory(entries, ad.filePath(sub), sub + QLatin1Char('/'));
+        }
+        bool withPython = false;
+        if (copyPython && usesPython(project) && QDir(ad.filePath(QStringLiteral("python"))).exists()) {
+            OneFile::addDirectory(entries, ad.filePath(QStringLiteral("python")), QStringLiteral("python/"));
+            withPython = true;
+        }
+        QString stamp;
+        QString name = project.name.trimmed().isEmpty() ? out.completeBaseName() : project.name;
+        if (!OneFile::build(launcher, outPath, name, entries, &stamp, error)) return false;
+        if (log) {
+            *log << QObject::tr("Created the single-file app %1 (%2 MB, %3 files inside: the app, %4 runtime librar(ies), plugins%5)")
+                        .arg(QDir::toNativeSeparators(outPath))
+                        .arg(QString::number(QFileInfo(outPath).size() / 1048576.0, 'f', 1))
+                        .arg(entries.size())
+                        .arg(libs)
+                        .arg(withPython ? QObject::tr(", portable Python") : QString());
+            if (copyRuntime && libs == 0)
+                *log << QObject::tr("Note: no Qt runtime files were found next to the builder, so this file needs Qt installed on the PC. "
+                                    "Export from the packaged (release) builder to get a file that runs anywhere.");
+            *log << QObject::tr("No DLLs or folders are needed next to it. On the first start it unpacks itself once into the "
+                                "user's local app-data folder (a few seconds), later starts are immediate.");
+        }
+        return true;
+    }
     if (!Payload::appendToExecutable(player, outPath, project, includeDb ? databasePath : QString(), error)) return false;
     if (log) *log << QObject::tr("Created %1 (%2 KB)").arg(QDir::toNativeSeparators(outPath)).arg(QFileInfo(outPath).size() / 1024);
 
@@ -72,8 +159,7 @@ bool ExportExeDialog::exportApp(const Project &project, const QString &databaseP
     if (copyRuntime && QDir(appDir) != QDir(outDir)) {
         // Qt libraries and plugins deployed next to the IDE (windeployqt layout on Windows).
         QDir ad(appDir);
-        QStringList libs = ad.entryList(QStringList() << QStringLiteral("*.dll") << QStringLiteral("*.so*") << QStringLiteral("*.dylib")
-                                                      << QStringLiteral("qt.conf"), QDir::Files);
+        QStringList libs = runtimeLibraries(ad);
         int n = 0;
         foreach (const QString &l, libs) {
             QString target = QDir(outDir).filePath(l);
@@ -81,8 +167,7 @@ bool ExportExeDialog::exportApp(const Project &project, const QString &databaseP
             if (QFile::copy(ad.filePath(l), target)) ++n;
         }
         if (log) *log << QObject::tr("Copied %1 runtime librar(ies)").arg(n);
-        foreach (const QString &sub, QStringList() << "platforms" << "sqldrivers" << "imageformats" << "styles" << "printsupport"
-                                                   << "iconengines" << "translations" << "lib" << "plugins") {
+        foreach (const QString &sub, runtimeSubdirs()) {
             if (QDir(ad.filePath(sub)).exists()) copyRecursively(ad.filePath(sub), QDir(outDir).filePath(sub), log);
         }
         if (libs.isEmpty() && log) {
@@ -127,7 +212,8 @@ ExportExeDialog::ExportExeDialog(const Project &project, const QString &database
     QString base = QString(project.name).replace(QRegExp(QStringLiteral("[^A-Za-z0-9_\\-]+")), QStringLiteral("_"));
     QString dir = project.filePath.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
                                              : QFileInfo(project.filePath).absolutePath();
-    m_out->setText(QDir::toNativeSeparators(QDir(dir).filePath(base + QStringLiteral("_app/") + base + QLatin1String(kExeSuffix))));
+    m_out->setText(QDir::toNativeSeparators(QDir(dir).filePath((launcherPath().isEmpty() ? base + QStringLiteral("_app/") : QString()) + base +
+                                                                QLatin1String(kExeSuffix))));
     QToolButton *br = new QToolButton(this);
     br->setText(QStringLiteral("..."));
     oh->addWidget(m_out, 1);
@@ -144,11 +230,15 @@ ExportExeDialog::ExportExeDialog(const Project &project, const QString &database
     m_python = new QCheckBox(tr("Copy the bundled Python (for Python modules on PCs without Python)"), this);
     m_python->setChecked(hasPython);
     m_python->setEnabled(hasPython);
-    bool usesPython = false;
-    foreach (const ScriptModule &m, project.scripts) if (m.language == QLatin1String("python") && !m.code.trimmed().isEmpty()) usesPython = true;
-    if (usesPython && !hasPython)
+    if (usesPython(project) && !hasPython)
         m_python->setText(tr("This app has Python modules: the target PC needs Python 3 (or put a portable Python in a \"python\" folder next to the builder)"));
     l->addWidget(m_includeDb);
+    m_single = new QCheckBox(tr("One single .exe file: no DLLs or folders next to it (Qt, the C++ runtime and Python are packed inside)"), this);
+    m_single->setChecked(!launcherPath().isEmpty());
+    m_single->setEnabled(!launcherPath().isEmpty());
+    m_single->setToolTip(tr("The file unpacks itself once into the user's local app-data folder on its first start. "
+                            "Untick to get the program plus its runtime files in a folder instead."));
+    l->addWidget(m_single);
     l->addWidget(m_runtime);
     l->addWidget(m_python);
 
@@ -191,7 +281,8 @@ void ExportExeDialog::accept()
     QStringList log;
     QString err;
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    bool ok = exportApp(p, m_dbPath, out, m_includeDb->isChecked(), m_runtime->isChecked(), m_python->isChecked(), &log, &err);
+    bool ok = exportApp(p, m_dbPath, out, m_includeDb->isChecked(), m_runtime->isChecked(), m_python->isChecked(), &log, &err,
+                        m_single->isChecked());
     QApplication::restoreOverrideCursor();
     foreach (const QString &s, log) m_log->appendPlainText(s);
     if (!ok) {
@@ -199,6 +290,9 @@ void ExportExeDialog::accept()
         QMessageBox::warning(this, tr("Export"), err);
         return;
     }
+    if (m_single->isChecked())
+        m_log->appendPlainText(tr("Done. Copy just %1 to any PC and start it. Nothing else is needed.").arg(QFileInfo(out).fileName()));
+    else
     m_log->appendPlainText(tr("Done. Copy the whole folder %1 to any PC and start %2.")
                                .arg(QDir::toNativeSeparators(QFileInfo(out).absolutePath()), QFileInfo(out).fileName()));
     if (QMessageBox::question(this, tr("Export"), tr("The app was exported.\nOpen the output folder?")) == QMessageBox::Yes)
