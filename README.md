@@ -31,12 +31,10 @@ Built with Qt 5 (Qt 5.7 or newer, C++11). The builder reads and writes `.xlsx` f
 | Designer with the code panel (VBA module) | Data workspace |
 |---|---|
 | ![Code](docs/screenshots/designer_code.png) | ![Data](docs/screenshots/data.png) |
-| **Two-way layout code under the designer** | **UI built by code at run time (yellow box)** |
-| ![Layout code](docs/screenshots/layout_code.png) | ![UI by code](docs/screenshots/ui_built_by_code.png) |
+| **Two-way layout code under the designer** | **Import options for irregular sheets** |
+| ![Layout code](docs/screenshots/layout_code.png) | ![Import](docs/screenshots/import_options.png) |
 | **Workbook shown directly, custom sheet, VBA macro, pivot, tree** | **Designing a custom sheet** |
 | ![Sheets](docs/screenshots/sheets_and_macros.png) | ![Sheet builder](docs/screenshots/sheet_builder.png) |
-| **Import options for irregular sheets** | |
-| ![Import](docs/screenshots/import_options.png) | |
 | **The running app** | **Analysis report with recommendations** |
 | ![Running app](docs/screenshots/running_app.png) | ![Report](docs/screenshots/report.png) |
 | **Per-table analysis in the designer** | **The exported stand-alone app** |

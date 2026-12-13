@@ -159,22 +159,6 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
             save(rw->grab().toImage(), dir, QStringLiteral("sheets_and_macros.png"));
             rw->runtime()->showForm(QStringLiteral("Dashboard"));
         }
-        // proof that code builds the UI: these widgets do not exist in the designer
-        {
-            bool ok = false;
-            rw->runtime()->scripts()->evaluate(QStringLiteral(
-                "var p = app.createWidget('Panel', 'pnlCode', 600, 470, 560, 250, { background: '#FFF8E1' });\n"
-                "app.createWidget('Label', 'lblCode', 616, 480, 520, 28, { text: 'Everything in this box was created by code at run time', bold: true, fontSize: 11 });\n"
-                "var b = app.createWidget('Button', 'btnCode', 616, 520, 170, 32, { text: 'Button from code' });\n"
-                "b.x = 616; b.fontSize = 10;\n"
-                "app.createWidget('Gauge', 'gCode', 800, 516, 160, 120, { title: 'Avg order', maximum: 5000, bindQuery: 'SELECT ROUND(AVG(Amount)) FROM Sales' });\n"
-                "app.createWidget('ToggleSwitch', 'tglCode', 616, 566, 160, 26, { text: 'Toggle from code', checked: true });\n"
-                "app.createWidget('Dial', 'dialCode', 980, 516, 90, 90, { value: 60 });\n"
-                "app.createWidget('LcdNumber', 'lcdCode', 616, 604, 160, 50, { bindQuery: 'SELECT COUNT(*) FROM Sales' });\n"
-                "app.removeWidget('btnTopProducts');\n"), QStringLiteral("javascript"), &ok);
-            QApplication::processEvents();
-            save(rw->grab().toImage(), dir, QStringLiteral("ui_built_by_code.png"));
-        }
         ReportBuilder r(w.database());
         r.setTitle(QStringLiteral("Data analysis report"));
         r.fullAnalysis(QStringList() << QStringLiteral("Sales"), true);
