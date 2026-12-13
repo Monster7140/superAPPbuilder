@@ -1,4 +1,5 @@
 #include "datapanel.h"
+#include "sheetbuilderdialog.h"
 #include "analyzer.h"
 #include "database.h"
 #include "importdialog.h"
@@ -43,6 +44,8 @@ DataPanel::DataPanel(QWidget *parent) : QWidget(parent)
     tb->addAction(style()->standardIcon(QStyle::SP_DialogOpenButton), tr("Import Excel..."), this, SLOT(importExcel()));
     tb->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton), tr("Export to Excel..."), this, SLOT(exportTables()));
     tb->addAction(style()->standardIcon(QStyle::SP_FileDialogBack), tr("Export back to source workbook..."), this, SLOT(exportSource()));
+    tb->addSeparator();
+    tb->addAction(style()->standardIcon(QStyle::SP_FileDialogNewFolder), tr("Design custom sheet..."), this, SLOT(designSheet()));
     tb->addSeparator();
     tb->addAction(style()->standardIcon(QStyle::SP_FileDialogDetailedView), tr("Analysis report"), this, SLOT(fullReport()));
     tb->addSeparator();
@@ -417,4 +420,14 @@ void DataPanel::exportSource()
     QString err;
     if (!Importer::exportSource(*m_db, src, path, &err)) QMessageBox::warning(this, tr("Export back"), err);
     else QMessageBox::information(this, tr("Export back"), tr("Saved %1 with the same sheet names as %2.").arg(QDir::toNativeSeparators(path), fi.fileName()));
+}
+
+void DataPanel::designSheet(const QString &name)
+{
+    if (!m_db || !m_db->isOpen()) return;
+    SheetBuilderDialog d(m_db, this, name.isEmpty() ? currentTable() : name);
+    d.exec();
+    refresh();
+    if (!d.builtTable().isEmpty()) selectTable(d.builtTable());
+    emit dataChanged();
 }

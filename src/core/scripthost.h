@@ -31,6 +31,9 @@ public:
     bool hasHandler(const QString &widget, const QString &event) const;
     bool dispatch(const QString &widget, const QString &event, const QVariantList &args = QVariantList());
     bool callFunction(const QString &name, const QVariantList &args = QVariantList());
+    bool hasFunction(const QString &name) const;
+    // Parameterless Subs/functions of the modules (macros), as "Module: Name" pairs
+    static QList<QPair<QString, QString> > macros(const QList<ScriptModule> &modules);
 
     // Evaluates code in the running engine (immediate window / tests). Returns the result as text.
     QString evaluate(const QString &code, const QString &language = QStringLiteral("javascript"), bool *ok = 0);

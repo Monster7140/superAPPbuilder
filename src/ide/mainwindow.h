@@ -55,7 +55,9 @@ public slots:
     void removeForm();
     void projectSettings();
     void editHandler(const QString &widget, const QString &event);
-    bool applyLayoutCode();          // designer <- layout code
+    bool applyLayoutCode();
+    void showMacros();
+    bool runMacro(const QString &name);          // designer <- layout code
     void refreshLayoutCode(bool force = false);  // designer -> layout code
 
 protected:

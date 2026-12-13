@@ -1160,6 +1160,154 @@ private slots:
         delete rt;
     }
 
+    // ------------------------------------------------------------ VBA macros on sheets
+    void vbaMacrosDriveSheets()
+    {
+        // a custom sheet (table) and a Spreadsheet widget showing an Excel file
+        WorkbookData wb;
+        SheetData s; s.name = "Budget";
+        s.rows << (QVariantList() << "Dept" << "Q1" << "Q2" << "Total")
+               << (QVariantList() << "Sales" << 100.0 << 120.0 << QVariant())
+               << (QVariantList() << "Ops" << 50.0 << 55.0 << QVariant())
+               << (QVariantList() << "IT" << 70.0 << 30.0 << QVariant());
+        wb.sheets << s;
+        QString file = m_tmp.filePath("macro_budget.xlsx");
+        QVERIFY(Xlsx::write(file, wb, false));
+        ScriptModule m;
+        m.language = "vba";
+        m.name = "Macros";
+        m.code =
+            "Sub FillTotals()\n"
+            "    Dim ws, r, lastRow\n"
+            "    Set ws = Worksheets(\"Budget\")\n"
+            "    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row\n"
+            "    For r = 2 To lastRow\n"
+            "        ws.Cells(r, 4) = ws.Cells(r, 2).Value + ws.Cells(r, 3).Value\n"
+            "    Next r\n"
+            "    ws.Range(\"A\" & (lastRow + 1)).Value = \"Sum\"\n"
+            "    ws.Range(\"D\" & (lastRow + 1)).Value = Application.WorksheetSum(ws.Range(\"D2:D\" & lastRow))\n"
+            "End Sub\n"
+            "Sub RegionReport()\n"
+            "    Dim ws, total, c\n"
+            "    Set ws = Worksheets(\"RegionTotals\")\n"
+            "    total = 0\n"
+            "    For Each c In ws.Range(\"B2:B\" & ws.UsedRange.Rows.Count)\n"
+            "        total = total + c.Value\n"
+            "    Next c\n"
+            "    ws.Cells(2, 1).Value = UCase(ws.Cells(2, 1).Value)\n"
+            "    lblResult.Caption = ws.Name & \"|\" & ws.UsedRange.Rows.Count & \"|\" & Round(total, 2) & \"|\" & ActiveSheet.Name & \"|\" & Range(\"B3\").Value\n"
+            "End Sub\n"
+            "Function Application_WorksheetSum(rng)\n"
+            "End Function\n";
+        // Application.WorksheetSum is not Excel: replace with a plain loop helper
+        m.code.replace("Application.WorksheetSum(ws.Range(\"D2:D\" & lastRow))", "SumRange(ws.Range(\"D2:D\" & lastRow))");
+        m.code.replace("Function Application_WorksheetSum(rng)\nEnd Function\n",
+                       "Function SumRange(rng)\n    Dim c, t\n    t = 0\n    For Each c In rng\n        t = t + c.Value\n    Next c\n    SumRange = t\nEnd Function\n");
+        QVariantMap sheet;
+        sheet["filePath"] = file;
+        QVariantMap btn;
+        btn["action"] = "runMacro";
+        btn["actionArg"] = "FillTotals";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m, QList<WidgetItem>()
+            << makeItem("Spreadsheet", "ssBudget", QRect(10, 600, 400, 200), sheet) << makeItem("Button", "btnMacro", QRect(420, 600, 120, 30), btn));
+        Database *db = rt->database();
+        SheetDefinition d;
+        d.name = "RegionTotals";
+        d.from = "Sales";
+        SheetColumn c1; c1.expr = "[Region]";
+        SheetColumn c2; c2.title = "Revenue"; c2.expr = "=ROUND(SUM([Amount]), 2)";
+        d.columns << c1 << c2;
+        d.sort = "Region";
+        QString err;
+        QVERIFY2(SheetBuilder::build(*db, d, &err) > 0, qPrintable(err));
+        // macro bound to a button
+        qobject_cast<QPushButton *>(rt->widget("btnMacro"))->click();
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + rt->scripts()->translatedSource("Macros")));
+        SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(rt->widget("ssBudget"));
+        QCOMPARE(sw->cell(0, 1, 3).toDouble(), 220.0);
+        QCOMPARE(sw->cell(0, 3, 3).toDouble(), 100.0);
+        QCOMPARE(sw->cell(0, 4, 0).toString(), QStringLiteral("Sum"));
+        QCOMPARE(sw->cell(0, 4, 3).toDouble(), 425.0);
+        // macro run from code on a custom sheet (a table): reads, loops, writes back to the database
+        QVERIFY(rt->runMacro("RegionReport"));
+        log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + rt->scripts()->translatedSource("Macros")));
+        int regions = db->scalar("SELECT COUNT(*) FROM RegionTotals").toInt();
+        double total = db->scalar("SELECT ROUND(SUM(Revenue), 2) FROM RegionTotals").toDouble();
+        QString first = db->scalar("SELECT Region FROM RegionTotals ORDER BY _id LIMIT 1").toString();
+        QCOMPARE(first, first.toUpper());
+        QString label = qobject_cast<QLabel *>(rt->widget("lblResult"))->text();
+        QVERIFY2(label.contains("|"), qPrintable(rt->scripts()->translatedSource("Macros")));
+        QStringList parts = label.split('|');
+        QCOMPARE(parts.value(0), QStringLiteral("RegionTotals"));
+        QCOMPARE(parts.value(1).toInt(), regions + 1);
+        QCOMPARE(parts.value(2).toDouble(), total);
+        QCOMPARE(parts.value(3), QStringLiteral("Budget"));            // ActiveSheet = the Spreadsheet widget's tab
+        QCOMPARE(parts.value(4).toDouble(), 50.0);                      // Range("B3") on the active sheet
+        QVERIFY(!rt->runMacro("NoSuchMacro"));
+        QList<QPair<QString, QString> > macros = ScriptHost::macros(QList<ScriptModule>() << m);
+        QCOMPARE(macros.size(), 2);   // SumRange(rng) takes a parameter, so it is not a macro
+        QCOMPARE(macros.first().second, QStringLiteral("FillTotals"));
+        delete rt;
+    }
+
+    // ------------------------------------------------------------ flexible Excel layouts
+    void flexibleImportLayouts()
+    {
+        Database db;
+        QVERIFY(db.open(":memory:"));
+        // title row, two header rows ("2024" merged over Q1/Q2), a region merged down 2 rows, notes below a blank row
+        SheetData s;
+        s.name = "Report";
+        s.rows << (QVariantList() << "Quarterly report" << QVariant() << QVariant() << QVariant())
+               << QVariantList()
+               << (QVariantList() << "Region" << "Rep" << "2024" << QVariant())
+               << (QVariantList() << QVariant() << QVariant() << "Q1" << "Q2")
+               << (QVariantList() << "North" << "Ann" << 10.0 << 20.0)
+               << (QVariantList() << QVariant() << "Bob" << 30.0 << 40.0)
+               << (QVariantList() << "South" << "Cid" << 50.0 << 60.0)
+               << QVariantList()
+               << (QVariantList() << "Note: preliminary" << QVariant() << QVariant() << QVariant());
+        s.merges << QRect(0, 0, 4, 1) << QRect(2, 2, 2, 1) << QRect(0, 4, 1, 2) << QRect(0, 2, 1, 2) << QRect(1, 2, 1, 2);
+        ImportOptions o;
+        o.tableName = "Quarterly";
+        o.range = "A3:D9";
+        o.headerRows = 2;
+        o.stopAtBlankRow = true;
+        ImportResult r = Importer::importSheet(db, s, o, "report.xlsx");
+        QVERIFY2(r.ok(), qPrintable(r.error));
+        QCOMPARE(r.columns, QStringList() << "Region" << "Rep" << "c_2024_Q1" << "c_2024_Q2");   // names may not start with a digit
+        QCOMPARE(r.rows, 3);
+        QCOMPARE(db.scalar("SELECT Region FROM Quarterly WHERE Rep = 'Bob'").toString(), QStringLiteral("North"));   // merged cell filled
+        QCOMPARE(db.scalar("SELECT SUM(c_2024_Q2) FROM Quarterly").toDouble(), 120.0);
+        // many files and tabs combined into one table with their source
+        WorkbookData a, b;
+        SheetData j; j.name = "Jan"; j.rows << (QVariantList() << "Item" << "Qty") << (QVariantList() << "Pen" << 3.0);
+        SheetData f; f.name = "Feb"; f.rows << (QVariantList() << "Item" << "Qty" << "Price") << (QVariantList() << "Ink" << 2.0 << 9.5);
+        a.sheets << j << f;
+        SheetData m; m.name = "Mar"; m.rows << (QVariantList() << "Monthly sales") << QVariantList() << (QVariantList() << "Item" << "Qty") << (QVariantList() << "Pad" << 7.0);
+        b.sheets << m;
+        QString fa = m_tmp.filePath("q1a.xlsx"), fb = m_tmp.filePath("q1b.xlsx");
+        QVERIFY(Xlsx::write(fa, a));
+        QVERIFY(Xlsx::write(fb, b));
+        QList<Importer::SheetRef> refs;
+        Importer::SheetRef r1; r1.file = fa; r1.sheet = "Jan";
+        Importer::SheetRef r2; r2.file = fa; r2.sheet = "Feb";
+        Importer::SheetRef r3; r3.file = fb; r3.sheet = "Mar";
+        refs << r1 << r2 << r3;
+        ImportOptions co;
+        co.addSourceColumns = true;
+        QString err;
+        QList<ImportResult> res = Importer::importCombined(db, refs, "AllMonths", co, &err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(res.size(), 3);
+        QCOMPARE(db.scalar("SELECT COUNT(*) FROM AllMonths").toInt(), 3);
+        QCOMPARE(db.scalar("SELECT Price FROM AllMonths WHERE Item = 'Ink'").toDouble(), 9.5);          // column added by a later sheet
+        QCOMPARE(db.scalar("SELECT _sheet FROM AllMonths WHERE Item = 'Pad'").toString(), QStringLiteral("Mar"));
+        QCOMPARE(db.scalar("SELECT _file FROM AllMonths WHERE Item = 'Pad'").toString(), QStringLiteral("q1b.xlsx"));
+    }
+
     void readmeExamples_data()
     {
         QTest::addColumn<QString>("language");

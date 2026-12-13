@@ -1334,6 +1334,33 @@ QString vbaCanonicalize(const QString &js, const VbaState &st, const QStringList
 
 } // namespace
 
+// VBA default property: "ws.Cells(2, 1) = 5" / "Range("A1") = x" assign the cell's Value.
+static QString vbaRangeDefaultAssign(const QString &js)
+{
+    QStringList lines = js.split('\n');
+    static const QRegExp re(QStringLiteral("^(\\s*)([A-Za-z_][A-Za-z0-9_.]*\\(.*\\)) = (.+);(\\s*)$"));
+    for (int i = 0; i < lines.size(); ++i) {
+        QRegExp m = re;
+        if (!m.exactMatch(lines.at(i))) continue;
+        QString lhs = m.cap(2);
+        // balanced, and the last call in the chain is Cells/Range/Offset/Resize
+        int depth = 0, lastOpen = -1;
+        bool ok = true;
+        for (int k = 0; k < lhs.size(); ++k) {
+            if (lhs.at(k) == '(') { if (depth == 0) lastOpen = k; ++depth; }
+            else if (lhs.at(k) == ')') { if (--depth < 0) ok = false; }
+            else if (lhs.at(k) == '=' && depth == 0) ok = false;
+        }
+        if (!ok || depth != 0 || lastOpen < 0) continue;
+        int b = lastOpen;
+        while (b > 0 && (lhs.at(b - 1).isLetterOrNumber() || lhs.at(b - 1) == '_')) --b;
+        QString fn = lhs.mid(b, lastOpen - b);
+        if (fn != QLatin1String("Cells") && fn != QLatin1String("Range") && fn != QLatin1String("Offset") && fn != QLatin1String("Resize")) continue;
+        lines[i] = m.cap(1) + lhs + QStringLiteral(".Value = ") + m.cap(3) + ';' + m.cap(4);
+    }
+    return lines.join('\n');
+}
+
 Result fromVba(const QString &code, const QStringList &knownNames)
 {
     Result r;
@@ -1376,6 +1403,7 @@ Result fromVba(const QString &code, const QStringList &knownNames)
     QString js = outLines.join('\n');
     js = vbaCanonicalize(js, st, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report"));
     js = fixKnownMembers(js, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report"));
+    js = vbaRangeDefaultAssign(js);
     r.js = mk.restore(js);
     r.errors << st.errors;
     r.warnings << st.warnings;

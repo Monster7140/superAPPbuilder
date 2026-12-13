@@ -8,6 +8,7 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QRadioButton;
+class QSpinBox;
 class QTableWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -29,10 +30,12 @@ private slots:
     void browse();
     void onCurrentChanged();
     void onItemChanged(QTreeWidgetItem *item, int column);
+    void optionsChanged();
 
 private:
     const SheetData *sheetFor(QTreeWidgetItem *item) const;
     void showPreview(const SheetData *sheet, int headerRow);
+    ImportOptions options() const;     // layout options shared by every ticked sheet
 
     Database *m_db;
     QMap<QString, WorkbookData> m_books;   // file -> data
@@ -42,6 +45,14 @@ private:
     QRadioButton *m_replace;
     QRadioButton *m_append;
     QLineEdit *m_prefix;
+    QLineEdit *m_range;
+    QSpinBox *m_headerRows;
+    QCheckBox *m_fillMerged;
+    QCheckBox *m_skipEmptyCols;
+    QCheckBox *m_stopBlank;
+    QCheckBox *m_sourceCols;
+    QCheckBox *m_combine;
+    QLineEdit *m_combineTable;
     QList<ImportResult> m_results;
     bool m_updating = false;
 };

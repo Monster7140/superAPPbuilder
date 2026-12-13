@@ -134,6 +134,7 @@ QVariant AppApi::input(const QVariant &prompt, const QVariant &def, const QVaria
 }
 QObject *AppApi::widget(const QVariant &name) { return m_rt->scripts() ? m_rt->scripts()->proxy(str(name)) : 0; }
 QVariant AppApi::widgets() { return m_rt->widgetNames(); }
+bool AppApi::runMacro(const QVariant &name) { return m_rt->runMacro(str(name)); }
 
 QObject *AppApi::createWidget(const QVariant &type, const QVariant &name, const QVariant &x, const QVariant &y, const QVariant &w,
                               const QVariant &h, const QVariant &props, const QVariant &form)

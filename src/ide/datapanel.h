@@ -29,6 +29,7 @@ public slots:
     void exportSource();
     void showAnalysis();
     void fullReport();
+    void designSheet(const QString &name = QString());   // custom sheet builder
 
 signals:
     void dataChanged();

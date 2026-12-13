@@ -288,3 +288,27 @@ bool ScriptHost::waitForPython(int timeoutMs)
 {
     return m_python ? m_python->waitForIdle(timeoutMs) : true;
 }
+
+bool ScriptHost::hasFunction(const QString &name) const
+{
+    const QString key = name.toLower();
+    return m_jsHandlers.contains(key) || m_pyHandlers.contains(key);
+}
+
+QList<QPair<QString, QString> > ScriptHost::macros(const QList<ScriptModule> &modules)
+{
+    QList<QPair<QString, QString> > out;
+    foreach (const ScriptModule &m, modules) {
+        QRegExp re;
+        if (m.language == QLatin1String("vba")) re = QRegExp(QStringLiteral("^\\s*(?:Public\\s+|Private\\s+)?(?:Sub|Function)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\(\\s*\\))?\\s*(?:As\\s+\\w+)?\\s*$"), Qt::CaseInsensitive);
+        else if (m.language == QLatin1String("python")) re = QRegExp(QStringLiteral("^def\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*\\)\\s*:"));
+        else if (m.language == QLatin1String("javascript")) re = QRegExp(QStringLiteral("^\\s*function\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*\\)"));
+        else re = QRegExp(QStringLiteral("^\\s*(?:public\\s+|static\\s+|private\\s+)*void\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*\\)"));
+        foreach (const QString &line, m.code.split('\n')) {
+            QString l = line;
+            if (l.endsWith('\r')) l.chop(1);
+            if (re.indexIn(l) >= 0 && !re.cap(1).startsWith(QLatin1String("__"))) out << qMakePair(m.name, re.cap(1));
+        }
+    }
+    return out;
+}

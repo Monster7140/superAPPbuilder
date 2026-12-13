@@ -7,6 +7,8 @@
 #include "codeeditor.h"
 #include "codepanel.h"
 #include "layoutcodepanel.h"
+#include "sheetbuilderdialog.h"
+#include "sheetbuilder.h"
 #include "database.h"
 #include "designercanvas.h"
 #include "mainwindow.h"
@@ -218,6 +220,47 @@ private slots:
         QCOMPARE(b->text(), QStringLiteral("From code"));
         QVERIFY(w.currentCanvas()->form()->findByName("btnFromCode"));
         rw->close();
+    }
+
+    void customSheetDialogAndMacro()
+    {
+        QTemporaryDir tmp;
+        QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
+        QFile::copy(dir + "/sales_manager.sgab", tmp.filePath("s.sgab"));
+        QFile::copy(dir + "/sales_manager.db", tmp.filePath("sales_manager.db"));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openProject(tmp.filePath("s.sgab")));
+        // design a sheet in the dialog: columns from Sales joined with Targets, a formula, a filter, sort
+        SheetBuilderDialog d(w.database(), &w);
+        SheetDefinition def;
+        def.name = "RegionVsTarget";
+        def.from = "Sales";
+        SheetJoin j; j.table = "Targets"; j.on = "Region = Region";
+        def.joins << j;
+        SheetColumn a; a.expr = "[Sales.Region]";
+        SheetColumn b; b.title = "Revenue"; b.expr = "=ROUND(SUM([Amount]), 0)";
+        SheetColumn c; c.title = "Target"; c.expr = "=MAX([Q1] + [Q2] + [Q3] + [Q4])";
+        SheetColumn e; e.title = "Status"; e.expr = "=IF(SUM([Amount]) >= MAX([Q1] + [Q2] + [Q3] + [Q4]), \"OK\", \"BELOW\")";
+        def.columns << a << b << c << e;
+        def.sort = "Revenue desc";
+        d.setDefinition(def);
+        QVERIFY(d.preview());
+        QVERIFY(d.save());
+        QCOMPARE(d.builtTable(), QStringLiteral("RegionVsTarget"));
+        QVERIFY(w.database()->hasTable("RegionVsTarget"));
+        QCOMPARE(w.database()->columnNames("RegionVsTarget"), QStringList() << "Region" << "Revenue" << "Target" << "Status");
+        QVERIFY(w.database()->scalar("SELECT COUNT(*) FROM RegionVsTarget WHERE Status IN ('OK', 'BELOW')").toInt() > 0);
+        // a VBA macro changes the custom sheet; it runs from the Macros command in the running app
+        ScriptModule m;
+        m.language = "vba";
+        m.name = "SheetMacros";
+        m.code = "Sub MarkTop()\n    Worksheets(\"RegionVsTarget\").Range(\"D2\").Value = \"TOP\"\nEnd Sub\n";
+        w.project().scripts << m;
+        w.codePanel()->setProject(&w.project());
+        QVERIFY(w.runMacro("MarkTop"));
+        QCOMPARE(w.database()->scalar("SELECT Status FROM RegionVsTarget ORDER BY _id LIMIT 1").toString(), QStringLiteral("TOP"));
+        if (w.runningApp()) w.runningApp()->close();
     }
 
     void saveOpenRoundTrip()

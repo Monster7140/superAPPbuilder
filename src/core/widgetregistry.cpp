@@ -92,9 +92,9 @@ WidgetRegistry::WidgetRegistry()
              QStringList() << "clicked")
         << T("Button", "Button", basic, "▭", "Push button with optional built-in action", QSize(110, 32),
              QList<PropDef>() << P("text", "string", QStringLiteral("Button"))
-                              << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "exportAll" << "quit", "none",
+                              << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "exportAll" << "runMacro" << "rebuildSheets" << "quit", "none",
                                    "Properties", "Built-in action run before the clicked event")
-                              << P("actionArg", "string", QString(), "Properties", "Form name for showForm"),
+                              << P("actionArg", "string", QString(), "Properties", "Form name for showForm, or macro (Sub) name for runMacro"),
              QStringList() << "clicked")
         << T("LineEdit", "Text Box", in, "ab", "Single-line text input", QSize(160, 28),
              QList<PropDef>() << P("text", "string", QString()) << P("placeholder", "string", QString())

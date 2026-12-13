@@ -2,6 +2,7 @@
 #include "codeeditor.h"
 #include "codepanel.h"
 #include "formcode.h"
+#include "sheetbuilder.h"
 #include "layoutcodepanel.h"
 #include "database.h"
 #include "datapanel.h"
@@ -35,6 +36,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QListWidget>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -326,6 +328,7 @@ void MainWindow::createActions()
     QMenu *run = menuBar()->addMenu(tr("&Run"));
     QAction *aRun = run->addAction(playIcon(), tr("&Run app"), this, SLOT(runApp()), QKeySequence(Qt::Key_F5));
     QAction *aCheck = run->addAction(style()->standardIcon(QStyle::SP_DialogApplyButton), tr("&Check scripts"), this, SLOT(checkScripts()), QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_B));
+    run->addAction(tr("&Macros..."), this, SLOT(showMacros()), QKeySequence(Qt::ALT + Qt::Key_F8));
     run->addAction(tr("Clear output"), m_output, SLOT(clear()));
     QString py = PythonBridge::findPython();
     QAction *pyInfo = run->addAction(py.isEmpty() ? tr("Python: not found (Python modules disabled)") : tr("Python: %1").arg(QDir::toNativeSeparators(py)));
@@ -334,6 +337,14 @@ void MainWindow::createActions()
     QMenu *data = menuBar()->addMenu(tr("&Data"));
     data->addAction(tr("&Import Excel..."), this, SLOT(importExcel()));
     data->addAction(tr("&Browse tables"), this, [this]() { m_mainTabs->setCurrentWidget(m_data); });
+    data->addAction(tr("Design &custom sheet..."), this, [this]() { m_mainTabs->setCurrentWidget(m_data); m_data->designSheet(); });
+    data->addAction(tr("&Rebuild custom sheets"), this, [this]() {
+        QStringList errors;
+        int n = SheetBuilder::rebuildAll(*m_db, &errors);
+        appendOutput(tr("Rebuilt %1 custom sheet(s)").arg(n), false);
+        foreach (const QString &e, errors) appendOutput(e, true);
+        onDataChanged();
+    });
     data->addAction(tr("&Analysis report"), m_data, SLOT(fullReport()));
     data->addAction(tr("Export to &Excel..."), m_data, SLOT(exportTables()));
 
@@ -1281,4 +1292,95 @@ void MainWindow::about()
                        tr("<h3>Super GUI App Builder %1</h3><p>Design apps that manage Excel data through SQLite, script them in "
                           "JavaScript, Python, VBA, C#, Java or C++, analyze and report, and export stand-alone executables. Works fully offline.</p>"
                           "<p>Qt %2</p>").arg(QStringLiteral(SGAB_VERSION), QString::fromLatin1(qVersion())));
+}
+
+// ---------------------------------------------------------------- macros (like Excel's Alt+F8)
+
+bool MainWindow::runMacro(const QString &name)
+{
+    RuntimeWindow *rw = m_running ? m_running.data() : runApp();
+    if (!rw) return false;
+    bool ok = rw->runtime()->runMacro(name);
+    appendOutput(ok ? tr("Macro %1 finished.").arg(name) : tr("Macro %1 failed (see messages above).").arg(name), !ok);
+    return ok;
+}
+
+void MainWindow::showMacros()
+{
+    m_code->commit();
+    QList<QPair<QString, QString> > macros = ScriptHost::macros(m_project.scripts);
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Macros"));
+    dlg.resize(460, 360);
+    QVBoxLayout *v = new QVBoxLayout(&dlg);
+    v->addWidget(new QLabel(tr("Subs / functions without parameters, in any module and language. "
+                               "Run one in the app, or attach it to a button (action = runMacro, actionArg = name)."), &dlg));
+    QListWidget *list = new QListWidget(&dlg);
+    for (int i = 0; i < macros.size(); ++i) {
+        const ScriptModule *mod = 0;
+        foreach (const ScriptModule &m, m_project.scripts) if (m.name == macros.at(i).first) mod = &m;
+        QListWidgetItem *it = new QListWidgetItem(QStringLiteral("%1    (%2, %3)").arg(macros.at(i).second, macros.at(i).first,
+                                                   mod ? Project::languageLabel(mod->language) : QString()), list);
+        it->setData(Qt::UserRole, macros.at(i).second);
+        it->setData(Qt::UserRole + 1, macros.at(i).first);
+    }
+    if (list->count()) list->setCurrentRow(0);
+    v->addWidget(list, 1);
+    QDialogButtonBox *bb = new QDialogButtonBox(&dlg);
+    QPushButton *runB = bb->addButton(tr("Run"), QDialogButtonBox::AcceptRole);
+    QPushButton *editB = bb->addButton(tr("Edit"), QDialogButtonBox::ActionRole);
+    QPushButton *newB = bb->addButton(tr("New VBA macro"), QDialogButtonBox::ActionRole);
+    bb->addButton(QDialogButtonBox::Close);
+    v->addWidget(bb);
+    runB->setEnabled(list->count() > 0);
+    editB->setEnabled(list->count() > 0);
+    connect(bb, SIGNAL(rejected()), &dlg, SLOT(reject()));
+    connect(runB, SIGNAL(clicked()), &dlg, SLOT(accept()));
+    connect(list, SIGNAL(itemDoubleClicked(QListWidgetItem*)), &dlg, SLOT(accept()));
+    QString action;
+    connect(editB, &QPushButton::clicked, &dlg, [&]() { action = QStringLiteral("edit"); dlg.accept(); });
+    connect(newB, &QPushButton::clicked, &dlg, [&]() { action = QStringLiteral("new"); dlg.accept(); });
+    if (dlg.exec() != QDialog::Accepted) return;
+    if (action == QLatin1String("new")) {
+        bool ok = false;
+        QString n = QInputDialog::getText(this, tr("New VBA macro"), tr("Macro name:"), QLineEdit::Normal, QStringLiteral("Macro1"), &ok).trimmed();
+        if (!ok || n.isEmpty()) return;
+        int mi = -1;
+        for (int i = 0; i < m_project.scripts.size(); ++i) if (m_project.scripts.at(i).language == QLatin1String("vba")) { mi = i; break; }
+        if (mi < 0) {
+            ScriptModule m;
+            m.language = QStringLiteral("vba");
+            m.name = QStringLiteral("Macros");
+            m_project.scripts << m;
+            mi = m_project.scripts.size() - 1;
+        }
+        m_project.scripts[mi].code += QStringLiteral("\nSub %1()\n    ' Worksheets(\"Name\") is a Spreadsheet tab or a table (custom sheets too)\n"
+                                                     "    Dim ws\n    Set ws = ActiveSheet\n    ws.Range(\"A1\").Value = \"Hello\"\nEnd Sub\n").arg(n);
+        QString modName = m_project.scripts.at(mi).name;
+        m_code->setProject(&m_project);
+        m_code->selectModule(modName);
+        m_codeTabs->setCurrentWidget(m_code);
+        m_mainTabs->setCurrentWidget(m_designSplit);
+        setDirty(true);
+        return;
+    }
+    QListWidgetItem *it = list->currentItem();
+    if (!it) return;
+    QString name = it->data(Qt::UserRole).toString();
+    if (action == QLatin1String("edit")) {
+        QString mod = it->data(Qt::UserRole + 1).toString();
+        m_mainTabs->setCurrentWidget(m_designSplit);
+        m_codeTabs->setCurrentWidget(m_code);
+        m_code->selectModule(mod);
+        QStringList lines = m_code->editor()->toPlainText().split('\n');
+        for (int i = 0; i < lines.size(); ++i)
+            if (lines.at(i).contains(QRegExp(QStringLiteral("\\b%1\\s*\\(").arg(name))) || lines.at(i).trimmed().endsWith(name)) {
+                QTextCursor c(m_code->editor()->document()->findBlockByNumber(i));
+                m_code->editor()->setTextCursor(c);
+                m_code->editor()->setFocus();
+                break;
+            }
+        return;
+    }
+    runMacro(name);
 }

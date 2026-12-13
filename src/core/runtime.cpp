@@ -361,6 +361,14 @@ void AppRuntime::runBuiltinAction(QWidget *w, const WidgetItem &item)
             showReport(rb);
         } else if (action == QLatin1String("showForm")) showForm(item.prop("actionArg").toString());
         else if (action == QLatin1String("quit")) quit();
+        else if (action == QLatin1String("runMacro")) runMacro(item.prop("actionArg").toString());
+        else if (action == QLatin1String("rebuildSheets")) {
+            QStringList errors;
+            int n = SheetBuilder::rebuildAll(*m_db, &errors);
+            foreach (const QString &e, errors) reportError(QStringLiteral("Custom sheet ") + e);
+            print(QStringLiteral("Rebuilt %1 custom sheet(s)").arg(n));
+            if (m_binder) m_binder->refreshAll();
+        }
         else if (action == QLatin1String("exportAll")) {
             QString path = saveFile(QStringLiteral("Excel workbook (*.xlsx)"), m_project.name + QStringLiteral(".xlsx"));
             if (!path.isEmpty()) {
@@ -697,4 +705,15 @@ void RuntimeWindow::about()
                        QStringLiteral("<b>%1</b> %2<br>%3<br><br>Built with SuperGUIAppBuilder %4 (Qt %5).")
                            .arg(m_runtime->project().name.toHtmlEscaped(), m_runtime->project().version.toHtmlEscaped(),
                                 m_runtime->project().author.toHtmlEscaped(), QLatin1String(SGAB_VERSION), QString::fromLatin1(qVersion())));
+}
+
+bool AppRuntime::runMacro(const QString &name)
+{
+    if (!m_scripts) return false;
+    QString n = name.trimmed();
+    if (n.isEmpty()) { reportError(QStringLiteral("runMacro: no macro name")); return false; }
+    if (!m_scripts->hasFunction(n)) { reportError(QStringLiteral("Macro '%1' was not found (a Sub/function without parameters in any module)").arg(n)); return false; }
+    if (!m_scripts->callFunction(n)) return false;
+    if (m_binder) m_binder->refreshAll();
+    return true;
 }

@@ -287,6 +287,16 @@ ImportResult importSheet(Database &db, const SheetData &sheetIn, const ImportOpt
 
     const int headerRows = qBound(0, opts.headerRows, 5);
     int header = headerRows == 0 ? -1 : (opts.headerRow >= 0 ? opts.headerRow : detectHeaderRow(sheet));
+    if (opts.headerRow < 0 && headerRows > 1 && header >= 0) {
+        // auto-detection finds the header row closest to the data; a multi-row header ends there
+        auto hasNumber = [&sheet](int r) {
+            foreach (const QVariant &v, sheet.rows.value(r)) {
+                if (v.type() == QVariant::Double || v.type() == QVariant::Int || v.type() == QVariant::LongLong) return true;
+            }
+            return false;
+        };
+        while (header > 0 && hasNumber(header + headerRows - 1) && !hasNumber(header - 1)) --header;
+    }
     res.headerRow = header;
     const int firstData = header < 0 ? 0 : header + headerRows;
 

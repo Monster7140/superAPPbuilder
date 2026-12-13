@@ -646,3 +646,215 @@ function __sgabInvoke(f, args) {
     }
     return undefined;
 }
+
+// ------------------------------------------------------------------ Excel object model (VBA macros)
+// Worksheets("Budget").Range("A1").Value, Cells(r, c), ActiveSheet, UsedRange, End(xlUp)...
+// A worksheet is a tab of a Spreadsheet widget (Excel files shown in the GUI) or a database table
+// (imported sheets and custom sheets: row 1 = column titles, rows 2.. = records).
+var xlUp = -4162, xlDown = -4121, xlToLeft = -4159, xlToRight = -4161;
+var xlValues = -4163, xlFormulas = -4123, xlWhole = 1, xlPart = 2;
+var __activeSheet = null;
+
+function __colNum(c) {
+    if (typeof c === 'number') return c;
+    var s = String(c).toUpperCase(), n = 0;
+    if (/^\d+$/.test(s)) return Number(s);
+    for (var i = 0; i < s.length; i++) n = n * 26 + (s.charCodeAt(i) - 64);
+    return n;
+}
+function __colName(n) { var s = ''; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function __parseRef(ref) {
+    var m = /^\$?([A-Za-z]+)\$?(\d+)$/.exec(String(ref).trim());
+    if (!m) throw new Error('Invalid cell reference "' + ref + '"');
+    return { r: Number(m[2]), c: __colNum(m[1]) };
+}
+function __actionProp(obj, name, fn) {
+    // VBA calls methods without parentheses (rng.ClearContents): run on access, stay callable
+    Object.defineProperty(obj, name, { get: function () { fn.call(this); return function () {}; }, enumerable: false });
+}
+
+function __WidgetSheet(widget, index) { this.__w = widget; this.__i = index; }
+__WidgetSheet.prototype.__get = function (r, c) { return this.__w.cell(r, c, this.__i); };
+__WidgetSheet.prototype.__set = function (r, c, v) { this.__w.setCell(r, c, v, this.__i); };
+__WidgetSheet.prototype.__rows = function () { return Number(this.__w.rowCount(this.__i)); };
+__WidgetSheet.prototype.__cols = function () { return Number(this.__w.columnCount(this.__i)); };
+__WidgetSheet.prototype.__name = function () { return this.__w.sheets()[this.__i - 1]; };
+__WidgetSheet.prototype.__activate = function () { this.__w.selectSheet(this.__i); };
+
+function __TableSheet(table) { this.__t = table; this.__cache = null; }
+__TableSheet.prototype.__load = function () {
+    if (this.__cache) return this.__cache;
+    var cols = db.columns(this.__t).filter(function (c) { return String(c) !== '_id'; });
+    var q = 'SELECT "_id", ' + cols.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(', ') +
+            ' FROM "' + this.__t.replace(/"/g, '""') + '" ORDER BY "_id"';
+    var rows = db.table(q).rows, ids = [], data = [];
+    for (var i = 0; i < rows.length; i++) { ids.push(rows[i][0]); data.push(rows[i].slice(1)); }
+    this.__cache = { cols: cols, ids: ids, data: data };
+    return this.__cache;
+};
+__TableSheet.prototype.__get = function (r, c) {
+    var d = this.__load();
+    if (c < 1 || c > d.cols.length) return '';
+    if (r === 1) return d.cols[c - 1];
+    var row = d.data[r - 2];
+    return row ? (row[c - 1] === null ? '' : row[c - 1]) : '';
+};
+__TableSheet.prototype.__set = function (r, c, v) {
+    var d = this.__load();
+    if (r === 1) throw new Error('Row 1 of sheet "' + this.__t + '" holds the column titles');
+    if (c < 1 || c > d.cols.length) throw new Error('Sheet "' + this.__t + '" has no column ' + __colName(c));
+    var col = d.cols[c - 1], vals = {};
+    vals[col] = v;
+    while (d.ids.length < r - 1) {      // writing below the last record adds records
+        db.exec('INSERT INTO "' + this.__t.replace(/"/g, '""') + '" DEFAULT VALUES');
+        var id = db.scalar('SELECT MAX("_id") FROM "' + this.__t.replace(/"/g, '""') + '"');
+        d.ids.push(id);
+        d.data.push(d.cols.map(function () { return null; }));
+    }
+    db.update(this.__t, vals, '"_id" = ?', [d.ids[r - 2]]);
+    d.data[r - 2][c - 1] = v;
+};
+__TableSheet.prototype.__rows = function () { var d = this.__load(); return d.data.length + 1; };
+__TableSheet.prototype.__cols = function () { return this.__load().cols.length; };
+__TableSheet.prototype.__name = function () { return this.__t; };
+__TableSheet.prototype.__activate = function () {};
+
+function Worksheet(backend) { this.__b = backend; }
+Worksheet.prototype.Range = function (a, b) {
+    if (a instanceof __Range) return b instanceof __Range ? new __Range(this, a.__r1, a.__c1, b.__r2, b.__c2) : a;
+    var parts = String(a).split(':'), p1 = __parseRef(parts[0]), p2 = parts.length > 1 ? __parseRef(parts[1]) : (b !== undefined ? __parseRef(b) : p1);
+    return new __Range(this, Math.min(p1.r, p2.r), Math.min(p1.c, p2.c), Math.max(p1.r, p2.r), Math.max(p1.c, p2.c));
+};
+Worksheet.prototype.Cells = function (r, c) {
+    if (r === undefined) return this.UsedRange;
+    return new __Range(this, Number(r), __colNum(c), Number(r), __colNum(c));
+};
+Object.defineProperty(Worksheet.prototype, 'Name', { get: function () { return this.__b.__name(); } });
+Object.defineProperty(Worksheet.prototype, 'UsedRange', { get: function () {
+    return new __Range(this, 1, 1, Math.max(1, this.__b.__rows()), Math.max(1, this.__b.__cols()));
+} });
+Object.defineProperty(Worksheet.prototype, 'Rows', { get: function () { return { Count: 1048576 }; } });
+Object.defineProperty(Worksheet.prototype, 'Columns', { get: function () { return { Count: 16384 }; } });
+__actionProp(Worksheet.prototype, 'Activate', function () { __activeSheet = this; this.__b.__activate(); });
+__actionProp(Worksheet.prototype, 'Select', function () { __activeSheet = this; this.__b.__activate(); });
+__actionProp(Worksheet.prototype, 'Calculate', function () {});
+Worksheet.prototype.toString = function () { return this.Name; };
+
+function __Range(ws, r1, c1, r2, c2) { this.__ws = ws; this.__r1 = r1; this.__c1 = c1; this.__r2 = r2; this.__c2 = c2; }
+__Range.prototype.__single = function () { return this.__r1 === this.__r2 && this.__c1 === this.__c2; };
+Object.defineProperty(__Range.prototype, 'Value', {
+    get: function () {
+        var b = this.__ws.__b;
+        if (this.__single()) return b.__get(this.__r1, this.__c1);
+        var out = [];
+        for (var r = this.__r1; r <= this.__r2; r++) { var row = []; for (var c = this.__c1; c <= this.__c2; c++) row.push(b.__get(r, c)); out.push(row); }
+        return out;
+    },
+    set: function (v) {
+        var b = this.__ws.__b;
+        for (var r = this.__r1; r <= this.__r2; r++)
+            for (var c = this.__c1; c <= this.__c2; c++) {
+                var x = v;
+                if (__isArray(v)) { var row = __isArray(v[0]) ? v[r - this.__r1] : v; x = row === undefined ? '' : (__isArray(v[0]) ? row[c - this.__c1] : row[c - this.__c1]); }
+                b.__set(r, c, x === undefined ? '' : x);
+            }
+    }
+});
+Object.defineProperty(__Range.prototype, 'Value2', Object.getOwnPropertyDescriptor(__Range.prototype, 'Value'));
+Object.defineProperty(__Range.prototype, 'Formula', Object.getOwnPropertyDescriptor(__Range.prototype, 'Value'));
+Object.defineProperty(__Range.prototype, 'Text', { get: function () { var v = this.Value; return v === null || v === undefined ? '' : String(v); } });
+Object.defineProperty(__Range.prototype, 'Row', { get: function () { return this.__r1; } });
+Object.defineProperty(__Range.prototype, 'Column', { get: function () { return this.__c1; } });
+Object.defineProperty(__Range.prototype, 'Count', { get: function () { return (this.__r2 - this.__r1 + 1) * (this.__c2 - this.__c1 + 1); } });
+Object.defineProperty(__Range.prototype, 'Rows', { get: function () { var s = this; return { Count: s.__r2 - s.__r1 + 1 }; } });
+Object.defineProperty(__Range.prototype, 'Columns', { get: function () { var s = this; return { Count: s.__c2 - s.__c1 + 1 }; } });
+Object.defineProperty(__Range.prototype, 'Address', { get: function () {
+    var a = '$' + __colName(this.__c1) + '$' + this.__r1;
+    return this.__single() ? a : a + ':$' + __colName(this.__c2) + '$' + this.__r2;
+} });
+Object.defineProperty(__Range.prototype, 'Worksheet', { get: function () { return this.__ws; } });
+Object.defineProperty(__Range.prototype, 'Font', { get: function () { return {}; } });       // formatting is accepted and ignored
+Object.defineProperty(__Range.prototype, 'Interior', { get: function () { return {}; } });
+Object.defineProperty(__Range.prototype, '__items', { get: function () {
+    var out = [];
+    for (var r = this.__r1; r <= this.__r2; r++) for (var c = this.__c1; c <= this.__c2; c++) out.push(new __Range(this.__ws, r, c, r, c));
+    return out;
+} });
+__Range.prototype.Cells = function (r, c) {
+    if (r === undefined) return this;
+    if (c === undefined) { var w = this.__c2 - this.__c1 + 1, i = Number(r) - 1; return new __Range(this.__ws, this.__r1 + Math.floor(i / w), this.__c1 + i % w, this.__r1 + Math.floor(i / w), this.__c1 + i % w); }
+    var rr = this.__r1 + Number(r) - 1, cc = this.__c1 + __colNum(c) - 1;
+    return new __Range(this.__ws, rr, cc, rr, cc);
+};
+__Range.prototype.Offset = function (r, c) {
+    r = Number(r || 0); c = Number(c || 0);
+    return new __Range(this.__ws, this.__r1 + r, this.__c1 + c, this.__r2 + r, this.__c2 + c);
+};
+__Range.prototype.Resize = function (rows, cols) {
+    return new __Range(this.__ws, this.__r1, this.__c1, this.__r1 + Number(rows || (this.__r2 - this.__r1 + 1)) - 1, this.__c1 + Number(cols || (this.__c2 - this.__c1 + 1)) - 1);
+};
+__Range.prototype.End = function (dir) {
+    var b = this.__ws.__b, r = this.__r1, c = this.__c1, maxR = Math.max(1, b.__rows()), maxC = Math.max(1, b.__cols());
+    function empty(rr, cc) { var v = b.__get(rr, cc); return v === null || v === undefined || v === ''; }
+    if (dir === xlUp) { r = Math.min(r, maxR + 1); if (r > 1) r--; while (r > 1 && empty(r, c)) r--; }
+    else if (dir === xlDown) { while (r < maxR && !empty(r + 1, c)) r++; }
+    else if (dir === xlToLeft) { c = Math.min(c, maxC + 1); if (c > 1) c--; while (c > 1 && empty(r, c)) c--; }
+    else if (dir === xlToRight) { while (c < maxC && !empty(r, c + 1)) c++; }
+    return new __Range(this.__ws, r, c, r, c);
+};
+__actionProp(__Range.prototype, 'ClearContents', function () { this.Value = ''; });
+__actionProp(__Range.prototype, 'Clear', function () { this.Value = ''; });
+__actionProp(__Range.prototype, 'Select', function () {});
+__actionProp(__Range.prototype, 'Activate', function () {});
+__actionProp(__Range.prototype, 'AutoFit', function () {});
+__Range.prototype.valueOf = function () { var v = this.Value; return __isArray(v) ? String(v) : v; };
+__Range.prototype.toString = function () { return this.Text; };
+
+function __spreadsheets() {
+    var out = [], names = app.widgets();
+    for (var i = 0; i < names.length; i++) { var w = app.widget(names[i]); if (w && w.type === 'Spreadsheet') out.push(w); }
+    return out;
+}
+function Worksheets(which) {
+    var sheets = __spreadsheets();
+    if (typeof which === 'number') {
+        if (sheets.length && which >= 1 && which <= sheets[0].sheets().length) return new Worksheet(new __WidgetSheet(sheets[0], which));
+        var tables = db.tables();
+        if (which >= 1 && which <= tables.length) return new Worksheet(new __TableSheet(tables[which - 1]));
+        throw new Error('Worksheets(' + which + '): no such sheet');
+    }
+    var name = String(which), lower = name.toLowerCase();
+    for (var s = 0; s < sheets.length; s++) {
+        var tabs = sheets[s].sheets();
+        for (var t = 0; t < tabs.length; t++) {
+            var tab = String(tabs[t]).toLowerCase();
+            if (tab === lower || tab.split(' / ').pop() === lower) return new Worksheet(new __WidgetSheet(sheets[s], t + 1));
+        }
+    }
+    var all = db.tables();
+    for (var k = 0; k < all.length; k++) if (String(all[k]).toLowerCase() === lower) return new Worksheet(new __TableSheet(String(all[k])));
+    throw new Error('Worksheet "' + name + '" not found (no Spreadsheet tab or table with that name)');
+}
+var Sheets = Worksheets;
+function __activeWorksheet() {
+    if (__activeSheet) return __activeSheet;
+    var sheets = __spreadsheets();
+    for (var i = 0; i < sheets.length; i++) {
+        var idx = Number(sheets[i].currentIndex);
+        if (sheets[i].sheets().length) return new Worksheet(new __WidgetSheet(sheets[i], (idx >= 0 ? idx : 0) + 1));
+    }
+    throw new Error('ActiveSheet: there is no Spreadsheet widget with a sheet (use Worksheets("name") for tables)');
+}
+(function (g) {
+    Object.defineProperty(g, 'ActiveSheet', { get: __activeWorksheet, configurable: true });
+    var wb = { Worksheets: Worksheets, Sheets: Worksheets };
+    Object.defineProperty(wb, 'ActiveSheet', { get: __activeWorksheet });
+    Object.defineProperty(wb, 'Name', { get: function () { return app.name(); } });
+    g.ThisWorkbook = wb;
+    g.ActiveWorkbook = wb;
+    g.Application = { Run: function (n) { return app.runMacro(n); }, ScreenUpdating: true, DisplayAlerts: true, EnableEvents: true, Calculation: 0,
+                      Worksheets: Worksheets, Sheets: Worksheets, ThisWorkbook: wb, ActiveWorkbook: wb };
+    Object.defineProperty(g.Application, 'ActiveSheet', { get: __activeWorksheet });
+})(this);
+function Range(a, b) { return __activeWorksheet().Range(a, b); }
+function Cells(r, c) { return __activeWorksheet().Cells(r, c); }

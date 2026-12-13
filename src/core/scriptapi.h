@@ -44,6 +44,9 @@ public:
     Q_INVOKABLE bool setProperty(const QVariant &widget, const QVariant &property, const QVariant &value);
     Q_INVOKABLE QVariant getProperty(const QVariant &widget, const QVariant &property);
     Q_INVOKABLE QVariant widgetTypes();
+    Q_INVOKABLE bool runMacro(const QVariant &name);
+    Q_INVOKABLE bool RunMacro(const QVariant &name) { return runMacro(name); }
+    Q_INVOKABLE bool Run(const QVariant &name) { return runMacro(name); }
     Q_INVOKABLE QVariant properties(const QVariant &widgetOrType);
 private:
     AppRuntime *m_rt;
@@ -176,6 +179,7 @@ class WidgetProxy : public QObject {
     Q_PROPERTY(QVariant Items READ getItems WRITE setItems)
     Q_PROPERTY(QVariant Title READ getTitle WRITE setTitle)
     Q_PROPERTY(QVariant Caption READ getText WRITE setText)
+    Q_PROPERTY(QVariant caption READ getText WRITE setText)
     // Geometry and appearance as properties (any other designer property: w.set("name", value))
     Q_PROPERTY(QVariant x READ getX WRITE setX)
     Q_PROPERTY(QVariant y READ getY WRITE setY)

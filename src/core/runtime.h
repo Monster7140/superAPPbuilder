@@ -59,6 +59,7 @@ public:
 
     void print(const QString &text);
     void reportError(const QString &text);
+    bool runMacro(const QString &name);    // runs a Sub / function without parameters by name
     void message(const QString &text, const QString &title = QString());
     bool confirm(const QString &text, const QString &title = QString());
     QString input(const QString &prompt, const QString &def = QString(), const QString &title = QString(), bool *ok = 0);

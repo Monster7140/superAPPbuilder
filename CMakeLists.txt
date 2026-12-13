@@ -58,6 +58,7 @@ set(IDE_SOURCES
   src/ide/codeeditor.cpp
   src/ide/codepanel.cpp
   src/ide/layoutcodepanel.cpp
+  src/ide/sheetbuilderdialog.cpp
   src/ide/datapanel.cpp
   src/ide/importdialog.cpp
   src/ide/exportexedialog.cpp

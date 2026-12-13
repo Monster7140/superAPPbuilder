@@ -17,6 +17,9 @@
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTreeWidget>
+#include <QGridLayout>
+#include <QSpinBox>
+#include <QCheckBox>
 #include <QVBoxLayout>
 
 enum { ColSheet = 0, ColTable, ColHeader, ColRows };
@@ -71,6 +74,50 @@ ImportDialog::ImportDialog(Database *db, QWidget *parent) : QDialog(parent), m_d
     ol->addWidget(m_prefix);
     ol->addStretch(1);
     l->addWidget(opts);
+
+    // layouts that are not a plain table: titles, merged cells, multi-row headers, notes, many files
+    QGroupBox *lay = new QGroupBox(tr("Sheet layout"), this);
+    QGridLayout *gl = new QGridLayout(lay);
+    m_range = new QLineEdit(lay);
+    m_range->setPlaceholderText(tr("e.g. B4:H200 or B4 (empty = whole sheet)"));
+    m_range->setToolTip(tr("Only read this block of cells; the header is detected inside it"));
+    m_headerRows = new QSpinBox(lay);
+    m_headerRows->setRange(0, 4);
+    m_headerRows->setValue(1);
+    m_headerRows->setToolTip(tr("Rows that form the header. 2 joins e.g. '2024' above 'Q1' into 2024_Q1; 0 = no header (columns A, B, C...)"));
+    m_fillMerged = new QCheckBox(tr("Fill merged cells"), lay);
+    m_fillMerged->setChecked(true);
+    m_fillMerged->setToolTip(tr("A merged cell's value is copied into every cell it covers (e.g. a region merged over 5 rows)"));
+    m_skipEmptyCols = new QCheckBox(tr("Skip empty columns"), lay);
+    m_skipEmptyCols->setChecked(true);
+    m_stopBlank = new QCheckBox(tr("Stop at first blank row"), lay);
+    m_stopBlank->setToolTip(tr("Ignore notes or a second table below the first blank row"));
+    m_sourceCols = new QCheckBox(tr("Add _file and _sheet columns"), lay);
+    m_combine = new QCheckBox(tr("Combine all ticked sheets (any files) into one table:"), lay);
+    m_combine->setToolTip(tr("Rows of every ticked sheet are appended into one table; new columns are added as needed"));
+    m_combineTable = new QLineEdit(QStringLiteral("Combined"), lay);
+    m_combineTable->setMaximumWidth(180);
+    gl->addWidget(new QLabel(tr("Cell range"), lay), 0, 0);
+    gl->addWidget(m_range, 0, 1);
+    gl->addWidget(new QLabel(tr("Header rows"), lay), 0, 2);
+    gl->addWidget(m_headerRows, 0, 3);
+    gl->addWidget(m_fillMerged, 0, 4);
+    gl->addWidget(m_skipEmptyCols, 0, 5);
+    gl->addWidget(m_stopBlank, 1, 0, 1, 2);
+    gl->addWidget(m_sourceCols, 1, 2, 1, 2);
+    QHBoxLayout *cl = new QHBoxLayout;
+    cl->addWidget(m_combine);
+    cl->addWidget(m_combineTable);
+    cl->addStretch(1);
+    gl->addLayout(cl, 1, 4, 1, 2);
+    l->addWidget(lay);
+    connect(m_range, SIGNAL(editingFinished()), this, SLOT(optionsChanged()));
+    connect(m_headerRows, SIGNAL(valueChanged(int)), this, SLOT(optionsChanged()));
+    connect(m_fillMerged, SIGNAL(toggled(bool)), this, SLOT(optionsChanged()));
+    connect(m_skipEmptyCols, SIGNAL(toggled(bool)), this, SLOT(optionsChanged()));
+    connect(m_stopBlank, SIGNAL(toggled(bool)), this, SLOT(optionsChanged()));
+    connect(m_combine, &QCheckBox::toggled, this, [this](bool on) { m_combineTable->setEnabled(on); m_sourceCols->setChecked(on || m_sourceCols->isChecked()); });
+    m_combineTable->setEnabled(false);
 
     QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     bb->button(QDialogButtonBox::Ok)->setText(tr("Import"));
@@ -172,9 +219,34 @@ void ImportDialog::onItemChanged(QTreeWidgetItem *item, int column)
     m_updating = false;
 }
 
-void ImportDialog::showPreview(const SheetData *sheet, int headerRow)
+ImportOptions ImportDialog::options() const
+{
+    ImportOptions o;
+    o.range = m_range->text().trimmed();
+    o.headerRows = m_headerRows->value();
+    o.fillMerged = m_fillMerged->isChecked();
+    o.skipEmptyColumns = m_skipEmptyCols->isChecked();
+    o.stopAtBlankRow = m_stopBlank->isChecked();
+    o.addSourceColumns = m_sourceCols->isChecked();
+    o.replace = m_replace->isChecked();
+    return o;
+}
+
+void ImportDialog::optionsChanged()
+{
+    onCurrentChanged();
+}
+
+void ImportDialog::showPreview(const SheetData *original, int headerRow)
 {
     m_preview->clear();
+    SheetData prepared;
+    const SheetData *sheet = original;
+    if (original) {
+        prepared = Importer::prepareSheet(*original, options());
+        sheet = &prepared;
+        if (!m_range->text().trimmed().isEmpty()) headerRow = Importer::detectHeaderRow(prepared);
+    }
     if (!sheet) { m_preview->setRowCount(0); m_preview->setColumnCount(0); m_info->setText(tr("Preview")); return; }
     const int rows = qMin(sheet->rows.size(), 200);
     const int cols = sheet->columnCount();
@@ -205,6 +277,31 @@ void ImportDialog::accept()
     m_results.clear();
     QStringList report, errors;
     QApplication::setOverrideCursor(Qt::WaitCursor);
+    if (m_combine->isChecked()) {
+        QList<Importer::SheetRef> refs;
+        for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *f = m_tree->topLevelItem(i);
+            for (int j = 0; j < f->childCount(); ++j)
+                if (f->child(j)->checkState(0) == Qt::Checked && sheetFor(f->child(j))) {
+                    Importer::SheetRef r;
+                    r.file = f->data(0, Qt::UserRole).toString();
+                    r.sheet = sheetFor(f->child(j))->name;
+                    refs << r;
+                }
+        }
+        QString err;
+        ImportOptions o = options();
+        QString table = m_prefix->text().trimmed() + Importer::sanitizeName(m_combineTable->text(), QStringLiteral("Combined"));
+        m_results = Importer::importCombined(*m_db, refs, table, o, &err);
+        QApplication::restoreOverrideCursor();
+        if (refs.isEmpty()) { QMessageBox::information(this, tr("Import"), tr("Nothing selected.")); return; }
+        foreach (const ImportResult &r, m_results) if (!r.ok()) errors << r.sheet + ": " + r.error;
+        if (!err.isEmpty()) errors << err;
+        m_db->notifyChanged();
+        if (!errors.isEmpty()) QMessageBox::warning(this, tr("Import finished with errors"), errors.join('\n'));
+        QDialog::accept();
+        return;
+    }
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
         QTreeWidgetItem *f = m_tree->topLevelItem(i);
         QString path = f->data(0, Qt::UserRole).toString();
@@ -213,8 +310,8 @@ void ImportDialog::accept()
             if (it->checkState(0) != Qt::Checked) continue;
             const SheetData *sh = sheetFor(it);
             if (!sh) continue;
-            ImportOptions o;
-            o.headerRow = it->data(ColHeader, Qt::UserRole).toInt();
+            ImportOptions o = options();
+            o.headerRow = m_range->text().trimmed().isEmpty() ? it->data(ColHeader, Qt::UserRole).toInt() : -1;
             o.tableName = m_prefix->text().trimmed() + it->text(ColTable);
             o.replace = m_replace->isChecked();
             ImportResult r = Importer::importSheet(*m_db, *sh, o, path);
