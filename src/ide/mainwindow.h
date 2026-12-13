@@ -1,5 +1,6 @@
 #pragma once
 #include "project.h"
+#include "appspec.h"
 #include <QMainWindow>
 #include <QPointer>
 #include "runtime.h"
@@ -8,6 +9,7 @@ class CodePanel;
 class LayoutCodePanel;
 class DataPanel;
 class AiPanel;
+class AiDesignerDialog;
 class Database;
 class DesignerCanvas;
 class PropertyEditor;
@@ -44,6 +46,12 @@ public:
     void showFormTab(const QString &formName);
     void setDesignSplit(int designer, int code);
 
+    // AI app designer: adds (or replaces) a form and its code module; undoable as one step.
+    bool applyAiDesign(const AppSpec::Compiled &design, const QString &language, const QString &replacingForm, QString *error = 0);
+    bool undoAiDesign();
+    bool canUndoAiDesign() const { return !m_aiUndo.isEmpty(); }
+    AiDesignerDialog *aiDesigner();                 // created on first use
+
 public slots:
     void newProject();
     void openProjectDialog();
@@ -61,6 +69,7 @@ public slots:
     void editHandler(const QString &widget, const QString &event);
     bool applyLayoutCode();
     void showMacros();
+    void showAiDesigner();                       // for the current form when it was made by the AI, else a new form
     QDialog *buildMacrosDialog();          // the Macros window (not shown)
     void showMacroCode(const QString &module, const QString &name);
     bool runMacro(const QString &name);          // designer <- layout code
@@ -129,6 +138,8 @@ private:
     QLabel *m_statusDb;
     QMenu *m_recentMenu;
 
+    QList<QByteArray> m_aiUndo;                  // whole projects (forms + scripts) before each applied AI design
+    AiDesignerDialog *m_aiDesigner = 0;
     QList<QByteArray> m_undo;
     int m_undoIndex = -1;
 

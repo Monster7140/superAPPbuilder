@@ -46,6 +46,8 @@ set(CORE_SOURCES
   src/core/codeconverter.cpp
   src/core/aiassistant.cpp
   src/core/aipanel.cpp
+  src/core/appspec.cpp
+  src/core/appdesigner.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
@@ -67,6 +69,7 @@ set(IDE_SOURCES
   src/ide/importdialog.cpp
   src/ide/exportexedialog.cpp
   src/ide/snippets.cpp
+  src/ide/aidesignerdialog.cpp
 )
 
 if(SGAB_BUILD_IDE)
@@ -104,5 +107,10 @@ if(SGAB_BUILD_TESTS)
     target_compile_definitions(sgab_ide_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     add_test(NAME sgab_ide_tests COMMAND sgab_ide_tests)
     set_tests_properties(sgab_ide_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_executable(sgab_aidesigner_tests tests/test_aidesigner.cpp)
+    target_link_libraries(sgab_aidesigner_tests PRIVATE sgab_ide Qt5::Test)
+    target_compile_definitions(sgab_aidesigner_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    add_test(NAME sgab_aidesigner_tests COMMAND sgab_aidesigner_tests)
+    set_tests_properties(sgab_aidesigner_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   endif()
 endif()

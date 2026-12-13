@@ -1,0 +1,85 @@
+#pragma once
+// AI app designer: builds and changes forms from plain-language requests ("a form to add new
+// customers with name and city, and a list of them below"), for people who do not program.
+//
+// With the offline AI pack (see aiassistant.h; the same llama-server engine and settings as the
+// data assistant) a local model writes an app spec (appspec.h), forced into the spec's JSON schema
+// by a grammar. Without a model (weak PC, AI turned off, no AI pack) the built-in planner below
+// understands the common requests itself. Either way the spec is checked and repaired against the
+// real widgets, tables and columns by AppSpec::compile(), so the result always works.
+#include "appspec.h"
+#include "aiassistant.h"
+
+#include <QJsonObject>
+#include <QObject>
+#include <QPointer>
+#include <QStringList>
+
+class Database;
+
+struct DesignResult {
+    bool ok = false;
+    QString request;
+    QString reply;                 // what the designer says to the user
+    QStringList understood;        // spelling it fixed: "custmer -> Customers"
+    AppSpec::Compiled compiled;    // the form, its code and the repaired spec
+    QString engine;                // "ai" (local model) or "builtin" (planner)
+    QString note;                  // e.g. why the built-in planner was used instead of the model
+    double seconds = 0;
+};
+
+namespace AppPlanner {
+// Builds a new spec from a request, or changes `current` when it is not empty.
+// reply: one friendly sentence; understood: spelling fixes. Needs no model.
+QJsonObject plan(const QString &request, const QJsonObject &current, Database *db, const Project &project,
+                 QString *reply, QStringList *understood);
+// Example requests that fit the data (shown as buttons for people who do not know what to ask).
+QStringList examples(Database *db);
+}
+
+class AppDesigner : public QObject {
+    Q_OBJECT
+public:
+    explicit AppDesigner(Database *db, QObject *parent = 0);
+
+    void setDatabase(Database *db) { m_db = db; m_catalogValid = false; }
+    void setProject(const Project *p) { m_project = p; }
+    // Start a conversation: about a new form (empty spec) or about an existing form.
+    void start(const QJsonObject &spec = QJsonObject(), const QString &formName = QString());
+    QJsonObject currentSpec() const { return m_spec; }
+    QString formName() const { return m_formName; }
+    const QList<DesignResult> &history() const { return m_history; }
+    bool undoLast();               // back to the spec before the last request
+
+    // Which engine: the local model when the AI pack is usable and allowed, else the built-in planner.
+    void setSetup(const AiSetup &s) { m_setup = s; }
+    const AiSetup &setup() const { return m_setup; }
+    void setUseModel(bool on) { m_useModel = on; }
+    bool modelAvailable() const { return m_useModel && m_setup.usable(); }
+    void setEngine(AiEngine *e) { m_engine = e; }
+
+    DesignResult request(const QString &text);
+
+    // The messages sent to the model (for tests and the "how it works" view).
+    QJsonArray modelMessages(const QString &text);
+
+signals:
+    void progress(const QString &text);
+
+private:
+    DesignResult viaModel(const QString &text, QString *error);
+    const AiCatalog &catalog();
+
+    QPointer<Database> m_db;
+    const Project *m_project = 0;
+    Project m_emptyProject;
+    QJsonObject m_spec;
+    QString m_formName;
+    QList<QJsonObject> m_specHistory;
+    QList<DesignResult> m_history;
+    AiSetup m_setup;
+    bool m_useModel = true;
+    AiEngine *m_engine = 0;
+    AiCatalog m_catalog;
+    bool m_catalogValid = false;
+};

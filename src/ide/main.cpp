@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "aidesignerdialog.h"
 #include "scripthost.h"
 #include "layoutcodepanel.h"
 #include "sheetbuilderdialog.h"
@@ -19,6 +20,10 @@
 #include "runtime.h"
 
 #include <QApplication>
+#include <QAbstractButton>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QSpinBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QFileInfo>
@@ -218,6 +223,59 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
             }
         }
         w.discardChanges();   // the conversion was only for the screenshots
+    }
+
+    // AI app designer: a form described in plain words (with typos), refined by chat, tried and applied
+    {
+        AiDesignerDialog *d = w.aiDesigner();
+        d->resize(1560, 920);
+        d->setCodeLanguage(QStringLiteral("javascript"));
+        d->show();
+        d->startFor(QString());
+        QApplication::processEvents();
+        save(d->grab().toImage(), dir, QStringLiteral("ai_designer_start.png"));
+        d->send(QStringLiteral("form to add new custmers with name, city, segment and credit limt, name is requird, and a list of them with serch"));
+        d->send(QStringLiteral("add a delete buton"));
+        d->tabs()->setCurrentIndex(0);
+        QApplication::processEvents();
+        save(d->grab().toImage(), dir, QStringLiteral("ai_designer.png"));
+        d->tabs()->setCurrentIndex(1);
+        QApplication::processEvents();
+        save(d->grab().toImage(), dir, QStringLiteral("ai_designer_explain.png"));
+        d->tabs()->setCurrentIndex(2);
+        QApplication::processEvents();
+        save(d->grab().toImage(), dir, QStringLiteral("ai_designer_code.png"));
+        // try it on a copy of the data: type a customer and press Save
+        if (RuntimeWindow *rw = d->tryIt()) {
+            rw->resize(1100, 760);
+            QApplication::processEvents();
+            if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("txtCustomer"))) e->setText(QStringLiteral("Contoso Ltd"));
+            if (QComboBox *c = rw->findChild<QComboBox *>(QStringLiteral("cboCity"))) c->setEditText(QStringLiteral("Lisbon"));
+            if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("txtCity"))) e->setText(QStringLiteral("Lisbon"));
+            if (QSpinBox *sp = rw->findChild<QSpinBox *>(QStringLiteral("spnCreditLimit"))) sp->setValue(25000);
+            if (QAbstractButton *b = rw->findChild<QAbstractButton *>(QStringLiteral("btnSave"))) b->click();
+            QApplication::processEvents();
+            if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("searchSearch"))) e->setText(QStringLiteral("Contoso"));
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("ai_try_it.png"));
+            rw->close();
+        }
+        // a dashboard, then a change by chat
+        d->startFor(QString());
+        d->send(QStringLiteral("sales dashbord with totl amount and a chart by regoin"));
+        d->send(QStringLiteral("make the chart a pie"));
+        d->tabs()->setCurrentIndex(0);
+        QApplication::processEvents();
+        save(d->grab().toImage(), dir, QStringLiteral("ai_dashboard.png"));
+        if (d->apply()) {
+            d->hide();
+            w.setDesignSplit(560, 300);
+            QApplication::processEvents();
+            save(w.grab().toImage(), dir, QStringLiteral("ai_applied.png"));
+            w.undoAiDesign();
+        }
+        d->close();
+        w.discardChanges();
     }
     return 0;
 }
