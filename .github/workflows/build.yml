@@ -1,0 +1,96 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (Qt 5.15, tests + screenshots + exported app)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qtbase5-dev qtdeclarative5-dev libqt5sql5-sqlite cmake g++ python3 fonts-dejavu-core
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j4
+      - name: Unit + designer tests
+        run: cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
+      - name: Screenshots
+        run: |
+          mkdir -p shots/work && cp examples/sales_manager.* shots/work/
+          QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --screenshots shots shots/work/sales_manager.sgab
+      - name: Export the example as a stand-alone app and start it
+        run: |
+          QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab out/SalesManager
+          QT_QPA_PLATFORM=offscreen out/SalesManager --screenshot shots/exported_app.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-linux
+          path: shots/*.png
+
+  linux-qt59:
+    name: Linux (Qt 5.9, API compatibility)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.9.9'
+          host: linux
+          target: desktop
+          arch: gcc_64
+      - name: Build and test
+        run: |
+          sudo apt-get install -y libxkbcommon-x11-0 libgl1-mesa-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+          cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
+
+  windows:
+    name: Windows (Qt 5.15 MSVC, packaged .exe)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: windows
+          target: desktop
+          arch: win64_msvc2019_64
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure
+        run: cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Tests
+        run: |
+          cd build
+          $env:QT_QPA_PLATFORM = "offscreen"
+          ctest --output-on-failure
+      - name: Package (offline-ready folder with Qt runtime)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/SuperGUIAppBuilder.exe dist/
+          Copy-Item build/sgab_player.exe dist/
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist/SuperGUIAppBuilder.exe
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist/sgab_player.exe
+          Copy-Item -Recurse examples dist/examples
+          Copy-Item README.md dist/
+          $env:QT_QPA_PLATFORM = "offscreen"
+          dist/SuperGUIAppBuilder.exe --export-exe dist/examples/sales_manager.sgab out/SalesManager.exe | Out-Host
+          Get-ChildItem out | Out-Host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SuperGUIAppBuilder-windows-x64
+          path: dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalesManager-example-exe-windows-x64
+          path: out

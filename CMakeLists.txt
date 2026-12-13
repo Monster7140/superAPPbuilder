@@ -1,0 +1,91 @@
+cmake_minimum_required(VERSION 3.5)
+project(SuperGUIAppBuilder VERSION 1.0.0 LANGUAGES CXX)
+
+# Qt 5.7 or newer (Qt 5.7 .. 5.15 are supported; the code base sticks to the Qt 5.7 API).
+set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_INCLUDE_CURRENT_DIR ON)
+
+option(SGAB_BUILD_TESTS "Build unit tests" ON)
+option(SGAB_BUILD_IDE "Build the IDE and the runtime player" ON)
+
+find_package(Qt5 5.7 REQUIRED COMPONENTS Core Gui Widgets Sql Qml PrintSupport)
+
+if(MSVC)
+  add_compile_options(/W3 /utf-8)
+else()
+  add_compile_options(-Wall -Wextra -Wno-unused-parameter)
+endif()
+add_definitions(-DQT_DEPRECATED_WARNINGS -DSGAB_VERSION="${PROJECT_VERSION}")
+
+set(CORE_SOURCES
+  src/core/zip.cpp
+  src/core/xlsx.cpp
+  src/core/csv.cpp
+  src/core/database.cpp
+  src/core/importer.cpp
+  src/core/analyzer.cpp
+  src/core/project.cpp
+  src/core/widgetregistry.cpp
+  src/core/widgetfactory.cpp
+  src/core/chartwidget.cpp
+  src/core/databinder.cpp
+  src/core/transpiler.cpp
+  src/core/scriptapi.cpp
+  src/core/scripthost.cpp
+  src/core/pythonbridge.cpp
+  src/core/report.cpp
+  src/core/runtime.cpp
+  src/core/payload.cpp
+  src/core/compat.h
+  src/resources/resources.qrc
+)
+
+add_library(sgab_core STATIC ${CORE_SOURCES})
+target_include_directories(sgab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+target_link_libraries(sgab_core PUBLIC Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql Qt5::Qml Qt5::PrintSupport)
+
+set(IDE_SOURCES
+  src/ide/mainwindow.cpp
+  src/ide/designercanvas.cpp
+  src/ide/widgetpalette.cpp
+  src/ide/propertyeditor.cpp
+  src/ide/codeeditor.cpp
+  src/ide/codepanel.cpp
+  src/ide/datapanel.cpp
+  src/ide/importdialog.cpp
+  src/ide/exportexedialog.cpp
+  src/ide/snippets.cpp
+)
+
+if(SGAB_BUILD_IDE)
+add_library(sgab_ide STATIC ${IDE_SOURCES})
+target_include_directories(sgab_ide PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/ide)
+target_link_libraries(sgab_ide PUBLIC sgab_core)
+
+add_executable(SuperGUIAppBuilder WIN32 src/ide/main.cpp)
+target_link_libraries(SuperGUIAppBuilder PRIVATE sgab_ide)
+
+# The runtime player: the user's app is this binary plus an appended project payload.
+add_executable(sgab_player WIN32 src/player/main.cpp)
+target_link_libraries(sgab_player PRIVATE sgab_core)
+endif()
+
+if(SGAB_BUILD_TESTS)
+  find_package(Qt5 5.7 REQUIRED COMPONENTS Test)
+  enable_testing()
+  add_executable(sgab_tests tests/test_main.cpp)
+  target_link_libraries(sgab_tests PRIVATE sgab_core Qt5::Test)
+  target_compile_definitions(sgab_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+  add_test(NAME sgab_tests COMMAND sgab_tests)
+  set_tests_properties(sgab_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(SGAB_BUILD_IDE)
+    add_executable(sgab_ide_tests tests/test_ide.cpp)
+    target_link_libraries(sgab_ide_tests PRIVATE sgab_ide Qt5::Test)
+    target_compile_definitions(sgab_ide_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    add_test(NAME sgab_ide_tests COMMAND sgab_ide_tests)
+    set_tests_properties(sgab_ide_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
+endif()

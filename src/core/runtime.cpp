@@ -1,0 +1,539 @@
+#include "runtime.h"
+#ifndef SGAB_VERSION
+#define SGAB_VERSION "1.0.0"
+#endif
+#include "chartwidget.h"
+#include "databinder.h"
+#include "importer.h"
+#include "scripthost.h"
+#include "widgetfactory.h"
+#include "xlsx.h"
+
+#include <QAbstractButton>
+#include <QApplication>
+#include <QCalendarWidget>
+#include <QCheckBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QDateEdit>
+#include <QDockWidget>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QMouseEvent>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QScrollArea>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QTabBar>
+#include <QTableView>
+#include <QVBoxLayout>
+
+namespace {
+class ClickFilter : public QObject {
+public:
+    ClickFilter(QObject *parent, const std::function<void()> &cb) : QObject(parent), m_cb(cb) {}
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() == QEvent::MouseButtonRelease) m_cb();
+        return QObject::eventFilter(o, e);
+    }
+private:
+    std::function<void()> m_cb;
+};
+}
+
+AppRuntime::AppRuntime(const Project &project, QObject *parent)
+    : QObject(parent), m_project(project), m_db(new Database(this))
+{
+    m_report.setDatabase(m_db);
+    m_report.setTitle(project.name + QStringLiteral(" Report"));
+}
+
+AppRuntime::~AppRuntime()
+{
+    stop();
+}
+
+bool AppRuntime::start(QString *error, const QString &databasePath, bool runScripts)
+{
+    QString dbPath = databasePath.isEmpty() ? m_project.databasePath() : databasePath;
+    if (dbPath.isEmpty()) dbPath = QStringLiteral(":memory:");
+    if (!m_db->open(dbPath)) {
+        if (error) *error = QStringLiteral("Cannot open database %1: %2").arg(dbPath, m_db->lastError());
+        return false;
+    }
+    m_binder = new DataBinder(m_db, false, this);
+    connect(m_binder, &DataBinder::error, this, [this](const QString &e) { reportError(e); });
+    buildForms();
+
+    m_scripts = new ScriptHost(this, this);
+    connect(m_scripts, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
+    connect(m_scripts, &ScriptHost::output, this, [this](const QString &t, bool err) { m_log << (err ? QStringLiteral("ERROR: ") : QString()) + t; });
+    if (runScripts) m_scripts->load(m_project.scripts);
+
+    foreach (const FormModel &f, m_project.forms)
+        foreach (const WidgetItem &item, f.widgets)
+            connectEvents(m_widgets.value(item.name.toLower()), item);
+    connect(m_binder, &DataBinder::gridRowSelected, this, [this](QWidget *grid, int row) {
+        dispatch(grid->objectName(), QStringLiteral("selected"), QVariantList() << m_binder->gridRow(grid, row));
+    });
+    connect(m_binder, &DataBinder::gridEdited, this, [this](QWidget *grid) { dispatch(grid->objectName(), QStringLiteral("edited")); });
+    connect(m_binder, &DataBinder::navigated, this, [this](QWidget *nav, int row) { dispatch(nav->objectName(), QStringLiteral("moved"), QVariantList() << row); });
+
+    m_currentForm = m_project.startForm.isEmpty() && !m_project.forms.isEmpty() ? m_project.forms.first().name : m_project.startForm;
+    m_started = true;
+    if (runScripts) {
+        dispatch(QStringLiteral("app"), QStringLiteral("start"));
+        foreach (const FormModel &f, m_project.forms) dispatch(f.name, QStringLiteral("load"));
+    }
+    return true;
+}
+
+void AppRuntime::stop()
+{
+    if (!m_started) return;
+    m_started = false;
+    if (m_scripts) { delete m_scripts; m_scripts = 0; }
+    if (m_binder) { m_binder->unbindAll(); delete m_binder; m_binder = 0; }
+    for (int i = 0; i < m_forms.size(); ++i) if (m_forms[i].second) delete m_forms[i].second.data();
+    m_forms.clear();
+    m_widgets.clear();
+    m_db->close();
+}
+
+void AppRuntime::buildForms()
+{
+    foreach (const FormModel &f, m_project.forms) {
+        QWidget *form = new QWidget;
+        form->setObjectName(f.name);
+        form->setWindowTitle(f.title);
+        form->setMinimumSize(f.width, f.height);
+        form->resize(f.width, f.height);
+        form->setAutoFillBackground(true);
+        if (!f.background.isEmpty()) {
+            QPalette pal = form->palette();
+            pal.setColor(QPalette::Window, QColor(f.background));
+            form->setPalette(pal);
+        }
+        m_forms << qMakePair(f.name, QPointer<QWidget>(form));
+        foreach (const WidgetItem &item, f.widgets) {
+            QWidget *w = WidgetFactory::create(item, form, false);
+            m_widgets.insert(item.name.toLower(), w);
+            m_items.insert(item.name.toLower(), item);
+            m_binder->bind(w, item);
+        }
+    }
+}
+
+void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
+{
+    if (!w) return;
+    const QString name = item.name;
+    const QString t = item.type;
+    if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
+        connect(b, &QPushButton::clicked, this, [this, w, item]() {
+            runBuiltinAction(w, item);
+            if (item.type == QLatin1String("Button") || item.type == QLatin1String("ReportButton")) dispatch(item.name, QStringLiteral("clicked"));
+        });
+        return;
+    }
+    if (t == QLatin1String("LineEdit") || t == QLatin1String("SearchBox")) {
+        QLineEdit *e = static_cast<QLineEdit *>(w);
+        connect(e, &QLineEdit::textChanged, this, [this, name](const QString &s) { dispatch(name, QStringLiteral("changed"), QVariantList() << s); });
+        connect(e, &QLineEdit::returnPressed, this, [this, name, e]() { dispatch(name, QStringLiteral("entered"), QVariantList() << e->text()); });
+    } else if (t == QLatin1String("TextEdit")) {
+        QPlainTextEdit *e = static_cast<QPlainTextEdit *>(w);
+        connect(e, &QPlainTextEdit::textChanged, this, [this, name, e]() { dispatch(name, QStringLiteral("changed"), QVariantList() << e->toPlainText()); });
+    } else if (QSpinBox *s = qobject_cast<QSpinBox *>(w)) {
+        connect(s, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), this, [this, name](int v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+    } else if (QDoubleSpinBox *s = qobject_cast<QDoubleSpinBox *>(w)) {
+        connect(s, static_cast<void (QDoubleSpinBox::*)(double)>(&QDoubleSpinBox::valueChanged), this, [this, name](double v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+    } else if (qobject_cast<QCheckBox *>(w) || qobject_cast<QRadioButton *>(w)) {
+        connect(static_cast<QAbstractButton *>(w), &QAbstractButton::toggled, this, [this, name](bool v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+    } else if (QComboBox *c = qobject_cast<QComboBox *>(w)) {
+        connect(c, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, [this, name, c](int) { dispatch(name, QStringLiteral("changed"), QVariantList() << c->currentText()); });
+    } else if (QListWidget *l = qobject_cast<QListWidget *>(w)) {
+        connect(l, &QListWidget::currentRowChanged, this, [this, name, l](int row) {
+            dispatch(name, QStringLiteral("selected"), QVariantList() << (l->item(row) ? l->item(row)->text() : QString()));
+        });
+    } else if (QDateEdit *d = qobject_cast<QDateEdit *>(w)) {
+        connect(d, &QDateEdit::dateChanged, this, [this, name](const QDate &dt) { dispatch(name, QStringLiteral("changed"), QVariantList() << dt.toString(Qt::ISODate)); });
+    } else if (QCalendarWidget *c = qobject_cast<QCalendarWidget *>(w)) {
+        connect(c, &QCalendarWidget::selectionChanged, this, [this, name, c]() { dispatch(name, QStringLiteral("changed"), QVariantList() << c->selectedDate().toString(Qt::ISODate)); });
+    } else if (QSlider *s = qobject_cast<QSlider *>(w)) {
+        connect(s, &QSlider::valueChanged, this, [this, name](int v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+    } else if (ChartWidget *c = qobject_cast<ChartWidget *>(w)) {
+        connect(c, &ChartWidget::clicked, this, [this, name](const QString &label, double v) { dispatch(name, QStringLiteral("clicked"), QVariantList() << label << v); });
+    } else if (KpiCard *k = qobject_cast<KpiCard *>(w)) {
+        connect(k, &KpiCard::clicked, this, [this, name]() { dispatch(name, QStringLiteral("clicked")); });
+    } else if (ImageView *iv = qobject_cast<ImageView *>(w)) {
+        connect(iv, &ImageView::clicked, this, [this, name]() { dispatch(name, QStringLiteral("clicked")); });
+    } else if (TimerWidget *tw = qobject_cast<TimerWidget *>(w)) {
+        connect(tw->timer(), &QTimer::timeout, this, [this, name]() { dispatch(name, QStringLiteral("timeout")); });
+        if (item.prop("running", false).toBool()) tw->timer()->start();
+    } else if (t == QLatin1String("Label")) {
+        w->installEventFilter(new ClickFilter(w, [this, name]() { dispatch(name, QStringLiteral("clicked")); }));
+    }
+}
+
+void AppRuntime::dispatch(const QString &widget, const QString &event, const QVariantList &args)
+{
+    if (m_scripts) m_scripts->dispatch(widget, event, args);
+}
+
+void AppRuntime::runBuiltinAction(QWidget *w, const WidgetItem &item)
+{
+    Q_UNUSED(w);
+    const QString t = item.type;
+    if (t == QLatin1String("Button")) {
+        QString action = item.prop("action", QStringLiteral("none")).toString();
+        if (action == QLatin1String("refresh")) { if (m_binder) m_binder->refreshAll(); }
+        else if (action == QLatin1String("report")) {
+            ReportBuilder rb(m_db);
+            rb.setTitle(m_project.name + QStringLiteral(" - Data Analysis"));
+            rb.fullAnalysis();
+            showReport(rb);
+        } else if (action == QLatin1String("showForm")) showForm(item.prop("actionArg").toString());
+        else if (action == QLatin1String("quit")) quit();
+        else if (action == QLatin1String("exportAll")) {
+            QString path = saveFile(QStringLiteral("Excel workbook (*.xlsx)"), m_project.name + QStringLiteral(".xlsx"));
+            if (!path.isEmpty()) {
+                QString err;
+                if (exportExcel(m_db->tables(), QString(), path, &err)) setStatus(QStringLiteral("Exported to %1").arg(path));
+                else message(err, QStringLiteral("Export failed"));
+            }
+        }
+    } else if (t == QLatin1String("ExcelImport")) {
+        QString path = item.prop("filePath").toString();
+        if (path.isEmpty()) path = openFile(QStringLiteral("Excel / CSV (*.xlsx *.xlsm *.csv *.tsv *.txt);;All files (*)"), QStringLiteral("Import Excel"));
+        if (path.isEmpty()) return;
+        QStringList sheets;
+        foreach (const QString &s, item.prop("sheets").toString().split(',')) if (!s.trimmed().isEmpty()) sheets << s.trimmed();
+        QString err;
+        QStringList tables = importExcel(path, sheets, item.prop("tablePrefix").toString(), item.prop("mode").toString() != QLatin1String("append"), &err);
+        if (!err.isEmpty() && tables.isEmpty()) message(err, QStringLiteral("Import failed"));
+        else setStatus(QStringLiteral("Imported %1 sheet(s) from %2").arg(tables.size()).arg(QFileInfo(path).fileName()));
+        dispatch(item.name, QStringLiteral("clicked"));
+        dispatch(item.name, QStringLiteral("imported"), QVariantList() << QVariant(tables));
+    } else if (t == QLatin1String("ExcelExport")) {
+        QString path = item.prop("filePath").toString();
+        if (path.isEmpty()) path = saveFile(QStringLiteral("Excel workbook (*.xlsx);;CSV (*.csv)"), m_project.name + QStringLiteral(".xlsx"));
+        if (path.isEmpty()) return;
+        QStringList tables;
+        foreach (const QString &s, item.prop("sourceTables").toString().split(',')) if (!s.trimmed().isEmpty()) tables << s.trimmed();
+        QString sql = item.prop("sourceQuery").toString();
+        if (tables.isEmpty() && sql.trimmed().isEmpty()) tables = m_db->tables();
+        QString err;
+        if (exportExcel(tables, sql, path, &err)) setStatus(QStringLiteral("Exported to %1").arg(path));
+        else message(err, QStringLiteral("Export failed"));
+        dispatch(item.name, QStringLiteral("clicked"));
+        dispatch(item.name, QStringLiteral("exported"), QVariantList() << path);
+    } else if (t == QLatin1String("ReportButton")) {
+        QStringList tables;
+        foreach (const QString &s, item.prop("reportTables").toString().split(',')) if (!s.trimmed().isEmpty()) tables << s.trimmed();
+        ReportBuilder rb(m_db);
+        rb.setTitle(item.prop("title", QStringLiteral("Data Analysis Report")).toString());
+        rb.fullAnalysis(tables, item.prop("includeCharts", true).toBool());
+        showReport(rb);
+    }
+}
+
+QWidget *AppRuntime::form(const QString &name) const
+{
+    for (int i = 0; i < m_forms.size(); ++i) if (m_forms.at(i).first.compare(name, Qt::CaseInsensitive) == 0) return m_forms.at(i).second.data();
+    return 0;
+}
+
+QStringList AppRuntime::formNames() const
+{
+    QStringList n;
+    for (int i = 0; i < m_forms.size(); ++i) n << m_forms.at(i).first;
+    if (n.isEmpty()) foreach (const FormModel &f, m_project.forms) n << f.name;
+    return n;
+}
+
+void AppRuntime::showForm(const QString &name)
+{
+    if (!form(name)) { reportError(QStringLiteral("No form named '%1'").arg(name)); return; }
+    m_currentForm = name;
+    emit formChanged(name);
+}
+
+QWidget *AppRuntime::widget(const QString &name) const
+{
+    return m_widgets.value(name.toLower()).data();
+}
+
+const WidgetItem *AppRuntime::item(const QString &name) const
+{
+    QHash<QString, WidgetItem>::const_iterator it = m_items.constFind(name.toLower());
+    return it == m_items.constEnd() ? 0 : &it.value();
+}
+
+QStringList AppRuntime::widgetNames() const
+{
+    QStringList n;
+    foreach (const FormModel &f, m_project.forms) foreach (const WidgetItem &w, f.widgets) n << w.name;
+    return n;
+}
+
+void AppRuntime::print(const QString &text)
+{
+    m_log << text;
+    emit output(text, false);
+    // Output Console widgets show script output too.
+    for (QHash<QString, QPointer<QWidget> >::const_iterator it = m_widgets.constBegin(); it != m_widgets.constEnd(); ++it)
+        if (it.value() && WidgetFactory::typeOf(it.value()) == QLatin1String("Console"))
+            static_cast<QPlainTextEdit *>(it.value().data())->appendPlainText(text);
+}
+
+void AppRuntime::reportError(const QString &text)
+{
+    m_log << QStringLiteral("ERROR: ") + text;
+    emit output(text, true);
+    for (QHash<QString, QPointer<QWidget> >::const_iterator it = m_widgets.constBegin(); it != m_widgets.constEnd(); ++it)
+        if (it.value() && WidgetFactory::typeOf(it.value()) == QLatin1String("Console"))
+            static_cast<QPlainTextEdit *>(it.value().data())->appendPlainText(QStringLiteral("ERROR: ") + text);
+}
+
+void AppRuntime::message(const QString &text, const QString &title)
+{
+    m_log << QStringLiteral("[message] ") + text;
+    if (m_headless) { if (!m_answers.isEmpty()) m_answers.dequeue(); return; }
+    QMessageBox::information(m_dialogParent, title.isEmpty() ? m_project.name : title, text);
+}
+
+bool AppRuntime::confirm(const QString &text, const QString &title)
+{
+    if (m_headless) return m_answers.isEmpty() ? true : m_answers.dequeue().toBool();
+    return QMessageBox::question(m_dialogParent, title.isEmpty() ? m_project.name : title, text, QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes;
+}
+
+QString AppRuntime::input(const QString &prompt, const QString &def, const QString &title, bool *ok)
+{
+    if (m_headless) {
+        if (ok) *ok = true;
+        return m_answers.isEmpty() ? def : m_answers.dequeue().toString();
+    }
+    bool accepted = false;
+    QString r = QInputDialog::getText(m_dialogParent, title.isEmpty() ? m_project.name : title, prompt, QLineEdit::Normal, def, &accepted);
+    if (ok) *ok = accepted;
+    return r;
+}
+
+QString AppRuntime::openFile(const QString &filter, const QString &title)
+{
+    if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
+    return QFileDialog::getOpenFileName(m_dialogParent, title.isEmpty() ? QStringLiteral("Open") : title, QString(), filter);
+}
+
+QString AppRuntime::saveFile(const QString &filter, const QString &defaultName)
+{
+    if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
+    return QFileDialog::getSaveFileName(m_dialogParent, QStringLiteral("Save"), defaultName, filter);
+}
+
+void AppRuntime::setStatus(const QString &text)
+{
+    emit statusMessage(text);
+}
+
+void AppRuntime::quit()
+{
+    emit quitRequested();
+}
+
+QStringList AppRuntime::importExcel(const QString &path, const QStringList &sheets, const QString &prefix, bool replace, QString *error)
+{
+    QString err;
+    QList<ImportResult> results = Importer::importFile(*m_db, path, sheets, prefix, replace, &err);
+    QStringList tables;
+    QStringList problems;
+    foreach (const ImportResult &r, results) {
+        if (r.ok()) {
+            tables << r.table;
+            print(QStringLiteral("Imported sheet '%1' -> table '%2' (%3 rows, %4 columns)").arg(r.sheet, r.table).arg(r.rows).arg(r.columns.size()));
+        } else problems << QStringLiteral("%1: %2").arg(r.sheet, r.error);
+    }
+    if (!err.isEmpty()) problems << err;
+    if (!problems.isEmpty()) {
+        reportError(problems.join('\n'));
+        if (error) *error = problems.join('\n');
+    }
+    if (m_binder) m_binder->refreshAll();
+    return tables;
+}
+
+bool AppRuntime::exportExcel(const QStringList &tables, const QString &sql, const QString &path, QString *error)
+{
+    WorkbookData wb;
+    foreach (const QString &t, tables) {
+        if (!m_db->hasTable(t)) { if (error) *error = QStringLiteral("No such table: %1").arg(t); return false; }
+        wb.sheets << Importer::tableToSheet(*m_db, t);
+    }
+    if (!sql.trimmed().isEmpty()) {
+        QString err;
+        wb.sheets << Importer::queryToSheet(*m_db, sql, QStringLiteral("Query"), &err);
+        if (!err.isEmpty()) { if (error) *error = err; return false; }
+    }
+    if (QFileInfo(path).suffix().compare(QLatin1String("csv"), Qt::CaseInsensitive) == 0) {
+        if (wb.sheets.isEmpty()) return false;
+        return Importer::exportTables(*m_db, tables.mid(0, 1), path, error);
+    }
+    bool ok = Xlsx::write(path, wb, true, error);
+    if (ok) print(QStringLiteral("Exported %1 sheet(s) to %2").arg(wb.sheets.size()).arg(path));
+    return ok;
+}
+
+void AppRuntime::showReport(const ReportBuilder &report)
+{
+    m_lastReportHtml = report.toHtml(true);
+    emit reportShown(m_lastReportHtml);
+    if (m_headless) return;
+    ReportWindow *w = new ReportWindow(report, m_dialogParent);
+    w->show();
+}
+
+// ================================================================ RuntimeWindow
+RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow(parent), m_runtime(runtime)
+{
+    runtime->setParent(this);
+    runtime->setDialogParent(this);
+    setAttribute(Qt::WA_DeleteOnClose);
+    setWindowTitle(runtime->project().name);
+
+    QWidget *central = new QWidget(this);
+    QVBoxLayout *l = new QVBoxLayout(central);
+    l->setContentsMargins(0, 0, 0, 0);
+    l->setSpacing(0);
+    m_tabs = new QTabBar(central);
+    m_tabs->setDocumentMode(true);
+    m_stack = new QStackedWidget(central);
+    int maxW = 400, maxH = 300;
+    foreach (const QString &name, runtime->formNames()) {
+        QWidget *f = runtime->form(name);
+        if (!f) continue;
+        QScrollArea *sa = new QScrollArea(m_stack);
+        sa->setWidget(f);
+        sa->setWidgetResizable(false);
+        sa->setFrameShape(QFrame::NoFrame);
+        sa->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        m_stack->addWidget(sa);
+        m_tabs->addTab(f->windowTitle().isEmpty() ? name : f->windowTitle());
+        maxW = qMax(maxW, f->width());
+        maxH = qMax(maxH, f->height());
+    }
+    m_tabs->setVisible(runtime->project().showFormTabs && m_stack->count() > 1);
+    l->addWidget(m_tabs);
+    l->addWidget(m_stack, 1);
+    setCentralWidget(central);
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) {
+        QStringList names = m_runtime->formNames();
+        if (i >= 0 && i < names.size() && m_runtime->currentForm() != names.at(i)) m_runtime->showForm(names.at(i));
+    });
+
+    m_console = new QPlainTextEdit(this);
+    m_console->setReadOnly(true);
+    m_console->setMaximumBlockCount(5000);
+    m_consoleDock = new QDockWidget(QStringLiteral("Output"), this);
+    m_consoleDock->setObjectName(QStringLiteral("outputDock"));
+    m_consoleDock->setWidget(m_console);
+    addDockWidget(Qt::BottomDockWidgetArea, m_consoleDock);
+    m_consoleDock->setVisible(runtime->project().showConsole);
+
+    QMenu *appMenu = menuBar()->addMenu(QStringLiteral("&App"));
+    appMenu->addAction(QStringLiteral("Import Excel / CSV..."), this, SLOT(importExcel()));
+    appMenu->addAction(QStringLiteral("Export all data to Excel..."), this, SLOT(exportAll()));
+    appMenu->addSeparator();
+    appMenu->addAction(QStringLiteral("Data analysis report..."), this, SLOT(analysisReport()));
+    appMenu->addSeparator();
+    appMenu->addAction(QStringLiteral("E&xit"), this, SLOT(close()));
+    QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
+    view->addAction(m_consoleDock->toggleViewAction());
+    QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
+    help->addAction(QStringLiteral("About"), this, SLOT(about()));
+
+    connect(runtime, SIGNAL(output(QString,bool)), this, SLOT(onOutput(QString,bool)));
+    connect(runtime, SIGNAL(formChanged(QString)), this, SLOT(onFormChanged(QString)));
+    connect(runtime, SIGNAL(statusMessage(QString)), statusBar(), SLOT(showMessage(QString)));
+    connect(runtime, SIGNAL(quitRequested()), this, SLOT(close()));
+    foreach (const QString &line, runtime->outputLog()) m_console->appendPlainText(line);
+    onFormChanged(runtime->currentForm());
+    resize(qMin(maxW + 40, 1600), qMin(maxH + 90 + (m_consoleDock->isVisible() ? 150 : 0), 1000));
+    statusBar()->showMessage(QStringLiteral("Ready"));
+}
+
+void RuntimeWindow::closeEvent(QCloseEvent *e)
+{
+    m_runtime->stop();
+    QMainWindow::closeEvent(e);
+}
+
+void RuntimeWindow::onOutput(const QString &text, bool isError)
+{
+    if (isError) {
+        m_console->appendHtml(QStringLiteral("<span style='color:#c0392b'>%1</span>").arg(text.toHtmlEscaped().replace('\n', QStringLiteral("<br>"))));
+        if (!m_consoleDock->isVisible()) m_consoleDock->show();
+        statusBar()->showMessage(QStringLiteral("Error: ") + text.section('\n', 0, 0), 8000);
+    } else {
+        m_console->appendPlainText(text);
+    }
+}
+
+void RuntimeWindow::onFormChanged(const QString &name)
+{
+    QStringList names = m_runtime->formNames();
+    int i = names.indexOf(name);
+    if (i < 0) return;
+    m_stack->setCurrentIndex(i);
+    if (m_tabs->currentIndex() != i) m_tabs->setCurrentIndex(i);
+    QWidget *f = m_runtime->form(name);
+    if (f) setWindowTitle(m_runtime->project().name + (names.size() > 1 ? QStringLiteral(" - ") + f->windowTitle() : QString()));
+}
+
+void RuntimeWindow::importExcel()
+{
+    QString path = m_runtime->openFile(QStringLiteral("Excel / CSV (*.xlsx *.xlsm *.csv *.tsv *.txt)"), QStringLiteral("Import Excel"));
+    if (path.isEmpty()) return;
+    QString err;
+    QStringList t = m_runtime->importExcel(path, QStringList(), QString(), true, &err);
+    if (t.isEmpty() && !err.isEmpty()) QMessageBox::warning(this, QStringLiteral("Import"), err);
+    else statusBar()->showMessage(QStringLiteral("Imported %1 table(s): %2").arg(t.size()).arg(t.join(", ")), 8000);
+}
+
+void RuntimeWindow::exportAll()
+{
+    QString path = m_runtime->saveFile(QStringLiteral("Excel workbook (*.xlsx)"), m_runtime->project().name + QStringLiteral(".xlsx"));
+    if (path.isEmpty()) return;
+    QString err;
+    if (!m_runtime->exportExcel(m_runtime->database()->tables(), QString(), path, &err)) QMessageBox::warning(this, QStringLiteral("Export"), err);
+    else statusBar()->showMessage(QStringLiteral("Exported to %1").arg(path), 8000);
+}
+
+void RuntimeWindow::analysisReport()
+{
+    ReportBuilder rb(m_runtime->database());
+    rb.setTitle(m_runtime->project().name + QStringLiteral(" - Data Analysis"));
+    rb.fullAnalysis();
+    m_runtime->showReport(rb);
+}
+
+void RuntimeWindow::about()
+{
+    QMessageBox::about(this, m_runtime->project().name,
+                       QStringLiteral("<b>%1</b> %2<br>%3<br><br>Built with SuperGUIAppBuilder %4 (Qt %5).")
+                           .arg(m_runtime->project().name.toHtmlEscaped(), m_runtime->project().version.toHtmlEscaped(),
+                                m_runtime->project().author.toHtmlEscaped(), QLatin1String(SGAB_VERSION), QString::fromLatin1(qVersion())));
+}

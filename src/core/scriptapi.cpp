@@ -1,0 +1,733 @@
+#include "scriptapi.h"
+#include "analyzer.h"
+#include "chartwidget.h"
+#include "databinder.h"
+#include "importer.h"
+#include "runtime.h"
+#include "scripthost.h"
+#include "widgetfactory.h"
+#include "xlsx.h"
+
+#include <QAbstractButton>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QJSValue>
+#include <QMetaMethod>
+#include <QStandardPaths>
+#include <QTableView>
+#include <QTextBrowser>
+#include <QWidget>
+
+namespace ScriptApi {
+
+QVariant normalize(const QVariant &v)
+{
+    if (v.userType() == qMetaTypeId<QJSValue>()) {
+        QJSValue js = v.value<QJSValue>();
+        if (js.isUndefined() || js.isNull()) return QVariant();
+        return normalize(js.toVariant());
+    }
+    if (v.type() == QVariant::List) {
+        QVariantList out;
+        foreach (const QVariant &x, v.toList()) out << normalize(x);
+        return out;
+    }
+    if (v.type() == QVariant::Map) {
+        QVariantMap out;
+        QVariantMap in = v.toMap();
+        for (QVariantMap::const_iterator it = in.constBegin(); it != in.constEnd(); ++it) out.insert(it.key(), normalize(it.value()));
+        return out;
+    }
+    return v;
+}
+
+QVariantList toList(const QVariant &vIn)
+{
+    QVariant v = normalize(vIn);
+    if (!v.isValid() || v.isNull()) return QVariantList();
+    if (v.type() == QVariant::List) return v.toList();
+    if (v.type() == QVariant::StringList) {
+        QVariantList out;
+        foreach (const QString &s, v.toStringList()) out << s;
+        return out;
+    }
+    return QVariantList() << v;
+}
+
+bool invoke(QObject *target, const QString &method, const QVariantList &args, QVariant *result, QString *error)
+{
+    if (!target) { if (error) *error = QStringLiteral("No such object"); return false; }
+    const QMetaObject *mo = target->metaObject();
+    QMetaMethod found;
+    bool nameFound = false;
+    for (int i = 0; i < mo->methodCount(); ++i) {
+        QMetaMethod m = mo->method(i);
+        if (m.access() != QMetaMethod::Public || m.methodType() == QMetaMethod::Signal) continue;
+        if (QString::fromLatin1(m.name()) != method) continue;
+        nameFound = true;
+        if (m.parameterCount() == args.size()) { found = m; break; }
+    }
+    if (!found.isValid()) {
+        // Property access fallback: obj.prop / obj.prop = v
+        if (!nameFound && args.isEmpty() && mo->indexOfProperty(method.toLatin1()) >= 0) {
+            if (result) *result = target->property(method.toLatin1());
+            return true;
+        }
+        if (error) *error = nameFound ? QStringLiteral("%1() does not take %2 argument(s)").arg(method).arg(args.size())
+                                      : QStringLiteral("Unknown method '%1'").arg(method);
+        return false;
+    }
+    for (int i = 0; i < found.parameterCount(); ++i) {
+        if (found.parameterType(i) != QMetaType::QVariant) {
+            if (error) *error = QStringLiteral("%1(): unsupported parameter type").arg(method);
+            return false;
+        }
+    }
+    QVariant a[10];
+    for (int i = 0; i < args.size() && i < 10; ++i) a[i] = args.at(i);
+    QGenericArgument ga[10];
+    for (int i = 0; i < 10; ++i) ga[i] = i < args.size() ? Q_ARG(QVariant, a[i]) : QGenericArgument();
+    bool ok;
+    const int rt = found.returnType();
+    if (rt == QMetaType::QVariant) {
+        QVariant r;
+        ok = found.invoke(target, Qt::DirectConnection, Q_RETURN_ARG(QVariant, r), ga[0], ga[1], ga[2], ga[3], ga[4], ga[5], ga[6], ga[7], ga[8], ga[9]);
+        if (result) *result = r;
+    } else if (rt == QMetaType::Bool) {
+        bool r = false;
+        ok = found.invoke(target, Qt::DirectConnection, Q_RETURN_ARG(bool, r), ga[0], ga[1], ga[2], ga[3], ga[4], ga[5], ga[6], ga[7], ga[8], ga[9]);
+        if (result) *result = r;
+    } else if (rt == QMetaType::QObjectStar) {
+        QObject *r = 0;
+        ok = found.invoke(target, Qt::DirectConnection, Q_RETURN_ARG(QObject *, r), ga[0], ga[1], ga[2], ga[3], ga[4], ga[5], ga[6], ga[7], ga[8], ga[9]);
+        if (result) *result = r ? QVariant(r->property("name").toString()) : QVariant();
+    } else {
+        ok = found.invoke(target, Qt::DirectConnection, ga[0], ga[1], ga[2], ga[3], ga[4], ga[5], ga[6], ga[7], ga[8], ga[9]);
+        if (result) *result = QVariant();
+    }
+    if (!ok && error) *error = QStringLiteral("Call to %1() failed").arg(method);
+    return ok;
+}
+
+} // namespace ScriptApi
+
+using ScriptApi::normalize;
+using ScriptApi::toList;
+
+static QString str(const QVariant &v) { return normalize(v).toString(); }
+
+// ---------------------------------------------------------------- app
+void AppApi::print(const QVariant &text) { m_rt->print(str(text)); }
+void AppApi::message(const QVariant &text, const QVariant &title) { m_rt->message(str(text), str(title)); }
+bool AppApi::confirm(const QVariant &text, const QVariant &title) { return m_rt->confirm(str(text), str(title)); }
+QVariant AppApi::input(const QVariant &prompt, const QVariant &def, const QVariant &title)
+{
+    bool ok = false;
+    QString r = m_rt->input(str(prompt), str(def), str(title), &ok);
+    return ok ? QVariant(r) : QVariant();
+}
+QObject *AppApi::widget(const QVariant &name) { return m_rt->scripts() ? m_rt->scripts()->proxy(str(name)) : 0; }
+QVariant AppApi::widgets() { return m_rt->widgetNames(); }
+QVariant AppApi::forms() { return m_rt->formNames(); }
+void AppApi::showForm(const QVariant &name) { m_rt->showForm(str(name)); }
+QVariant AppApi::currentForm() { return m_rt->currentForm(); }
+QVariant AppApi::openFile(const QVariant &filter, const QVariant &title) { return m_rt->openFile(str(filter), str(title)); }
+QVariant AppApi::saveFile(const QVariant &filter, const QVariant &defaultName) { return m_rt->saveFile(str(filter), str(defaultName)); }
+void AppApi::setStatus(const QVariant &text) { m_rt->setStatus(str(text)); }
+void AppApi::setTitle(const QVariant &text)
+{
+    if (m_rt->dialogParent()) m_rt->dialogParent()->window()->setWindowTitle(str(text));
+}
+void AppApi::refresh() { if (m_rt->binder()) m_rt->binder()->refreshAll(); }
+void AppApi::quit() { m_rt->quit(); }
+QVariant AppApi::now() { return QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")); }
+QVariant AppApi::today() { return QDate::currentDate().toString(Qt::ISODate); }
+QVariant AppApi::appDir() { return QCoreApplication::applicationDirPath(); }
+QVariant AppApi::dataDir()
+{
+    QString d = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    return d.isEmpty() ? QDir::homePath() : d;
+}
+QVariant AppApi::name() { return m_rt->project().name; }
+void AppApi::processEvents() { QCoreApplication::processEvents(); }
+
+// ---------------------------------------------------------------- db
+static QVariantList params(const QVariant &p)
+{
+    QVariant v = normalize(p);
+    if (!v.isValid() || v.isNull()) return QVariantList();
+    if (v.type() == QVariant::List) return v.toList();
+    return QVariantList() << v;
+}
+
+QVariant DbApi::query(const QVariant &sql, const QVariant &p)
+{
+    QueryResult r = m_rt->database()->query(str(sql), params(p));
+    m_lastError = r.error;
+    if (!r.ok()) { m_rt->reportError(QStringLiteral("db.query: ") + r.error); return QVariantList(); }
+    return r.toMaps();
+}
+
+QVariant DbApi::rows(const QVariant &sql, const QVariant &p)
+{
+    QueryResult r = m_rt->database()->query(str(sql), params(p));
+    m_lastError = r.error;
+    if (!r.ok()) { m_rt->reportError(QStringLiteral("db.rows: ") + r.error); return QVariantList(); }
+    return r.toArrays();
+}
+
+QVariant DbApi::table(const QVariant &sql, const QVariant &p)
+{
+    QueryResult r = m_rt->database()->query(str(sql), params(p));
+    m_lastError = r.error;
+    QVariantMap m;
+    m["columns"] = r.columns;
+    m["rows"] = r.toArrays();
+    m["error"] = r.error;
+    return m;
+}
+
+QVariant DbApi::scalar(const QVariant &sql, const QVariant &p)
+{
+    QueryResult r = m_rt->database()->query(str(sql), params(p));
+    m_lastError = r.error;
+    if (!r.ok()) { m_rt->reportError(QStringLiteral("db.scalar: ") + r.error); return QVariant(); }
+    return r.rows.isEmpty() || r.rows.first().isEmpty() ? QVariant() : r.rows.first().first();
+}
+
+QVariant DbApi::exec(const QVariant &sql, const QVariant &p)
+{
+    QueryResult r = m_rt->database()->exec(str(sql), params(p));
+    m_lastError = r.error;
+    if (!r.ok()) { m_rt->reportError(QStringLiteral("db.exec: ") + r.error); return -1; }
+    return r.affected;
+}
+
+QVariant DbApi::insert(const QVariant &table, const QVariant &values)
+{
+    QVariant id = m_rt->database()->insertRow(str(table), normalize(values).toMap());
+    if (!id.isValid()) { m_lastError = m_rt->database()->lastError(); m_rt->reportError(QStringLiteral("db.insert: ") + m_lastError); }
+    return id;
+}
+
+QVariant DbApi::update(const QVariant &table, const QVariant &values, const QVariant &where, const QVariant &p)
+{
+    int n = m_rt->database()->updateRows(str(table), normalize(values).toMap(), str(where), params(p));
+    if (n < 0) { m_lastError = m_rt->database()->lastError(); m_rt->reportError(QStringLiteral("db.update: ") + m_lastError); }
+    return n;
+}
+
+QVariant DbApi::remove(const QVariant &table, const QVariant &where, const QVariant &p)
+{
+    int n = m_rt->database()->deleteRows(str(table), str(where), params(p));
+    if (n < 0) { m_lastError = m_rt->database()->lastError(); m_rt->reportError(QStringLiteral("db.remove: ") + m_lastError); }
+    return n;
+}
+
+QVariant DbApi::tables() { return m_rt->database()->tables(); }
+QVariant DbApi::columns(const QVariant &table) { return m_rt->database()->columnNames(str(table)); }
+
+QVariant DbApi::count(const QVariant &table, const QVariant &where)
+{
+    QString sql = QStringLiteral("SELECT COUNT(*) FROM %1").arg(Database::quoteIdent(str(table)));
+    if (!str(where).trimmed().isEmpty()) sql += QStringLiteral(" WHERE ") + str(where);
+    return m_rt->database()->scalar(sql);
+}
+
+bool DbApi::hasTable(const QVariant &table) { return m_rt->database()->hasTable(str(table)); }
+
+bool DbApi::createTable(const QVariant &table, const QVariant &columns)
+{
+    QVariant c = normalize(columns);
+    QStringList defs;
+    defs << QStringLiteral("\"_id\" INTEGER PRIMARY KEY AUTOINCREMENT");
+    if (c.type() == QVariant::Map) {
+        QVariantMap m = c.toMap();
+        for (QVariantMap::const_iterator it = m.constBegin(); it != m.constEnd(); ++it)
+            defs << Database::quoteIdent(it.key()) + ' ' + it.value().toString();
+    } else {
+        foreach (const QVariant &v, toList(c)) defs << Database::quoteIdent(v.toString()) + QStringLiteral(" TEXT");
+    }
+    QueryResult r = m_rt->database()->exec(QStringLiteral("CREATE TABLE IF NOT EXISTS %1 (%2)").arg(Database::quoteIdent(str(table)), defs.join(", ")));
+    m_lastError = r.error;
+    if (!r.ok()) m_rt->reportError(QStringLiteral("db.createTable: ") + r.error);
+    return r.ok();
+}
+
+bool DbApi::dropTable(const QVariant &table) { return m_rt->database()->dropTable(str(table)); }
+bool DbApi::begin() { return m_rt->database()->transaction(); }
+bool DbApi::commit() { bool ok = m_rt->database()->commit(); m_rt->database()->notifyChanged(); return ok; }
+bool DbApi::rollback() { bool ok = m_rt->database()->rollback(); m_rt->database()->notifyChanged(); return ok; }
+QVariant DbApi::current(const QVariant &table) { return m_rt->binder() ? m_rt->binder()->currentRecord(str(table)) : QVariantMap(); }
+void DbApi::setCurrent(const QVariant &table, const QVariant &row) { if (m_rt->binder()) m_rt->binder()->setCurrentRow(str(table), normalize(row).toInt()); }
+QVariant DbApi::lastError() { return m_lastError; }
+QVariant DbApi::path() { return m_rt->database()->path(); }
+
+// ---------------------------------------------------------------- excel
+static QVariant cellForScript(const QVariant &v)
+{
+    if (v.type() == QVariant::Date) return v.toDate().toString(Qt::ISODate);
+    if (v.type() == QVariant::DateTime) return v.toDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    return v;
+}
+
+static const SheetData *pickSheet(const WorkbookData &wb, const QString &sheet)
+{
+    if (wb.sheets.isEmpty()) return 0;
+    if (sheet.isEmpty()) return &wb.sheets.first();
+    bool isIndex = false;
+    int idx = sheet.toInt(&isIndex);
+    if (isIndex && idx >= 0 && idx < wb.sheets.size()) return &wb.sheets.at(idx);
+    return wb.sheet(sheet);
+}
+
+QVariant ExcelApi::sheets(const QVariant &path)
+{
+    WorkbookData wb;
+    if (!Importer::readAny(str(path), wb, &m_lastError)) { m_rt->reportError(QStringLiteral("excel.sheets: ") + m_lastError); return QVariantList(); }
+    return wb.sheetNames();
+}
+
+QVariant ExcelApi::read(const QVariant &path, const QVariant &sheet)
+{
+    WorkbookData wb;
+    if (!Importer::readAny(str(path), wb, &m_lastError)) { m_rt->reportError(QStringLiteral("excel.read: ") + m_lastError); return QVariantList(); }
+    const SheetData *s = pickSheet(wb, str(sheet));
+    if (!s) { m_lastError = QStringLiteral("Sheet not found: ") + str(sheet); m_rt->reportError(m_lastError); return QVariantList(); }
+    QVariantList rows;
+    const int cols = s->columnCount();
+    foreach (const QVariantList &r, s->rows) {
+        QVariantList row;
+        for (int c = 0; c < cols; ++c) row << cellForScript(c < r.size() ? r.at(c) : QVariant());
+        rows << QVariant(row);
+    }
+    return rows;
+}
+
+QVariant ExcelApi::readObjects(const QVariant &path, const QVariant &sheet)
+{
+    WorkbookData wb;
+    if (!Importer::readAny(str(path), wb, &m_lastError)) { m_rt->reportError(QStringLiteral("excel.readObjects: ") + m_lastError); return QVariantList(); }
+    const SheetData *s = pickSheet(wb, str(sheet));
+    if (!s) return QVariantList();
+    int header = Importer::detectHeaderRow(*s);
+    int cols = s->columnCount();
+    QStringList names = Importer::makeColumnNames(header >= 0 ? s->rows.value(header) : QVariantList(), cols);
+    QVariantList out;
+    for (int r = header + 1; r < s->rows.size(); ++r) {
+        QVariantMap m;
+        bool any = false;
+        for (int c = 0; c < cols; ++c) {
+            QVariant v = s->cell(r, c);
+            if (v.isValid() && !v.toString().isEmpty()) any = true;
+            m.insert(names.at(c), cellForScript(v));
+        }
+        if (any) out << m;
+    }
+    return out;
+}
+
+QVariant ExcelApi::importFile(const QVariant &path, const QVariant &options)
+{
+    QVariantMap o = normalize(options).toMap();
+    QStringList sheets;
+    foreach (const QVariant &s, toList(o.value("sheets"))) sheets << s.toString();
+    QString err;
+    QStringList tables = m_rt->importExcel(str(path), sheets, o.value("prefix").toString(), o.value("mode").toString() != QLatin1String("append"), &err);
+    m_lastError = err;
+    return tables;
+}
+
+QVariant ExcelApi::importSheet(const QVariant &path, const QVariant &sheet, const QVariant &table, const QVariant &headerRow)
+{
+    WorkbookData wb;
+    if (!Importer::readAny(str(path), wb, &m_lastError)) { m_rt->reportError(QStringLiteral("excel.importSheet: ") + m_lastError); return QVariant(); }
+    const SheetData *s = pickSheet(wb, str(sheet));
+    if (!s) { m_lastError = QStringLiteral("Sheet not found: ") + str(sheet); m_rt->reportError(m_lastError); return QVariant(); }
+    ImportOptions opts;
+    opts.tableName = str(table);
+    QVariant hr = normalize(headerRow);
+    if (hr.isValid() && !hr.isNull()) opts.headerRow = hr.toInt() - 1;   // 1-based in scripts, like Excel
+    ImportResult r = Importer::importSheet(*m_rt->database(), *s, opts, str(path));
+    if (!r.ok()) { m_lastError = r.error; m_rt->reportError(QStringLiteral("excel.importSheet: ") + r.error); return QVariant(); }
+    return r.rows;
+}
+
+bool ExcelApi::exportTable(const QVariant &table, const QVariant &path)
+{
+    bool ok = Importer::exportTables(*m_rt->database(), QStringList() << str(table), str(path), &m_lastError);
+    if (!ok) m_rt->reportError(QStringLiteral("excel.exportTable: ") + m_lastError);
+    return ok;
+}
+
+bool ExcelApi::exportTables(const QVariant &tables, const QVariant &path)
+{
+    QStringList t;
+    foreach (const QVariant &v, toList(tables)) t << v.toString();
+    if (t.isEmpty()) t = m_rt->database()->tables();
+    bool ok = Importer::exportTables(*m_rt->database(), t, str(path), &m_lastError);
+    if (!ok) m_rt->reportError(QStringLiteral("excel.exportTables: ") + m_lastError);
+    return ok;
+}
+
+bool ExcelApi::exportQuery(const QVariant &sql, const QVariant &path, const QVariant &sheetName)
+{
+    QString err;
+    SheetData s = Importer::queryToSheet(*m_rt->database(), str(sql), str(sheetName).isEmpty() ? QStringLiteral("Query") : str(sheetName), &err);
+    if (!err.isEmpty()) { m_lastError = err; m_rt->reportError(QStringLiteral("excel.exportQuery: ") + err); return false; }
+    WorkbookData wb;
+    wb.sheets << s;
+    bool ok = Xlsx::write(str(path), wb, true, &m_lastError);
+    if (!ok) m_rt->reportError(QStringLiteral("excel.exportQuery: ") + m_lastError);
+    return ok;
+}
+
+bool ExcelApi::exportSource(const QVariant &sourceFile, const QVariant &path)
+{
+    bool ok = Importer::exportSource(*m_rt->database(), str(sourceFile), str(path), &m_lastError);
+    if (!ok) m_rt->reportError(QStringLiteral("excel.exportSource: ") + m_lastError);
+    return ok;
+}
+
+static SheetData rowsToSheet(const QVariant &rowsV, const QString &name)
+{
+    SheetData s;
+    s.name = name;
+    QVariantList rows = toList(rowsV);
+    QStringList columns;
+    foreach (const QVariant &rv, rows) {
+        if (rv.type() == QVariant::Map) {
+            QVariantMap m = rv.toMap();
+            if (columns.isEmpty()) {
+                columns = m.keys();
+                QVariantList header;
+                foreach (const QString &c, columns) header << c;
+                s.rows << header;
+            }
+            QVariantList row;
+            foreach (const QString &c, columns) row << m.value(c);
+            s.rows << row;
+        } else {
+            s.rows << toList(rv);
+        }
+    }
+    return s;
+}
+
+bool ExcelApi::write(const QVariant &path, const QVariant &rows, const QVariant &sheetName)
+{
+    WorkbookData wb;
+    wb.sheets << rowsToSheet(rows, str(sheetName).isEmpty() ? QStringLiteral("Sheet1") : str(sheetName));
+    bool ok = Xlsx::write(str(path), wb, true, &m_lastError);
+    if (!ok) m_rt->reportError(QStringLiteral("excel.write: ") + m_lastError);
+    return ok;
+}
+
+bool ExcelApi::writeSheets(const QVariant &path, const QVariant &sheets)
+{
+    WorkbookData wb;
+    QVariantMap m = normalize(sheets).toMap();
+    for (QVariantMap::const_iterator it = m.constBegin(); it != m.constEnd(); ++it) wb.sheets << rowsToSheet(it.value(), it.key());
+    bool ok = Xlsx::write(str(path), wb, true, &m_lastError);
+    if (!ok) m_rt->reportError(QStringLiteral("excel.writeSheets: ") + m_lastError);
+    return ok;
+}
+
+QVariant ExcelApi::sources() { return m_rt->database()->sources(); }
+
+// ---------------------------------------------------------------- analysis
+QVariant AnalysisApi::describe(const QVariant &table) { return Analyzer::analyze(*m_rt->database(), str(table)).toMap(); }
+
+QVariant AnalysisApi::column(const QVariant &table, const QVariant &column)
+{
+    TableAnalysis a = Analyzer::analyze(*m_rt->database(), str(table));
+    foreach (const ColumnStats &s, a.columns) if (s.name.compare(str(column), Qt::CaseInsensitive) == 0) return s.toMap();
+    return QVariantMap();
+}
+
+QVariant AnalysisApi::recommendations(const QVariant &table)
+{
+    QStringList out;
+    foreach (const Recommendation &r, Analyzer::analyze(*m_rt->database(), str(table)).recommendations)
+        out << QStringLiteral("[%1] %2%3").arg(r.severity.toUpper(), r.column.isEmpty() ? QString() : r.column + QStringLiteral(": "), r.message);
+    return out;
+}
+
+QVariant AnalysisApi::insights(const QVariant &table) { return Analyzer::analyze(*m_rt->database(), str(table)).insights; }
+
+QVariant AnalysisApi::correlation(const QVariant &table, const QVariant &a, const QVariant &b)
+{
+    QueryResult r = m_rt->database()->query(QStringLiteral("SELECT %1, %2 FROM %3 WHERE %1 IS NOT NULL AND %2 IS NOT NULL")
+                                                .arg(Database::quoteIdent(str(a)), Database::quoteIdent(str(b)), Database::quoteIdent(str(table))));
+    QVector<double> x, y;
+    foreach (const QVariantList &row, r.rows) { x << row.at(0).toDouble(); y << row.at(1).toDouble(); }
+    return Analyzer::pearson(x, y);
+}
+
+QVariant AnalysisApi::groupBy(const QVariant &table, const QVariant &column, const QVariant &valueColumn, const QVariant &func)
+{
+    QueryResult r = Analyzer::groupBy(*m_rt->database(), str(table), str(column), str(valueColumn).isEmpty() ? QStringLiteral("*") : str(valueColumn),
+                                      str(func).isEmpty() ? QStringLiteral("SUM") : str(func), 1000);
+    if (!r.ok()) m_rt->reportError(QStringLiteral("analysis.groupBy: ") + r.error);
+    return r.toMaps();
+}
+
+QVariant AnalysisApi::outliers(const QVariant &table, const QVariant &column)
+{
+    TableAnalysis a = Analyzer::analyze(*m_rt->database(), str(table));
+    foreach (const ColumnStats &s, a.columns) {
+        if (s.name.compare(str(column), Qt::CaseInsensitive) != 0 || s.kind != QLatin1String("numeric")) continue;
+        double iqr = s.q3 - s.q1;
+        QueryResult r = m_rt->database()->query(QStringLiteral("SELECT * FROM %1 WHERE %2 < ? OR %2 > ?").arg(Database::quoteIdent(str(table)), Database::quoteIdent(s.name)),
+                                                QVariantList() << s.q1 - 1.5 * iqr << s.q3 + 1.5 * iqr);
+        return r.toMaps();
+    }
+    return QVariantList();
+}
+
+QVariant AnalysisApi::html(const QVariant &table) { return Analyzer::htmlForTable(Analyzer::analyze(*m_rt->database(), str(table))); }
+
+// ---------------------------------------------------------------- report
+void ReportApi::clear() { m_rt->report().clear(); }
+void ReportApi::title(const QVariant &text) { m_rt->report().setTitle(str(text)); }
+void ReportApi::heading(const QVariant &text, const QVariant &level) { m_rt->report().heading(str(text), normalize(level).isValid() ? normalize(level).toInt() : 2); }
+void ReportApi::text(const QVariant &text) { m_rt->report().text(str(text)); }
+void ReportApi::html(const QVariant &h) { m_rt->report().html(str(h)); }
+void ReportApi::kpi(const QVariant &label, const QVariant &value)
+{
+    QVariant v = normalize(value);
+    QString s = (v.type() == QVariant::Double || v.type() == QVariant::Int || v.type() == QVariant::LongLong) ? Analyzer::formatNumber(v.toDouble()) : v.toString();
+    m_rt->report().kpi(str(label), s);
+}
+void ReportApi::table(const QVariant &rowsOrSql, const QVariant &caption)
+{
+    QVariant v = normalize(rowsOrSql);
+    if (v.type() == QVariant::String) m_rt->report().tableFromSql(v.toString(), str(caption));
+    else m_rt->report().tableFromVariant(v, str(caption));
+}
+void ReportApi::chart(const QVariant &rowsOrSql, const QVariant &type, const QVariant &title)
+{
+    QVariant v = normalize(rowsOrSql);
+    QString t = str(type).isEmpty() ? QStringLiteral("bar") : str(type);
+    if (v.type() == QVariant::String) { m_rt->report().chartFromSql(v.toString(), t, str(title)); return; }
+    QVariantList rows;
+    foreach (const QVariant &r, toList(v)) {
+        if (r.type() == QVariant::Map) {
+            QVariantMap m = r.toMap();
+            QVariant label = m.contains("label") ? m.value("label") : m.values().value(0);
+            QVariant value = m.contains("value") ? m.value("value") : m.values().value(1);
+            rows << QVariant(QVariantList() << label << value);
+        } else rows << r;
+    }
+    m_rt->report().chart(rows, t, str(title));
+}
+void ReportApi::analysis(const QVariant &table, const QVariant &charts)
+{
+    bool c = normalize(charts).isValid() ? normalize(charts).toBool() : true;
+    if (str(table).isEmpty()) m_rt->report().fullAnalysis(QStringList(), c);
+    else m_rt->report().analysis(str(table), c);
+}
+void ReportApi::overview() { m_rt->report().overview(); }
+void ReportApi::show() { m_rt->showReport(m_rt->report()); }
+void ReportApi::showIn(const QVariant &widgetName)
+{
+    QTextBrowser *b = qobject_cast<QTextBrowser *>(m_rt->widget(str(widgetName)));
+    if (!b) { m_rt->reportError(QStringLiteral("report.showIn: '%1' is not a Report View").arg(str(widgetName))); return; }
+    ReportWindow::loadInto(b, m_rt->report());
+}
+bool ReportApi::saveHtml(const QVariant &path) { QString e; bool ok = m_rt->report().saveHtml(str(path), &e); if (!ok) m_rt->reportError(e); return ok; }
+bool ReportApi::savePdf(const QVariant &path) { QString e; bool ok = m_rt->report().savePdf(str(path), &e); if (!ok) m_rt->reportError(e); return ok; }
+QVariant ReportApi::toHtml() { return m_rt->report().toHtml(true); }
+
+// ---------------------------------------------------------------- widget proxy
+WidgetProxy::WidgetProxy(AppRuntime *rt, QWidget *w, const QString &name, const QString &type, QObject *parent)
+    : QObject(parent), m_rt(rt), m_w(w), m_name(name), m_type(type)
+{
+}
+
+#define REQUIRE_W(ret) if (!w()) { m_rt->reportError(QStringLiteral("Widget '%1' no longer exists").arg(m_name)); return ret; }
+
+QVariant WidgetProxy::get(const QVariant &property)
+{
+    QString p = str(property);
+    QString l = p.toLower();
+    if (l == "text") return getText();
+    if (l == "value") return getValue();
+    if (l == "checked") return isChecked();
+    if (l == "enabled") return isEnabled();
+    if (l == "visible") return isVisible();
+    if (l == "items") return getItems();
+    if (l == "currentindex") return getCurrentIndex();
+    if (l == "currenttext") return getCurrentText();
+    if (l == "title") return getTitle();
+    if (l == "html") return getHtml();
+    if (l == "name") return m_name;
+    if (l == "type") return m_type;
+    REQUIRE_W(QVariant());
+    return w()->property(p.toLatin1());
+}
+
+void WidgetProxy::set(const QVariant &property, const QVariant &value)
+{
+    QString p = str(property);
+    QString l = p.toLower();
+    if (l == "text") setText(value);
+    else if (l == "value") setValue(value);
+    else if (l == "checked") setChecked(value);
+    else if (l == "enabled") setEnabled(value);
+    else if (l == "visible") setVisible(value);
+    else if (l == "items") setItems(value);
+    else if (l == "currentindex") setCurrentIndex(value);
+    else if (l == "title") setTitle(value);
+    else if (l == "html") setHtml(value);
+    else { REQUIRE_W(); w()->setProperty(p.toLatin1(), normalize(value)); }
+}
+
+QVariant WidgetProxy::getText() { REQUIRE_W(QVariant()); return WidgetAdapter::text(w()); }
+void WidgetProxy::writeBack()
+{
+    QWidget *wd = w();
+    if (!wd || !m_rt || !m_rt->binder()) return;
+    const QString table = wd->property("sgabBindTable").toString();
+    const QString column = wd->property("sgabBindColumn").toString();
+    if (table.isEmpty() || column.isEmpty()) return;
+    if (m_type == QLatin1String("Label") || m_type == QLatin1String("DataGrid") || m_type == QLatin1String("RecordNavigator")) return;
+    if (m_rt->binder()->currentRow(table) < 0) return;
+    m_rt->binder()->setField(table, column, WidgetAdapter::value(wd));
+}
+
+void WidgetProxy::setText(const QVariant &v) { REQUIRE_W(); WidgetAdapter::setText(w(), str(v)); writeBack(); }
+QVariant WidgetProxy::getValue() { REQUIRE_W(QVariant()); return WidgetAdapter::value(w()); }
+void WidgetProxy::setValue(const QVariant &v) { REQUIRE_W(); WidgetAdapter::setValue(w(), normalize(v)); writeBack(); }
+QVariant WidgetProxy::isChecked()
+{
+    REQUIRE_W(false);
+    QAbstractButton *b = qobject_cast<QAbstractButton *>(w());
+    return b ? b->isChecked() : false;
+}
+void WidgetProxy::setChecked(const QVariant &v) { REQUIRE_W(); if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w())) { b->setChecked(normalize(v).toBool()); writeBack(); } }
+QVariant WidgetProxy::isEnabled() { REQUIRE_W(false); return w()->isEnabled(); }
+void WidgetProxy::setEnabled(const QVariant &v) { REQUIRE_W(); w()->setEnabled(normalize(v).toBool()); }
+QVariant WidgetProxy::isVisible() { REQUIRE_W(false); return !w()->isHidden(); }
+void WidgetProxy::setVisible(const QVariant &v) { REQUIRE_W(); w()->setVisible(normalize(v).toBool()); }
+QVariant WidgetProxy::getItems() { REQUIRE_W(QVariantList()); return WidgetAdapter::items(w()); }
+void WidgetProxy::setItems(const QVariant &items) { REQUIRE_W(); WidgetAdapter::setItems(w(), toList(items)); }
+void WidgetProxy::addItem(const QVariant &item) { REQUIRE_W(); WidgetAdapter::addItem(w(), normalize(item)); }
+void WidgetProxy::clear() { REQUIRE_W(); WidgetAdapter::clear(w()); }
+QVariant WidgetProxy::count()
+{
+    REQUIRE_W(0);
+    if (QTableView *v = qobject_cast<QTableView *>(w())) return v->model() ? v->model()->rowCount() : 0;
+    return WidgetAdapter::items(w()).size();
+}
+QVariant WidgetProxy::getCurrentIndex() { REQUIRE_W(-1); return WidgetAdapter::currentIndex(w()); }
+void WidgetProxy::setCurrentIndex(const QVariant &i) { REQUIRE_W(); WidgetAdapter::setCurrentIndex(w(), normalize(i).toInt()); }
+QVariant WidgetProxy::getCurrentText() { REQUIRE_W(QVariant()); return WidgetAdapter::value(w()).toString(); }
+QVariant WidgetProxy::getTitle()
+{
+    REQUIRE_W(QVariant());
+    if (KpiCard *k = qobject_cast<KpiCard *>(w())) return k->title();
+    if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) return c->title();
+    return WidgetAdapter::text(w());
+}
+void WidgetProxy::setTitle(const QVariant &t)
+{
+    REQUIRE_W();
+    if (KpiCard *k = qobject_cast<KpiCard *>(w())) k->setTitle(str(t));
+    else if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) c->setTitle(str(t));
+    else WidgetAdapter::setText(w(), str(t));
+}
+QVariant WidgetProxy::getHtml()
+{
+    REQUIRE_W(QVariant());
+    if (QTextBrowser *b = qobject_cast<QTextBrowser *>(w())) return b->toHtml();
+    return WidgetAdapter::text(w());
+}
+void WidgetProxy::setHtml(const QVariant &h)
+{
+    REQUIRE_W();
+    if (QTextBrowser *b = qobject_cast<QTextBrowser *>(w())) b->setHtml(str(h));
+    else WidgetAdapter::setText(w(), str(h));
+}
+void WidgetProxy::append(const QVariant &text)
+{
+    REQUIRE_W();
+    if (QTextBrowser *b = qobject_cast<QTextBrowser *>(w())) b->append(str(text));
+    else WidgetAdapter::addItem(w(), str(text));
+}
+
+QVariant WidgetProxy::selectedRow()
+{
+    REQUIRE_W(QVariant());
+    DataBinder *b = m_rt->binder();
+    if (!b) return QVariantMap();
+    if (qobject_cast<QTableView *>(w())) return b->gridRow(w(), b->gridSelectedRow(w()));
+    QString table = w()->property("sgabBindTable").toString();
+    return table.isEmpty() ? QVariant(QVariantMap()) : QVariant(b->currentRecord(table));
+}
+QVariant WidgetProxy::selectedIndex() { REQUIRE_W(-1); return m_rt->binder() ? m_rt->binder()->gridSelectedRow(w()) : -1; }
+QVariant WidgetProxy::rows() { REQUIRE_W(QVariantList()); return m_rt->binder() ? m_rt->binder()->gridRows(w()) : QVariantList(); }
+QVariant WidgetProxy::current()
+{
+    REQUIRE_W(QVariantMap());
+    DataBinder *b = m_rt->binder();
+    if (!b) return QVariantMap();
+    QString table = b->gridTable(w());
+    if (table.isEmpty()) table = w()->property("sgabBindTable").toString();
+    if (table.isEmpty()) return selectedRow();
+    return b->currentRecord(table);
+}
+void WidgetProxy::setQuery(const QVariant &sql) { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->setGridQuery(w(), str(sql)); }
+void WidgetProxy::setTable(const QVariant &table) { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->setGridTable(w(), str(table)); }
+void WidgetProxy::setFilter(const QVariant &where) { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->setGridFilter(w(), str(where)); }
+void WidgetProxy::refresh() { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->refreshWidget(w()); }
+void WidgetProxy::next()
+{
+    REQUIRE_W();
+    DataBinder *b = m_rt->binder();
+    QString t = b ? (b->gridTable(w()).isEmpty() ? w()->property("sgabBindTable").toString() : b->gridTable(w())) : QString();
+    if (!t.isEmpty()) b->setCurrentRow(t, b->currentRow(t) + 1);
+}
+void WidgetProxy::previous()
+{
+    REQUIRE_W();
+    DataBinder *b = m_rt->binder();
+    QString t = b ? (b->gridTable(w()).isEmpty() ? w()->property("sgabBindTable").toString() : b->gridTable(w())) : QString();
+    if (!t.isEmpty()) b->setCurrentRow(t, qMax(0, b->currentRow(t) - 1));
+}
+void WidgetProxy::setData(const QVariant &rowsV, const QVariant &seriesNames)
+{
+    REQUIRE_W();
+    ChartWidget *c = qobject_cast<ChartWidget *>(w());
+    if (!c) { m_rt->reportError(QStringLiteral("%1.setData: not a chart").arg(m_name)); return; }
+    QVariantList rows;
+    foreach (const QVariant &r, toList(rowsV)) {
+        if (r.type() == QVariant::Map) {
+            QVariantMap m = r.toMap();
+            rows << QVariant(QVariantList() << (m.contains("label") ? m.value("label") : m.values().value(0))
+                                            << (m.contains("value") ? m.value("value") : m.values().value(1)));
+        } else rows << r;
+    }
+    QStringList names;
+    foreach (const QVariant &n, toList(seriesNames)) names << n.toString();
+    c->setRows(rows, names);
+}
+void WidgetProxy::setChartType(const QVariant &type) { REQUIRE_W(); if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) c->setChartType(str(type)); }
+void WidgetProxy::start(const QVariant &intervalMs)
+{
+    REQUIRE_W();
+    if (TimerWidget *t = qobject_cast<TimerWidget *>(w())) {
+        if (normalize(intervalMs).isValid()) t->timer()->setInterval(qMax(10, normalize(intervalMs).toInt()));
+        t->timer()->start();
+    }
+}
+void WidgetProxy::stop() { REQUIRE_W(); if (TimerWidget *t = qobject_cast<TimerWidget *>(w())) t->timer()->stop(); }
+void WidgetProxy::setStyle(const QVariant &css) { REQUIRE_W(); w()->setStyleSheet(str(css)); }
+void WidgetProxy::setColor(const QVariant &color) { REQUIRE_W(); w()->setStyleSheet(w()->styleSheet() + QStringLiteral(";color: %1;").arg(str(color))); }
+void WidgetProxy::setBackground(const QVariant &color) { REQUIRE_W(); w()->setStyleSheet(w()->styleSheet() + QStringLiteral(";background-color: %1;").arg(str(color))); }
+void WidgetProxy::move(const QVariant &x, const QVariant &y) { REQUIRE_W(); w()->move(normalize(x).toInt(), normalize(y).toInt()); }
+void WidgetProxy::resize(const QVariant &wd, const QVariant &h) { REQUIRE_W(); w()->resize(normalize(wd).toInt(), normalize(h).toInt()); }
+void WidgetProxy::focus() { REQUIRE_W(); w()->setFocus(); }
+void WidgetProxy::click() { REQUIRE_W(); if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w())) b->click(); }

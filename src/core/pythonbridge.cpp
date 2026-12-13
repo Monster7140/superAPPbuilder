@@ -1,0 +1,241 @@
+#include "pythonbridge.h"
+#include "scriptapi.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+#include <QThread>
+
+PythonBridge::PythonBridge(QObject *parent) : QObject(parent) {}
+
+PythonBridge::~PythonBridge()
+{
+    stop();
+    if (!m_scriptPath.isEmpty()) QFile::remove(m_scriptPath);
+}
+
+QString PythonBridge::findPython()
+{
+    QString env = QProcessEnvironment::systemEnvironment().value(QStringLiteral("SGAB_PYTHON"));
+    if (!env.isEmpty() && QFile::exists(env)) return env;
+    // A Python shipped next to the app (e.g. python\python.exe from the embeddable package) wins.
+    QDir appDir(QCoreApplication::applicationDirPath());
+    const char *bundled[] = {"python/python.exe", "python/python3", "python/bin/python3", "python3.exe", 0};
+    for (int i = 0; bundled[i]; ++i)
+        if (QFile::exists(appDir.filePath(QLatin1String(bundled[i])))) return appDir.filePath(QLatin1String(bundled[i]));
+    const char *names[] = {"python3", "python", "py", 0};
+    for (int i = 0; names[i]; ++i) {
+        QString p = QStandardPaths::findExecutable(QLatin1String(names[i]));
+        if (!p.isEmpty() && !p.contains(QLatin1String("WindowsApps"), Qt::CaseInsensitive)) return p;
+    }
+    return QString();
+}
+
+bool PythonBridge::start(const QVariantList &modules, const QStringList &widgetNames, QString *error)
+{
+    stop();
+    QString python = findPython();
+    if (python.isEmpty()) {
+        if (error) *error = QStringLiteral("Python 3 was not found. Install Python 3 (offline installer is fine), put it on PATH, "
+                                           "set SGAB_PYTHON, or place an embeddable Python in a 'python' folder next to the app.");
+        return false;
+    }
+    QFile res(QStringLiteral(":/sgab/sgab_bridge.py"));
+    if (!res.open(QIODevice::ReadOnly)) { if (error) *error = QStringLiteral("Bridge script missing"); return false; }
+    if (m_scriptPath.isEmpty()) {
+        QTemporaryFile tmp(QDir::temp().filePath(QStringLiteral("sgab_bridge_XXXXXX.py")));
+        tmp.setAutoRemove(false);
+        if (!tmp.open()) { if (error) *error = QStringLiteral("Cannot write temporary bridge script"); return false; }
+        tmp.write(res.readAll());
+        m_scriptPath = tmp.fileName();
+        tmp.close();
+    }
+    m_proc = new QProcess(this);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
+    env.insert(QStringLiteral("PYTHONUNBUFFERED"), QStringLiteral("1"));
+    m_proc->setProcessEnvironment(env);
+    connect(m_proc, SIGNAL(readyReadStandardOutput()), this, SLOT(onReadyRead()));
+    connect(m_proc, SIGNAL(readyReadStandardError()), this, SLOT(onStdErr()));
+    connect(m_proc, SIGNAL(finished(int,QProcess::ExitStatus)), this, SLOT(onFinished(int,QProcess::ExitStatus)));
+    QStringList args;
+    if (python.endsWith(QLatin1String("py")) || python.endsWith(QLatin1String("py.exe"))) args << QStringLiteral("-3");
+    args << QStringLiteral("-u") << m_scriptPath;
+    m_proc->start(python, args);
+    if (!m_proc->waitForStarted(10000)) {
+        if (error) *error = QStringLiteral("Could not start Python (%1): %2").arg(python, m_proc->errorString());
+        delete m_proc;
+        m_proc = 0;
+        return false;
+    }
+    m_ready = false;
+    m_busy = true;   // until "ready"
+    QVariantMap init;
+    init["type"] = QStringLiteral("init");
+    init["modules"] = modules;
+    init["widgets"] = widgetNames;
+    send(init);
+    return true;
+}
+
+void PythonBridge::stop()
+{
+    if (!m_proc) return;
+    if (m_proc->state() != QProcess::NotRunning) {
+        QVariantMap msg;
+        msg["type"] = QStringLiteral("stop");
+        send(msg);
+        if (!m_proc->waitForFinished(1500)) m_proc->kill();
+        m_proc->waitForFinished(1000);
+    }
+    m_proc->deleteLater();
+    m_proc = 0;
+    m_ready = false;
+    m_busy = false;
+    m_queue.clear();
+}
+
+bool PythonBridge::isRunning() const
+{
+    return m_proc && m_proc->state() == QProcess::Running;
+}
+
+void PythonBridge::send(const QVariantMap &msg)
+{
+    if (!m_proc) return;
+    QByteArray line = QJsonDocument(QJsonObject::fromVariantMap(msg)).toJson(QJsonDocument::Compact);
+    line.append('\n');
+    m_proc->write(line);
+}
+
+void PythonBridge::callHandler(const QString &name, const QVariantList &args)
+{
+    QVariantMap msg;
+    msg["type"] = QStringLiteral("event");
+    msg["handler"] = name;
+    QVariantList clean;
+    foreach (const QVariant &a, args) clean << ScriptApi::normalize(a);
+    msg["args"] = clean;
+    m_queue.enqueue(msg);
+    pump();
+}
+
+void PythonBridge::execute(const QString &code)
+{
+    QVariantMap msg;
+    msg["type"] = QStringLiteral("exec");
+    msg["code"] = code;
+    m_queue.enqueue(msg);
+    pump();
+}
+
+void PythonBridge::pump()
+{
+    if (m_busy || !m_ready || m_queue.isEmpty() || !isRunning()) return;
+    m_busy = true;
+    send(m_queue.dequeue());
+}
+
+bool PythonBridge::waitForIdle(int timeoutMs)
+{
+    QElapsedTimer t;
+    t.start();
+    while ((m_busy || !m_queue.isEmpty()) && isRunning() && t.elapsed() < timeoutMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (m_proc) m_proc->waitForReadyRead(20);
+    }
+    return !m_busy && m_queue.isEmpty();
+}
+
+bool PythonBridge::waitForReady(int timeoutMs)
+{
+    QElapsedTimer t;
+    t.start();
+    while (!m_ready && isRunning() && t.elapsed() < timeoutMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        if (m_proc) m_proc->waitForReadyRead(20);
+    }
+    return m_ready;
+}
+
+void PythonBridge::onReadyRead()
+{
+    if (!m_proc) return;
+    m_buffer += m_proc->readAllStandardOutput();
+    int nl;
+    while ((nl = m_buffer.indexOf('\n')) >= 0) {
+        QByteArray line = m_buffer.left(nl).trimmed();
+        m_buffer.remove(0, nl + 1);
+        if (line.isEmpty()) continue;
+        QJsonParseError err;
+        QJsonDocument doc = QJsonDocument::fromJson(line, &err);
+        if (doc.isObject()) handle(doc.object().toVariantMap());
+        else emit output(QString::fromUtf8(line), false);
+        if (!m_proc) return;
+    }
+}
+
+void PythonBridge::handle(const QVariantMap &msg)
+{
+    const QString type = msg.value("type").toString();
+    if (type == QLatin1String("print")) {
+        emit output(msg.value("text").toString(), false);
+    } else if (type == QLatin1String("error")) {
+        QString text = QStringLiteral("Python error: ") + msg.value("message").toString();
+        QString tb = msg.value("traceback").toString().trimmed();
+        if (!tb.isEmpty()) text += '\n' + tb;
+        emit output(text, true);
+    } else if (type == QLatin1String("ready")) {
+        m_handlers = msg.value("handlers").toStringList();
+        m_ready = true;
+        m_busy = false;
+        emit ready();
+        pump();
+    } else if (type == QLatin1String("done")) {
+        m_busy = false;
+        pump();
+    } else if (type == QLatin1String("call")) {
+        QVariantMap reply;
+        reply["type"] = QStringLiteral("result");
+        reply["id"] = msg.value("id");
+        QString target = msg.value("target").toString();
+        QObject *obj = m_resolver ? m_resolver(m_ctx, target) : 0;
+        QVariant result;
+        QString error;
+        if (!obj) error = QStringLiteral("Unknown object '%1'").arg(target.startsWith(QLatin1String("w:")) ? target.mid(2) : target);
+        else ScriptApi::invoke(obj, msg.value("method").toString(), msg.value("args").toList(), &result, &error);
+        if (!error.isEmpty()) reply["error"] = error;
+        else {
+            // QJsonValue cannot hold every QVariant type; convert the odd ones.
+            if (result.type() == QVariant::Date) result = result.toDate().toString(Qt::ISODate);
+            else if (result.type() == QVariant::DateTime) result = result.toDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            else if (result.type() == QVariant::StringList) {
+                QVariantList l;
+                foreach (const QString &s, result.toStringList()) l << s;
+                result = l;
+            }
+            reply["value"] = result;
+        }
+        send(reply);
+    }
+}
+
+void PythonBridge::onStdErr()
+{
+    if (!m_proc) return;
+    QString text = QString::fromUtf8(m_proc->readAllStandardError()).trimmed();
+    if (!text.isEmpty()) emit output(text, true);
+}
+
+void PythonBridge::onFinished(int code, QProcess::ExitStatus status)
+{
+    if (status == QProcess::CrashExit || code != 0) emit output(QStringLiteral("Python process ended (exit code %1)").arg(code), true);
+    m_ready = false;
+    m_busy = false;
+}

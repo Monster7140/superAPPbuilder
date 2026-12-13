@@ -1,0 +1,346 @@
+#include "snippets.h"
+#include <QStringList>
+
+namespace Snippets {
+
+static Snippet S(const char *title, const char *code)
+{
+    Snippet s;
+    s.title = QString::fromUtf8(title);
+    s.code = QString::fromUtf8(code);
+    return s;
+}
+
+QList<Snippet> forLanguage(const QString &lang)
+{
+    QList<Snippet> l;
+    if (lang == QLatin1String("python")) {
+        l << S("Excel: import a workbook (all sheets)",
+               "path = app.openFile('Excel (*.xlsx *.csv)')\n"
+               "if path:\n"
+               "    tables = excel.importFile(path, {'mode': 'replace'})\n"
+               "    print('Imported tables:', tables)\n"
+               "    app.refresh()\n")
+          << S("Excel: read a sheet into Python lists",
+               "rows = excel.read('C:/data/book.xlsx', 'Sheet1')   # list of rows\n"
+               "header, data = rows[0], rows[1:]\n"
+               "print(header, len(data), 'rows')\n")
+          << S("Excel: export a query to a new workbook",
+               "path = app.saveFile('Excel (*.xlsx)', 'summary.xlsx')\n"
+               "if path:\n"
+               "    excel.exportQuery('SELECT Region, SUM(Amount) AS Total FROM Sales GROUP BY Region', path, 'Summary')\n")
+          << S("Excel: write several sheets",
+               "excel.writeSheets('C:/data/out.xlsx', {\n"
+               "    'Totals': db.rows('SELECT Region, SUM(Amount) FROM Sales GROUP BY Region'),\n"
+               "    'Top10': db.query('SELECT * FROM Sales ORDER BY Amount DESC LIMIT 10'),\n"
+               "})\n")
+          << S("Excel: write edits back to the original workbook layout",
+               "for src in excel.sources():\n"
+               "    print(src['file'], '->', src['table'])\n"
+               "excel.exportSource('C:/data/book.xlsx', 'C:/data/book_updated.xlsx')\n")
+          << S("Database: loop over rows",
+               "for row in db.query('SELECT * FROM Sales WHERE Amount > ?', [1000]):\n"
+               "    print(row['Product'], row['Amount'])\n")
+          << S("Database: insert / update / delete",
+               "new_id = db.insert('Sales', {'Product': 'Lamp', 'Amount': 25})\n"
+               "db.update('Sales', {'Amount': 30}, '_id = ?', [new_id])\n"
+               "db.remove('Sales', '_id = ?', [new_id])\n")
+          << S("Widgets: fill a drop-down from a query",
+               "cbo1.setItems([r['Region'] for r in db.query('SELECT DISTINCT Region FROM Sales ORDER BY 1')])\n")
+          << S("Widgets: filter a grid by a drop-down",
+               "def cbo1_changed(value):\n"
+               "    grid1.setFilter('' if value in ('', '(All)') else \"Region = '%s'\" % value)\n")
+          << S("Chart: show totals per category",
+               "chart1.setData(db.rows('SELECT Category, SUM(Amount) FROM Sales GROUP BY Category'))\n")
+          << S("Report: analysis with recommendations",
+               "report.clear()\n"
+               "report.title('Sales analysis')\n"
+               "report.kpi('Orders', db.count('Sales'))\n"
+               "report.kpi('Revenue', db.scalar('SELECT SUM(Amount) FROM Sales'))\n"
+               "report.chart('SELECT Region, SUM(Amount) FROM Sales GROUP BY Region', 'pie', 'Revenue by region')\n"
+               "report.analysis('Sales')\n"
+               "report.show()\n")
+          << S("Statistics with the standard library",
+               "import statistics\n"
+               "amounts = [r['Amount'] for r in db.query('SELECT Amount FROM Sales')]\n"
+               "print('mean', statistics.mean(amounts), 'stdev', statistics.pstdev(amounts))\n");
+    } else if (lang == QLatin1String("vba")) {
+        l << S("Excel: import a workbook (all sheets)",
+               "Sub ImportWorkbook()\n"
+               "    Dim path As String\n"
+               "    path = app.OpenFile(\"Excel (*.xlsx *.csv)\")\n"
+               "    If path <> \"\" Then\n"
+               "        Dim tables\n"
+               "        tables = excel.ImportFile(path)\n"
+               "        MsgBox \"Imported: \" & Join(tables, \", \"), vbInformation\n"
+               "        app.Refresh\n"
+               "    End If\n"
+               "End Sub\n")
+          << S("Excel: export a query to a new workbook",
+               "Sub ExportSummary()\n"
+               "    Dim path As String\n"
+               "    path = app.SaveFile(\"Excel (*.xlsx)\", \"summary.xlsx\")\n"
+               "    If path <> \"\" Then excel.ExportQuery \"SELECT Region, SUM(Amount) AS Total FROM Sales GROUP BY Region\", path, \"Summary\"\n"
+               "End Sub\n")
+          << S("Excel: read cells of a sheet",
+               "Sub ReadSheet()\n"
+               "    Dim data, r\n"
+               "    data = excel.Read(\"C:\\data\\book.xlsx\", \"Sheet1\")\n"
+               "    For Each r In data\n"
+               "        Debug.Print r(0), r(1)\n"
+               "    Next r\n"
+               "End Sub\n")
+          << S("Database: loop over rows",
+               "Sub ListBigOrders()\n"
+               "    Dim rows, r\n"
+               "    rows = db.Query(\"SELECT * FROM Sales WHERE Amount > ?\", 1000)\n"
+               "    For Each r In rows\n"
+               "        Debug.Print r(\"Product\"), r(\"Amount\")\n"
+               "    Next r\n"
+               "End Sub\n")
+          << S("Database: insert / update / delete",
+               "Sub EditData()\n"
+               "    Dim newId\n"
+               "    Set d = CreateObject(\"Scripting.Dictionary\")\n"
+               "    newId = db.Exec(\"INSERT INTO Sales (Product, Amount) VALUES (?, ?)\", Array(\"Lamp\", 25))\n"
+               "    db.Exec \"UPDATE Sales SET Amount = 30 WHERE Product = ?\", \"Lamp\"\n"
+               "    db.Exec \"DELETE FROM Sales WHERE Product = ?\", \"Lamp\"\n"
+               "End Sub\n")
+          << S("Widgets: fill a drop-down from a query",
+               "Sub FillRegions()\n"
+               "    Dim r\n"
+               "    cbo1.Clear\n"
+               "    For Each r In db.Query(\"SELECT DISTINCT Region FROM Sales ORDER BY 1\")\n"
+               "        cbo1.AddItem r(\"Region\")\n"
+               "    Next r\n"
+               "End Sub\n")
+          << S("Widgets: totals with Select Case",
+               "Sub ShowGrade(ByVal total As Double)\n"
+               "    Select Case total\n"
+               "        Case Is >= 100000: lblGrade.Caption = \"Excellent\"\n"
+               "        Case 50000 To 99999: lblGrade.Caption = \"Good\"\n"
+               "        Case Else: lblGrade.Caption = \"Needs attention\"\n"
+               "    End Select\n"
+               "End Sub\n")
+          << S("Report: analysis with recommendations",
+               "Sub MakeReport()\n"
+               "    report.Clear\n"
+               "    report.Title \"Sales analysis\"\n"
+               "    report.Kpi \"Revenue\", db.Scalar(\"SELECT SUM(Amount) FROM Sales\")\n"
+               "    report.Chart \"SELECT Region, SUM(Amount) FROM Sales GROUP BY Region\", \"bar\", \"Revenue by region\"\n"
+               "    report.Analysis \"Sales\"\n"
+               "    report.Show\n"
+               "End Sub\n");
+    } else if (lang == QLatin1String("csharp")) {
+        l << S("Excel: import a workbook",
+               "void ImportWorkbook()\n"
+               "{\n"
+               "    string path = app.OpenFile(\"Excel (*.xlsx *.csv)\");\n"
+               "    if (!string.IsNullOrEmpty(path))\n"
+               "    {\n"
+               "        var tables = excel.ImportFile(path);\n"
+               "        MessageBox.Show(\"Imported: \" + string.Join(\", \", tables));\n"
+               "    }\n"
+               "}\n")
+          << S("Database: loop over rows",
+               "void ListBigOrders()\n"
+               "{\n"
+               "    foreach (var row in db.Query(\"SELECT * FROM Sales WHERE Amount > ?\", 1000))\n"
+               "        Console.WriteLine(\"{0}: {1:N2}\", row[\"Product\"], row[\"Amount\"]);\n"
+               "}\n")
+          << S("Totals into a Dictionary",
+               "void Totals()\n"
+               "{\n"
+               "    var totals = new Dictionary<string, double>();\n"
+               "    foreach (var r in db.Query(\"SELECT Region, Amount FROM Sales\"))\n"
+               "    {\n"
+               "        string key = r[\"Region\"];\n"
+               "        totals[key] = (totals.ContainsKey(key) ? totals[key] : 0) + (double)r[\"Amount\"];\n"
+               "    }\n"
+               "    foreach (var k in totals.Keys) Console.WriteLine($\"{k}: {totals[k]:N0}\");\n"
+               "}\n")
+          << S("Report: analysis with recommendations",
+               "void MakeReport()\n"
+               "{\n"
+               "    report.Clear();\n"
+               "    report.Title(\"Sales analysis\");\n"
+               "    report.Analysis(\"Sales\");\n"
+               "    report.Show();\n"
+               "}\n");
+    } else if (lang == QLatin1String("java")) {
+        l << S("Database: loop over rows",
+               "void listBigOrders() {\n"
+               "    for (Map<String, Object> row : db.query(\"SELECT * FROM Sales WHERE Amount > ?\", 1000)) {\n"
+               "        System.out.printf(\"%s: %.2f%n\", row.get(\"Product\"), row.get(\"Amount\"));\n"
+               "    }\n"
+               "}\n")
+          << S("Excel: export a table",
+               "void exportSales() {\n"
+               "    String path = app.saveFile(\"Excel (*.xlsx)\", \"sales.xlsx\");\n"
+               "    if (path != null && !path.isEmpty()) excel.exportTable(\"Sales\", path);\n"
+               "}\n")
+          << S("Report: analysis",
+               "void makeReport() {\n"
+               "    report.clear();\n"
+               "    report.analysis(\"Sales\");\n"
+               "    report.show();\n"
+               "}\n");
+    } else if (lang == QLatin1String("cpp")) {
+        l << S("Database: loop over rows",
+               "void listBigOrders() {\n"
+               "    for (auto row : db.query(\"SELECT * FROM Sales WHERE Amount > ?\", 1000)) {\n"
+               "        std::cout << row[\"Product\"] << \": \" << row[\"Amount\"] << std::endl;\n"
+               "    }\n"
+               "}\n")
+          << S("Vector statistics",
+               "void stats() {\n"
+               "    std::vector<double> v;\n"
+               "    for (auto r : db.query(\"SELECT Amount FROM Sales\")) v.push_back(r[\"Amount\"]);\n"
+               "    double sum = 0;\n"
+               "    for (double x : v) sum += x;\n"
+               "    printf(\"n=%d mean=%.2f\\n\", (int)v.size(), sum / v.size());\n"
+               "}\n")
+          << S("Excel: export a table",
+               "void exportSales() {\n"
+               "    std::string path = app.saveFile(\"Excel (*.xlsx)\", \"sales.xlsx\");\n"
+               "    if (!path.empty()) excel.exportTable(\"Sales\", path);\n"
+               "}\n");
+    } else {
+        l << S("Excel: import a workbook (all sheets)",
+               "function importWorkbook() {\n"
+               "    var path = app.openFile('Excel (*.xlsx *.csv)');\n"
+               "    if (!path) return;\n"
+               "    var tables = excel.importFile(path, { mode: 'replace' });\n"
+               "    print('Imported tables: ' + tables.join(', '));\n"
+               "    app.refresh();\n"
+               "}\n")
+          << S("Excel: import one sheet with a fixed header row",
+               "excel.importSheet('C:/data/book.xlsx', 'Sheet1', 'MyTable', 3);   // header is on Excel row 3\n")
+          << S("Excel: read a sheet as objects",
+               "var rows = excel.readObjects('C:/data/book.xlsx', 'Sheet1');\n"
+               "rows.forEach(function (r) { print(JSON.stringify(r)); });\n")
+          << S("Excel: export a query to a new workbook",
+               "var path = app.saveFile('Excel (*.xlsx)', 'summary.xlsx');\n"
+               "if (path) excel.exportQuery('SELECT Region, SUM(Amount) AS Total FROM Sales GROUP BY Region', path, 'Summary');\n")
+          << S("Excel: write several sheets",
+               "excel.writeSheets('C:/data/out.xlsx', {\n"
+               "    Totals: db.rows('SELECT Region, SUM(Amount) FROM Sales GROUP BY Region'),\n"
+               "    Top10: db.query('SELECT * FROM Sales ORDER BY Amount DESC LIMIT 10')\n"
+               "});\n")
+          << S("Excel: write edits back to the original workbook layout",
+               "excel.sources().forEach(function (s) { print(s.file + ' / ' + s.sheet + ' -> ' + s.table); });\n"
+               "excel.exportSource('C:/data/book.xlsx', 'C:/data/book_updated.xlsx');\n")
+          << S("Database: loop over rows",
+               "db.query('SELECT * FROM Sales WHERE Amount > ?', [1000]).forEach(function (row) {\n"
+               "    print(row.Product + ': ' + row.Amount);\n"
+               "});\n")
+          << S("Database: insert / update / delete",
+               "var id = db.insert('Sales', { Product: 'Lamp', Amount: 25 });\n"
+               "db.update('Sales', { Amount: 30 }, '_id = ?', [id]);\n"
+               "db.remove('Sales', '_id = ?', [id]);\n")
+          << S("Widgets: fill a drop-down from a query",
+               "cbo1.setItems(db.query('SELECT DISTINCT Region FROM Sales ORDER BY 1').map(function (r) { return r.Region; }));\n")
+          << S("Widgets: filter a grid by a drop-down",
+               "function cbo1_changed(value) {\n"
+               "    grid1.setFilter(value === '' || value === '(All)' ? '' : \"Region = '\" + value + \"'\");\n"
+               "}\n")
+          << S("Widgets: react to the selected grid row",
+               "function grid1_selected(row) {\n"
+               "    lblInfo.text = 'Selected: ' + JSON.stringify(row);\n"
+               "}\n")
+          << S("Chart: show totals per category",
+               "chart1.setData(db.rows('SELECT Category, SUM(Amount) FROM Sales GROUP BY Category'));\n")
+          << S("Report: analysis with recommendations",
+               "function makeReport() {\n"
+               "    report.clear();\n"
+               "    report.title('Sales analysis');\n"
+               "    report.kpi('Orders', db.count('Sales'));\n"
+               "    report.kpi('Revenue', db.scalar('SELECT SUM(Amount) FROM Sales'));\n"
+               "    report.chart('SELECT Region, SUM(Amount) FROM Sales GROUP BY Region', 'pie', 'Revenue by region');\n"
+               "    report.analysis('Sales');\n"
+               "    analysis.recommendations('Sales').forEach(function (r) { print(r); });\n"
+               "    report.show();\n"
+               "}\n")
+          << S("Timer: refresh every 5 seconds",
+               "function timer1_timeout() {\n"
+               "    app.refresh();\n"
+               "}\n"
+               "// timer1.start(5000);\n");
+    }
+    return l;
+}
+
+QString handlerStub(const QString &lang, const QString &widget, const QString &event)
+{
+    QString name = widget + '_' + event;
+    QString arg = (event == QLatin1String("changed") || event == QLatin1String("selected") || event == QLatin1String("entered") ||
+                   event == QLatin1String("imported") || event == QLatin1String("exported") || event == QLatin1String("moved"))
+                      ? QStringLiteral("value") : QString();
+    if (lang == QLatin1String("python"))
+        return QStringLiteral("\ndef %1(%2):\n    print('%1', %3)\n").arg(name, arg.isEmpty() ? QString() : arg, arg.isEmpty() ? QStringLiteral("''") : arg);
+    if (lang == QLatin1String("vba"))
+        return QStringLiteral("\nSub %1(%2)\n    Debug.Print \"%1\"\nEnd Sub\n").arg(name, arg.isEmpty() ? QString() : QStringLiteral("ByVal value"));
+    if (lang == QLatin1String("csharp"))
+        return QStringLiteral("\nvoid %1(%2)\n{\n    Console.WriteLine(\"%1\");\n}\n").arg(name, arg.isEmpty() ? QString() : QStringLiteral("object value"));
+    if (lang == QLatin1String("java"))
+        return QStringLiteral("\nvoid %1(%2) {\n    System.out.println(\"%1\");\n}\n").arg(name, arg.isEmpty() ? QString() : QStringLiteral("Object value"));
+    if (lang == QLatin1String("cpp"))
+        return QStringLiteral("\nvoid %1(%2) {\n    std::cout << \"%1\" << std::endl;\n}\n").arg(name, arg.isEmpty() ? QString() : QStringLiteral("auto value"));
+    return QStringLiteral("\nfunction %1(%2) {\n    print('%1' %3);\n}\n").arg(name, arg, arg.isEmpty() ? QString() : QStringLiteral("+ ': ' + value"));
+}
+
+QStringList keywords(const QString &lang)
+{
+    if (lang == QLatin1String("python"))
+        return QStringList() << "False" << "None" << "True" << "and" << "as" << "assert" << "break" << "class" << "continue" << "def" << "del"
+                             << "elif" << "else" << "except" << "finally" << "for" << "from" << "global" << "if" << "import" << "in" << "is"
+                             << "lambda" << "nonlocal" << "not" << "or" << "pass" << "raise" << "return" << "try" << "while" << "with" << "yield";
+    if (lang == QLatin1String("vba"))
+        return QStringList() << "Sub" << "Function" << "End" << "Dim" << "As" << "If" << "Then" << "Else" << "ElseIf" << "For" << "Each" << "In"
+                             << "To" << "Step" << "Next" << "Do" << "Loop" << "While" << "Wend" << "Until" << "Select" << "Case" << "With"
+                             << "Set" << "Let" << "Call" << "Exit" << "And" << "Or" << "Not" << "Mod" << "True" << "False" << "Nothing"
+                             << "Integer" << "Long" << "Double" << "String" << "Boolean" << "Variant" << "Object" << "Date" << "Const"
+                             << "Private" << "Public" << "ByVal" << "ByRef" << "Optional" << "ReDim" << "Preserve" << "Is" << "New" << "On" << "Error" << "Resume";
+    QStringList common = QStringList() << "if" << "else" << "for" << "while" << "do" << "switch" << "case" << "break" << "continue" << "return"
+                                       << "try" << "catch" << "finally" << "throw" << "new" << "true" << "false" << "null" << "default";
+    if (lang == QLatin1String("csharp"))
+        return common << "var" << "int" << "double" << "string" << "bool" << "void" << "foreach" << "in" << "class" << "public" << "private"
+                      << "static" << "using" << "namespace" << "object" << "decimal" << "long" << "float" << "char" << "const" << "is" << "as";
+    if (lang == QLatin1String("java"))
+        return common << "int" << "double" << "String" << "boolean" << "void" << "class" << "public" << "private" << "static" << "final"
+                      << "import" << "package" << "Object" << "long" << "float" << "char" << "instanceof" << "extends" << "implements";
+    if (lang == QLatin1String("cpp"))
+        return common << "int" << "double" << "auto" << "bool" << "void" << "const" << "std" << "string" << "vector" << "map" << "struct"
+                      << "class" << "using" << "namespace" << "include" << "long" << "float" << "char" << "nullptr" << "static_cast";
+    return common << "var" << "let" << "const" << "function" << "in" << "of" << "typeof" << "instanceof" << "this" << "undefined";
+}
+
+QStringList completionWords(const QString &lang)
+{
+    QStringList w = keywords(lang);
+    w << "app.print" << "app.message" << "app.confirm" << "app.input" << "app.widget" << "app.showForm" << "app.openFile" << "app.saveFile"
+      << "app.setStatus" << "app.refresh" << "app.quit" << "app.now" << "app.today"
+      << "db.query" << "db.rows" << "db.table" << "db.scalar" << "db.exec" << "db.insert" << "db.update" << "db.remove" << "db.tables"
+      << "db.columns" << "db.count" << "db.hasTable" << "db.createTable" << "db.dropTable" << "db.begin" << "db.commit" << "db.rollback"
+      << "db.current" << "db.setCurrent"
+      << "excel.sheets" << "excel.read" << "excel.readObjects" << "excel.importFile" << "excel.importSheet" << "excel.exportTable"
+      << "excel.exportTables" << "excel.exportQuery" << "excel.exportSource" << "excel.write" << "excel.writeSheets" << "excel.sources"
+      << "analysis.describe" << "analysis.column" << "analysis.recommendations" << "analysis.insights" << "analysis.correlation"
+      << "analysis.groupBy" << "analysis.outliers" << "analysis.html"
+      << "report.clear" << "report.title" << "report.heading" << "report.text" << "report.html" << "report.kpi" << "report.table"
+      << "report.chart" << "report.analysis" << "report.overview" << "report.show" << "report.showIn" << "report.saveHtml" << "report.savePdf"
+      << "text" << "value" << "checked" << "enabled" << "visible" << "items" << "setItems" << "addItem" << "clear" << "selectedRow"
+      << "setQuery" << "setTable" << "setFilter" << "refresh" << "setData" << "setChartType" << "start" << "stop";
+    if (lang == QLatin1String("vba"))
+        w << "MsgBox" << "InputBox" << "Debug.Print" << "Format" << "Len" << "Left" << "Right" << "Mid" << "InStr" << "Replace" << "Split"
+          << "Join" << "UCase" << "LCase" << "Trim" << "CStr" << "CInt" << "CDbl" << "CDate" << "IsNumeric" << "Now" << "DateAdd" << "DateDiff";
+    if (lang == QLatin1String("csharp")) w << "Console.WriteLine" << "MessageBox.Show" << "string.Format" << "string.Join" << "Math.Round" << "Convert.ToDouble";
+    if (lang == QLatin1String("java")) w << "System.out.println" << "String.format" << "Integer.parseInt" << "Double.parseDouble" << "JOptionPane.showMessageDialog";
+    if (lang == QLatin1String("cpp")) w << "std::cout" << "std::endl" << "std::to_string" << "std::vector" << "std::map" << "printf";
+    if (lang == QLatin1String("python")) w << "print" << "len" << "range" << "sum" << "min" << "max" << "sorted" << "round";
+    w.removeDuplicates();
+    w.sort(Qt::CaseInsensitive);
+    return w;
+}
+
+} // namespace Snippets

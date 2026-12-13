@@ -1,0 +1,9 @@
+build*/
+*.user
+*.autosave
+.vs/
+.vscode/
+CMakeLists.txt.user*
+__pycache__/
+*.pyc
+/out/

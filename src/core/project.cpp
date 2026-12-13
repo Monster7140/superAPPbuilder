@@ -1,0 +1,293 @@
+#include "project.h"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSaveFile>
+#include <QSet>
+#include <QUuid>
+
+QVariant WidgetItem::prop(const QString &key, const QVariant &def) const
+{
+    return props.contains(key) ? props.value(key) : def;
+}
+
+QJsonObject WidgetItem::toJson() const
+{
+    QJsonObject o;
+    o["id"] = id;
+    o["type"] = type;
+    o["name"] = name;
+    o["x"] = geometry.x();
+    o["y"] = geometry.y();
+    o["w"] = geometry.width();
+    o["h"] = geometry.height();
+    o["props"] = QJsonObject::fromVariantMap(props);
+    return o;
+}
+
+WidgetItem WidgetItem::fromJson(const QJsonObject &o)
+{
+    WidgetItem w;
+    w.id = o.value("id").toString();
+    if (w.id.isEmpty()) w.id = Project::newId();
+    w.type = o.value("type").toString();
+    w.name = o.value("name").toString();
+    w.geometry = QRect(o.value("x").toInt(), o.value("y").toInt(), o.value("w").toInt(100), o.value("h").toInt(30));
+    w.props = o.value("props").toObject().toVariantMap();
+    return w;
+}
+
+int FormModel::indexOf(const QString &id) const
+{
+    for (int i = 0; i < widgets.size(); ++i) if (widgets.at(i).id == id) return i;
+    return -1;
+}
+
+WidgetItem *FormModel::find(const QString &id)
+{
+    int i = indexOf(id);
+    return i < 0 ? 0 : &widgets[i];
+}
+
+QJsonObject FormModel::toJson() const
+{
+    QJsonObject o;
+    o["name"] = name;
+    o["title"] = title;
+    o["width"] = width;
+    o["height"] = height;
+    o["background"] = background;
+    QJsonArray arr;
+    foreach (const WidgetItem &w, widgets) arr << w.toJson();
+    o["widgets"] = arr;
+    return o;
+}
+
+FormModel FormModel::fromJson(const QJsonObject &o)
+{
+    FormModel f;
+    f.name = o.value("name").toString(QStringLiteral("MainForm"));
+    f.title = o.value("title").toString(f.name);
+    f.width = o.value("width").toInt(900);
+    f.height = o.value("height").toInt(600);
+    f.background = o.value("background").toString();
+    foreach (const QJsonValue &v, o.value("widgets").toArray()) f.widgets << WidgetItem::fromJson(v.toObject());
+    return f;
+}
+
+QJsonObject ScriptModule::toJson() const
+{
+    QJsonObject o;
+    o["name"] = name;
+    o["language"] = language;
+    o["code"] = code;
+    return o;
+}
+
+ScriptModule ScriptModule::fromJson(const QJsonObject &o)
+{
+    ScriptModule s;
+    s.name = o.value("name").toString(QStringLiteral("Main"));
+    s.language = o.value("language").toString(QStringLiteral("javascript"));
+    s.code = o.value("code").toString();
+    return s;
+}
+
+Project::Project() {}
+
+Project Project::createDefault()
+{
+    Project p;
+    FormModel f;
+    p.forms << f;
+    p.startForm = f.name;
+    ScriptModule s;
+    s.code = QStringLiteral(
+        "// JavaScript module. Widgets are available by name, plus: app, db, excel, analysis, report.\n"
+        "// Event handlers are named <widgetName>_<event>, e.g. function btnLoad_clicked() { ... }\n"
+        "\n"
+        "function MainForm_load() {\n"
+        "    print(\"App started. Tables: \" + db.tables().join(\", \"));\n"
+        "}\n");
+    p.scripts << s;
+    return p;
+}
+
+QJsonObject Project::toJson() const
+{
+    QJsonObject o;
+    o["format"] = QStringLiteral("sgab-project");
+    o["formatVersion"] = 1;
+    o["name"] = name;
+    o["version"] = version;
+    o["author"] = author;
+    o["database"] = database;
+    o["startForm"] = startForm;
+    o["showFormTabs"] = showFormTabs;
+    o["showConsole"] = showConsole;
+    QJsonArray fa, sa;
+    foreach (const FormModel &f, forms) fa << f.toJson();
+    foreach (const ScriptModule &s, scripts) sa << s.toJson();
+    o["forms"] = fa;
+    o["scripts"] = sa;
+    return o;
+}
+
+QByteArray Project::toBytes() const
+{
+    return QJsonDocument(toJson()).toJson(QJsonDocument::Indented);
+}
+
+Project Project::fromJson(const QJsonObject &o)
+{
+    Project p;
+    p.name = o.value("name").toString(QStringLiteral("My App"));
+    p.version = o.value("version").toString(QStringLiteral("1.0"));
+    p.author = o.value("author").toString();
+    p.database = o.value("database").toString();
+    p.startForm = o.value("startForm").toString();
+    p.showFormTabs = o.value("showFormTabs").toBool(true);
+    p.showConsole = o.value("showConsole").toBool(false);
+    foreach (const QJsonValue &v, o.value("forms").toArray()) p.forms << FormModel::fromJson(v.toObject());
+    foreach (const QJsonValue &v, o.value("scripts").toArray()) p.scripts << ScriptModule::fromJson(v.toObject());
+    if (p.forms.isEmpty()) p.forms << FormModel();
+    if (p.startForm.isEmpty()) p.startForm = p.forms.first().name;
+    return p;
+}
+
+bool Project::fromBytes(const QByteArray &bytes, Project &out, QString *error)
+{
+    QJsonParseError err;
+    QJsonDocument doc = QJsonDocument::fromJson(bytes, &err);
+    if (doc.isNull() || !doc.isObject()) {
+        if (error) *error = QStringLiteral("Invalid project file: %1").arg(err.errorString());
+        return false;
+    }
+    out = fromJson(doc.object());
+    return true;
+}
+
+bool Project::save(const QString &path, QString *error)
+{
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) {
+        if (error) *error = f.errorString();
+        return false;
+    }
+    QString absDb = databasePath();
+    filePath = QFileInfo(path).absoluteFilePath();
+    if (!absDb.isEmpty()) setDatabasePath(absDb);
+    f.write(toBytes());
+    if (!f.commit()) {
+        if (error) *error = f.errorString();
+        return false;
+    }
+    return true;
+}
+
+bool Project::load(const QString &path, Project &out, QString *error)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (error) *error = f.errorString();
+        return false;
+    }
+    if (!fromBytes(f.readAll(), out, error)) return false;
+    out.filePath = QFileInfo(path).absoluteFilePath();
+    return true;
+}
+
+QString Project::databasePath() const
+{
+    if (database.isEmpty() || database == QLatin1String(":memory:")) return database;
+    if (QFileInfo(database).isAbsolute() || filePath.isEmpty()) return database;
+    return QFileInfo(QFileInfo(filePath).absoluteDir(), database).absoluteFilePath();
+}
+
+void Project::setDatabasePath(const QString &abs)
+{
+    if (filePath.isEmpty() || abs.isEmpty() || abs == QLatin1String(":memory:")) { database = abs; return; }
+    QDir dir = QFileInfo(filePath).absoluteDir();
+    QString rel = dir.relativeFilePath(abs);
+    database = rel.startsWith(QLatin1String("..")) ? abs : rel;
+}
+
+FormModel *Project::form(const QString &name)
+{
+    for (int i = 0; i < forms.size(); ++i) if (forms[i].name == name) return &forms[i];
+    return 0;
+}
+
+const WidgetItem *Project::findWidgetByName(const QString &name, QString *formName) const
+{
+    foreach (const FormModel &f, forms)
+        for (int i = 0; i < f.widgets.size(); ++i)
+            if (f.widgets.at(i).name.compare(name, Qt::CaseInsensitive) == 0) {
+                if (formName) *formName = f.name;
+                return &f.widgets.at(i);
+            }
+    return 0;
+}
+
+QStringList Project::widgetNames() const
+{
+    QStringList n;
+    foreach (const FormModel &f, forms) foreach (const WidgetItem &w, f.widgets) n << w.name;
+    return n;
+}
+
+QString Project::uniqueWidgetName(const QString &type) const
+{
+    static const char *prefixes[][2] = {
+        {"Label", "lbl"}, {"Button", "btn"}, {"LineEdit", "txt"}, {"TextEdit", "memo"}, {"SpinBox", "spn"},
+        {"DoubleSpinBox", "num"}, {"CheckBox", "chk"}, {"RadioButton", "opt"}, {"ComboBox", "cbo"}, {"ListBox", "lst"},
+        {"DateEdit", "dte"}, {"Calendar", "cal"}, {"Slider", "sld"}, {"ProgressBar", "prg"}, {"GroupBox", "grp"},
+        {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"RecordNavigator", "nav"},
+        {"Chart", "chart"}, {"KpiCard", "kpi"}, {"SearchBox", "search"}, {"ExcelImport", "btnImport"},
+        {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
+        {"Timer", "timer"}, {0, 0}};
+    QString prefix = QStringLiteral("w");
+    for (int i = 0; prefixes[i][0]; ++i)
+        if (type == QLatin1String(prefixes[i][0])) { prefix = QLatin1String(prefixes[i][1]); break; }
+    QSet<QString> used;
+    foreach (const QString &n, widgetNames()) used.insert(n.toLower());
+    foreach (const FormModel &f, forms) used.insert(f.name.toLower());
+    for (int i = 1;; ++i) {
+        QString c = prefix + QString::number(i);
+        if (!used.contains(c.toLower())) return c;
+    }
+}
+
+QString Project::uniqueFormName(const QString &base) const
+{
+    QSet<QString> used;
+    foreach (const FormModel &f, forms) used.insert(f.name.toLower());
+    foreach (const QString &n, widgetNames()) used.insert(n.toLower());
+    for (int i = 1;; ++i) {
+        QString c = base + QString::number(i);
+        if (!used.contains(c.toLower())) return c;
+    }
+}
+
+QString Project::newId()
+{
+    return QUuid::createUuid().toString().mid(1, 8);
+}
+
+QStringList Project::languages()
+{
+    return QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp";
+}
+
+QString Project::languageLabel(const QString &id)
+{
+    if (id == QLatin1String("javascript")) return QStringLiteral("JavaScript");
+    if (id == QLatin1String("python")) return QStringLiteral("Python");
+    if (id == QLatin1String("vba")) return QStringLiteral("VBA");
+    if (id == QLatin1String("csharp")) return QStringLiteral("C#");
+    if (id == QLatin1String("java")) return QStringLiteral("Java");
+    if (id == QLatin1String("cpp")) return QStringLiteral("C++");
+    return id;
+}

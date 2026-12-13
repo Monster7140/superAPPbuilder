@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/sgab">
+        <file>prelude.js</file>
+        <file>sgab_bridge.py</file>
+    </qresource>
+</RCC>

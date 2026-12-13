@@ -1,0 +1,654 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Sales Manager",
+  "version": "1.0",
+  "author": "Super GUI App Builder example",
+  "database": "sales_manager.db",
+  "startForm": "Dashboard",
+  "showFormTabs": true,
+  "showConsole": false,
+  "forms": [
+    {
+      "name": "Dashboard",
+      "title": "Dashboard",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0001",
+          "type": "Panel",
+          "name": "pnlHeader",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 64,
+          "props": {
+            "background": "#1F3A5F",
+            "frame": "none"
+          }
+        },
+        {
+          "id": "w0002",
+          "type": "Label",
+          "name": "lblTitle",
+          "x": 24,
+          "y": 12,
+          "w": 420,
+          "h": 40,
+          "props": {
+            "text": "Sales Manager",
+            "fontSize": 18,
+            "bold": true,
+            "textColor": "#FFFFFF"
+          }
+        },
+        {
+          "id": "w0003",
+          "type": "ExcelImport",
+          "name": "btnImport",
+          "x": 680,
+          "y": 16,
+          "w": 150,
+          "h": 32,
+          "props": {
+            "text": "Import Excel...",
+            "mode": "replace"
+          }
+        },
+        {
+          "id": "w0004",
+          "type": "ExcelExport",
+          "name": "btnExport",
+          "x": 840,
+          "y": 16,
+          "w": 150,
+          "h": 32,
+          "props": {
+            "text": "Export to Excel..."
+          }
+        },
+        {
+          "id": "w0005",
+          "type": "ReportButton",
+          "name": "btnReport",
+          "x": 1000,
+          "y": 16,
+          "w": 160,
+          "h": 32,
+          "props": {
+            "text": "Analysis Report",
+            "title": "Sales analysis report"
+          }
+        },
+        {
+          "id": "w0006",
+          "type": "KpiCard",
+          "name": "kpiRevenue",
+          "x": 24,
+          "y": 84,
+          "w": 260,
+          "h": 92,
+          "props": {
+            "title": "Revenue",
+            "bindQuery": "SELECT SUM(Amount) FROM Sales",
+            "prefix": "$ ",
+            "decimals": 0,
+            "accent": "#2E86DE"
+          }
+        },
+        {
+          "id": "w0007",
+          "type": "KpiCard",
+          "name": "kpiOrders",
+          "x": 304,
+          "y": 84,
+          "w": 260,
+          "h": 92,
+          "props": {
+            "title": "Orders",
+            "bindQuery": "SELECT COUNT(*) FROM Sales",
+            "accent": "#27AE60"
+          }
+        },
+        {
+          "id": "w0008",
+          "type": "KpiCard",
+          "name": "kpiAverage",
+          "x": 584,
+          "y": 84,
+          "w": 260,
+          "h": 92,
+          "props": {
+            "title": "Average order",
+            "bindQuery": "SELECT AVG(Amount) FROM Sales",
+            "prefix": "$ ",
+            "decimals": 2,
+            "accent": "#8E44AD"
+          }
+        },
+        {
+          "id": "w0009",
+          "type": "KpiCard",
+          "name": "kpiMissing",
+          "x": 864,
+          "y": 84,
+          "w": 292,
+          "h": 92,
+          "props": {
+            "title": "Orders without sales rep",
+            "bindQuery": "SELECT COUNT(*) FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''",
+            "accent": "#E67E22"
+          }
+        },
+        {
+          "id": "w0010",
+          "type": "Label",
+          "name": "lblRegion",
+          "x": 24,
+          "y": 196,
+          "w": 60,
+          "h": 28,
+          "props": {
+            "text": "Region"
+          }
+        },
+        {
+          "id": "w0011",
+          "type": "ComboBox",
+          "name": "cboRegion",
+          "x": 84,
+          "y": 196,
+          "w": 160,
+          "h": 28,
+          "props": {
+            "items": [
+              "(All)"
+            ]
+          }
+        },
+        {
+          "id": "w0012",
+          "type": "SearchBox",
+          "name": "txtSearch",
+          "x": 260,
+          "y": 196,
+          "w": 220,
+          "h": 28,
+          "props": {
+            "placeholder": "Search product, rep...",
+            "targetGrid": "gridSales"
+          }
+        },
+        {
+          "id": "w0013",
+          "type": "Button",
+          "name": "btnTopProducts",
+          "x": 496,
+          "y": 196,
+          "w": 160,
+          "h": 28,
+          "props": {
+            "text": "Top 5 (Python)",
+            "toolTip": "Top products computed by the Python module"
+          }
+        },
+        {
+          "id": "w0014",
+          "type": "Button",
+          "name": "btnCheckData",
+          "x": 664,
+          "y": 196,
+          "w": 160,
+          "h": 28,
+          "props": {
+            "text": "Check data (VBA)",
+            "toolTip": "Data quality check written in VBA"
+          }
+        },
+        {
+          "id": "w0015",
+          "type": "Button",
+          "name": "btnTargets",
+          "x": 832,
+          "y": 196,
+          "w": 160,
+          "h": 28,
+          "props": {
+            "text": "Targets (C#)",
+            "toolTip": "Revenue vs targets written in C#"
+          }
+        },
+        {
+          "id": "w0016",
+          "type": "Button",
+          "name": "btnInsights",
+          "x": 1000,
+          "y": 196,
+          "w": 156,
+          "h": 28,
+          "props": {
+            "text": "Insights (C++)",
+            "toolTip": "Analysis insights written in C++"
+          }
+        },
+        {
+          "id": "w0017",
+          "type": "DataGrid",
+          "name": "gridSales",
+          "x": 24,
+          "y": 236,
+          "w": 660,
+          "h": 330,
+          "props": {
+            "bindTable": "Sales",
+            "editable": true,
+            "alternatingRows": true,
+            "sortable": true
+          }
+        },
+        {
+          "id": "w0018",
+          "type": "Chart",
+          "name": "chartRegion",
+          "x": 700,
+          "y": 236,
+          "w": 456,
+          "h": 330,
+          "props": {
+            "chartType": "bar",
+            "title": "Revenue by region",
+            "bindQuery": "SELECT Region, SUM(Amount) FROM Sales GROUP BY Region ORDER BY 2 DESC"
+          }
+        },
+        {
+          "id": "w0019",
+          "type": "Chart",
+          "name": "chartCategory",
+          "x": 24,
+          "y": 580,
+          "w": 330,
+          "h": 164,
+          "props": {
+            "chartType": "pie",
+            "title": "Revenue by category",
+            "bindQuery": "SELECT Category, SUM(Amount) FROM Sales GROUP BY Category"
+          }
+        },
+        {
+          "id": "w0020",
+          "type": "Console",
+          "name": "console1",
+          "x": 370,
+          "y": 580,
+          "w": 786,
+          "h": 164,
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "Editor",
+      "title": "Record editor",
+      "width": 1180,
+      "height": 760,
+      "background": "",
+      "widgets": [
+        {
+          "id": "w0021",
+          "type": "Label",
+          "name": "lblEditorTitle",
+          "x": 24,
+          "y": 16,
+          "w": 600,
+          "h": 32,
+          "props": {
+            "text": "Edit orders - every field is bound to the selected row",
+            "fontSize": 13,
+            "bold": true
+          }
+        },
+        {
+          "id": "w0022",
+          "type": "RecordNavigator",
+          "name": "navSales",
+          "x": 24,
+          "y": 56,
+          "w": 440,
+          "h": 34,
+          "props": {
+            "bindTable": "Sales",
+            "showEditButtons": true
+          }
+        },
+        {
+          "id": "w0023",
+          "type": "GroupBox",
+          "name": "grpOrder",
+          "x": 24,
+          "y": 100,
+          "w": 440,
+          "h": 380,
+          "props": {
+            "title": "Order"
+          }
+        },
+        {
+          "id": "w0024",
+          "type": "Label",
+          "name": "lblProduct",
+          "x": 40,
+          "y": 132,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Product"
+          }
+        },
+        {
+          "id": "w0025",
+          "type": "LineEdit",
+          "name": "txtProduct",
+          "x": 160,
+          "y": 132,
+          "w": 280,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Product"
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "Label",
+          "name": "lblRegion2",
+          "x": 40,
+          "y": 168,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Region"
+          }
+        },
+        {
+          "id": "w0027",
+          "type": "LineEdit",
+          "name": "txtRegion",
+          "x": 160,
+          "y": 168,
+          "w": 280,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Region"
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "Label",
+          "name": "lblDate",
+          "x": 40,
+          "y": 204,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Date"
+          }
+        },
+        {
+          "id": "w0029",
+          "type": "DateEdit",
+          "name": "dtDate",
+          "x": 160,
+          "y": 204,
+          "w": 160,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Date"
+          }
+        },
+        {
+          "id": "w0030",
+          "type": "Label",
+          "name": "lblQty",
+          "x": 40,
+          "y": 240,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Quantity"
+          }
+        },
+        {
+          "id": "w0031",
+          "type": "SpinBox",
+          "name": "spnQuantity",
+          "x": 160,
+          "y": 240,
+          "w": 120,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Quantity",
+            "maximum": 100000
+          }
+        },
+        {
+          "id": "w0032",
+          "type": "Label",
+          "name": "lblPrice",
+          "x": 40,
+          "y": 276,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Unit price"
+          }
+        },
+        {
+          "id": "w0033",
+          "type": "DoubleSpinBox",
+          "name": "spnPrice",
+          "x": 160,
+          "y": 276,
+          "w": 120,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Unit_Price",
+            "decimals": 2
+          }
+        },
+        {
+          "id": "w0034",
+          "type": "Label",
+          "name": "lblAmount",
+          "x": 40,
+          "y": 312,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Amount"
+          }
+        },
+        {
+          "id": "w0035",
+          "type": "DoubleSpinBox",
+          "name": "spnAmount",
+          "x": 160,
+          "y": 312,
+          "w": 120,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Amount",
+            "decimals": 2
+          }
+        },
+        {
+          "id": "w0036",
+          "type": "Label",
+          "name": "lblRep",
+          "x": 40,
+          "y": 348,
+          "w": 110,
+          "h": 26,
+          "props": {
+            "text": "Sales rep"
+          }
+        },
+        {
+          "id": "w0037",
+          "type": "LineEdit",
+          "name": "txtRep",
+          "x": 160,
+          "y": 348,
+          "w": 280,
+          "h": 26,
+          "props": {
+            "bindTable": "Sales",
+            "bindColumn": "Sales_Rep",
+            "placeholder": "(missing)"
+          }
+        },
+        {
+          "id": "w0038",
+          "type": "Button",
+          "name": "btnRecalc",
+          "x": 160,
+          "y": 396,
+          "w": 280,
+          "h": 32,
+          "props": {
+            "text": "Recalculate amount (Java)"
+          }
+        },
+        {
+          "id": "w0039",
+          "type": "Label",
+          "name": "lblEditStatus",
+          "x": 40,
+          "y": 440,
+          "w": 400,
+          "h": 26,
+          "props": {
+            "text": "",
+            "textColor": "#555555"
+          }
+        },
+        {
+          "id": "w0040",
+          "type": "DataGrid",
+          "name": "gridEditor",
+          "x": 484,
+          "y": 56,
+          "w": 672,
+          "h": 680,
+          "props": {
+            "bindTable": "Sales",
+            "editable": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "title": "Reports",
+      "width": 1180,
+      "height": 760,
+      "background": "",
+      "widgets": [
+        {
+          "id": "w0041",
+          "type": "Button",
+          "name": "btnBuildReport",
+          "x": 24,
+          "y": 16,
+          "w": 200,
+          "h": 32,
+          "props": {
+            "text": "Build report (JavaScript)"
+          }
+        },
+        {
+          "id": "w0042",
+          "type": "Button",
+          "name": "btnSavePdf",
+          "x": 236,
+          "y": 16,
+          "w": 140,
+          "h": 32,
+          "props": {
+            "text": "Save as PDF..."
+          }
+        },
+        {
+          "id": "w0043",
+          "type": "Button",
+          "name": "btnExportSummary",
+          "x": 388,
+          "y": 16,
+          "w": 200,
+          "h": 32,
+          "props": {
+            "text": "Export summary workbook"
+          }
+        },
+        {
+          "id": "w0044",
+          "type": "ListBox",
+          "name": "lstInsights",
+          "x": 24,
+          "y": 60,
+          "w": 360,
+          "h": 680,
+          "props": {}
+        },
+        {
+          "id": "w0045",
+          "type": "ReportView",
+          "name": "reportView1",
+          "x": 400,
+          "y": 60,
+          "w": 756,
+          "h": 680,
+          "props": {}
+        }
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "// Main module (JavaScript). Widgets are available by name; app, db, excel, analysis, report are built in.\n\nfunction Dashboard_load() {\n    fillRegions();\n    print(\"Welcome! \" + db.count(\"Sales\") + \" orders loaded from Excel into SQLite.\");\n}\n\nfunction fillRegions() {\n    var items = [\"(All)\"];\n    var rows = db.query(\"SELECT DISTINCT Region FROM Sales WHERE Region IS NOT NULL ORDER BY Region\");\n    for (var i = 0; i < rows.length; i++) items.push(rows[i].Region);\n    cboRegion.setItems(items);\n}\n\n// Filter the grid and the category chart by region\nfunction cboRegion_changed(value) {\n    var where = (value === \"(All)\" || value === \"\") ? \"\" : \"Region = '\" + value.replace(/'/g, \"''\") + \"'\";\n    gridSales.setFilter(where);\n    chartCategory.setQuery(\"SELECT Category, SUM(Amount) FROM Sales\" + (where ? \" WHERE \" + where : \"\") + \" GROUP BY Category\");\n    app.setStatus(value === \"(All)\" ? \"All regions\" : \"Region: \" + value + \" (\" + db.count(\"Sales\", where) + \" orders)\");\n}\n\nfunction gridSales_selected(row) {\n    if (row) app.setStatus(\"Order \" + row.Order_ID + \": \" + row.Product + \" x \" + row.Quantity + \" = \" + row.Amount);\n}\n\nfunction btnImport_imported(tables) {\n    fillRegions();\n    print(\"Imported: \" + tables);\n}\n\nfunction btnBuildReport_clicked() {\n    report.clear();\n    report.title(\"Sales performance\");\n    report.kpi(\"Revenue\", \"$ \" + Math.round(db.scalar(\"SELECT SUM(Amount) FROM Sales\")).toLocaleString());\n    report.kpi(\"Orders\", db.count(\"Sales\"));\n    report.kpi(\"Regions\", db.scalar(\"SELECT COUNT(DISTINCT Region) FROM Sales\"));\n    report.chart(\"SELECT Region, SUM(Amount) FROM Sales GROUP BY Region ORDER BY 2 DESC\", \"bar\", \"Revenue by region\");\n    report.chart(\"SELECT substr(Date, 1, 7) AS Month, SUM(Amount) FROM Sales GROUP BY Month ORDER BY Month\", \"line\", \"Revenue by month\");\n    report.table(\"SELECT Product, COUNT(*) AS Orders, ROUND(SUM(Amount), 2) AS Revenue FROM Sales GROUP BY Product ORDER BY Revenue DESC\", \"Products\");\n    report.analysis(\"Sales\");\n    report.showIn(\"reportView1\");\n    print(\"Report built.\");\n}\n\nfunction btnSavePdf_clicked() {\n    var path = app.saveFile(\"PDF (*.pdf)\", \"sales_report.pdf\");\n    if (path) {\n        if (report.toHtml() === \"\") btnBuildReport_clicked();\n        report.savePdf(path);\n        app.message(\"Saved \" + path);\n    }\n}\n\nfunction btnExportSummary_clicked() {\n    var path = app.saveFile(\"Excel (*.xlsx)\", \"sales_summary.xlsx\");\n    if (!path) return;\n    excel.writeSheets(path, {\n        \"By region\": db.table(\"SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Revenue FROM Sales GROUP BY Region\"),\n        \"By product\": db.table(\"SELECT Product, SUM(Quantity) AS Units, SUM(Amount) AS Revenue FROM Sales GROUP BY Product\"),\n        \"Missing rep\": db.table(\"SELECT * FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''\")\n    });\n    app.message(\"Summary workbook saved:\\n\" + path);\n}\n"
+    },
+    {
+      "name": "TopProducts",
+      "language": "python",
+      "code": "# Python module: runs in the local Python 3 interpreter (no internet needed).\nfrom collections import defaultdict\n\ndef btnTopProducts_clicked():\n    totals = defaultdict(float)\n    for row in db.query('SELECT Product, Amount FROM Sales'):\n        totals[row['Product']] += row['Amount'] or 0\n    top = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)[:5]\n    console1.clear()\n    console1.append('Top 5 products by revenue (computed in Python):')\n    for i, (product, amount) in enumerate(top, 1):\n        console1.append('  %d. %-12s %12.2f' % (i, product, amount))\n    chartRegion.setData([[p, a] for p, a in top])\n    chartRegion.title = 'Top products (Python)'\n"
+    },
+    {
+      "name": "DataQuality",
+      "language": "vba",
+      "code": "' VBA module: data quality checks with familiar Excel VBA syntax.\n\nSub btnCheckData_Click()\n    Dim missing As Long, badRegions As Long, invalid As Long, total As Long\n    Dim r\n    total = db.Count(\"Sales\")\n    missing = db.Count(\"Sales\", \"Sales_Rep IS NULL OR Sales_Rep = ''\")\n    badRegions = db.Scalar(\"SELECT COUNT(*) FROM Sales WHERE Region <> UPPER(SUBSTR(TRIM(Region), 1, 1)) || LOWER(SUBSTR(TRIM(Region), 2))\")\n    invalid = 0\n    For Each r In db.Query(\"SELECT Amount, Quantity FROM Sales\")\n        If r(\"Amount\") < 0 Or r(\"Quantity\") <= 0 Then invalid = invalid + 1\n    Next r\n    console1.Clear\n    console1.Append \"Data check of \" & total & \" orders (VBA):\"\n    console1.Append \"  missing sales rep: \" & missing & \" (\" & Format(missing / total * 100, \"0.0\") & \"%)\"\n    console1.Append \"  inconsistent region names: \" & badRegions\n    console1.Append \"  invalid amount/quantity: \" & invalid\n    If missing + badRegions = 0 Then\n        MsgBox \"No problems found.\", vbInformation\n        Exit Sub\n    End If\n    If app.Confirm(\"Fix \" & missing & \" missing sales reps and \" & badRegions & \" region names?\") Then\n        db.Begin\n        db.Exec \"UPDATE Sales SET Sales_Rep = 'Unassigned' WHERE Sales_Rep IS NULL OR Sales_Rep = ''\"\n        db.Exec \"UPDATE Sales SET Region = UPPER(SUBSTR(TRIM(Region), 1, 1)) || LOWER(SUBSTR(TRIM(Region), 2))\"\n        db.Commit\n        fillRegions\n        console1.Append \"  fixed. Regions now: \" & Join(cboRegion.Items, \", \")\n    End If\nEnd Sub\n"
+    },
+    {
+      "name": "Targets",
+      "language": "csharp",
+      "code": "// C# module: compares revenue per region with the Targets sheet.\nusing System;\nusing System.Collections.Generic;\n\npublic class TargetsModule\n{\n    public void btnTargets_Click(object sender, EventArgs e)\n    {\n        console1.Clear();\n        console1.Append(\"Revenue vs yearly target per region (C#):\");\n        foreach (var t in db.Query(\"SELECT Region, Q1 + Q2 + Q3 + Q4 AS Target FROM Targets ORDER BY Region\"))\n        {\n            string region = t[\"Region\"];\n            double target = t[\"Target\"];\n            double actual = (double)db.Scalar(\"SELECT IFNULL(SUM(Amount), 0) FROM Sales WHERE Region = ?\", new List<object> { region });\n            double pct = target > 0 ? actual / target * 100 : 0;\n            string flag = pct >= 100 ? \"OK\" : \"BELOW\";\n            console1.Append(string.Format(\"  {0,-6} actual {1:N0} / target {2:N0} = {3:N1}% {4}\", region, actual, target, pct, flag));\n        }\n    }\n}\n"
+    },
+    {
+      "name": "Editor",
+      "language": "java",
+      "code": "// Java module: recalculates the amount of the current record on the Editor form.\npublic class EditorModule {\n    public static void btnRecalc_clicked() {\n        double qty = spnQuantity.getValue();\n        double price = spnPrice.getValue();\n        double amount = Math.round(qty * price * 100) / 100.0;\n        spnAmount.setValue(amount);\n        lblEditStatus.setText(String.format(\"Amount set to %.2f (%d x %.2f)\", amount, (int) qty, price));\n        System.out.println(\"Recalculated \" + txtProduct.getText() + \": \" + amount);\n    }\n\n    public static void navSales_moved(int row) {\n        lblEditStatus.setText(\"Record \" + (row + 1) + \" of \" + db.count(\"Sales\"));\n    }\n}\n"
+    },
+    {
+      "name": "Insights",
+      "language": "cpp",
+      "code": "// C++ module: fills the insights list from the analysis engine.\n#include <iostream>\n#include <vector>\n#include <string>\nusing namespace std;\n\nvoid btnInsights_clicked() {\n    app.showForm(\"Reports\");\n    lstInsights->clear();\n    auto insights = analysis.insights(\"Sales\");\n    for (auto s : insights) lstInsights->addItem(s);\n    auto recs = analysis.recommendations(\"Sales\");\n    for (auto r : recs) lstInsights->addItem(\"[\" + r[\"severity\"] + \"] \" + r[\"message\"]);\n    cout << \"Insights: \" << insights.size() << \", recommendations: \" << recs.size() << endl;\n}\n"
+    }
+  ]
+}

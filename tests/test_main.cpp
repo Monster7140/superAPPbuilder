@@ -1,0 +1,943 @@
+// Unit and integration tests for SuperGUIAppBuilder's core.
+// Run headless with QT_QPA_PLATFORM=offscreen (set automatically by ctest).
+#include <QtTest>
+#include <QAbstractButton>
+#include <QComboBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QSpinBox>
+#include <QTableView>
+#include <QTemporaryDir>
+#include <QTextBrowser>
+
+#include "analyzer.h"
+#include "chartwidget.h"
+#include "csv.h"
+#include "database.h"
+#include "databinder.h"
+#include "importer.h"
+#include "payload.h"
+#include "project.h"
+#include "pythonbridge.h"
+#include "report.h"
+#include "runtime.h"
+#include "scripthost.h"
+#include "transpiler.h"
+#include "widgetfactory.h"
+#include "widgetregistry.h"
+#include "xlsx.h"
+#include "zip.h"
+
+static QString dataPath(const char *name) { return QStringLiteral(SGAB_TEST_DATA "/") + QLatin1String(name); }
+
+static WidgetItem makeItem(const QString &type, const QString &name, const QRect &geo, const QVariantMap &props = QVariantMap())
+{
+    WidgetItem w;
+    w.id = Project::newId();
+    w.type = type;
+    w.name = name;
+    w.geometry = geo;
+    w.props = props;
+    return w;
+}
+
+class TestSgab : public QObject {
+    Q_OBJECT
+private:
+    QTemporaryDir m_tmp;
+
+    // Builds a headless runtime over a fresh database imported from tests/data/sales.xlsx.
+    AppRuntime *makeRuntime(const QList<ScriptModule> &scripts, QList<WidgetItem> extra = QList<WidgetItem>())
+    {
+        static int n = 0;
+        QString dbPath = m_tmp.filePath(QStringLiteral("rt%1.db").arg(++n));
+        {
+            Database db;
+            db.open(dbPath);
+            Importer::importFile(db, dataPath("sales.xlsx"));
+        }
+        Project p = Project::createDefault();
+        p.scripts = scripts;
+        p.database = dbPath;
+        FormModel &f = p.forms[0];
+        QVariantMap kpi;
+        kpi["bindQuery"] = QStringLiteral("SELECT SUM(Amount) FROM Sales");
+        QVariantMap grid;
+        grid["bindTable"] = QStringLiteral("Sales");
+        QVariantMap field;
+        field["bindTable"] = QStringLiteral("Sales");
+        field["bindColumn"] = QStringLiteral("Region");
+        QVariantMap qty;
+        qty["bindTable"] = QStringLiteral("Sales");
+        qty["bindColumn"] = QStringLiteral("Quantity");
+        qty["maximum"] = 100000;
+        QVariantMap combo;
+        combo["itemsTable"] = QStringLiteral("Sales");
+        combo["itemsColumn"] = QStringLiteral("Product");
+        QVariantMap search;
+        search["targetGrid"] = QStringLiteral("grid1");
+        f.widgets << makeItem("Label", "lblResult", QRect(10, 10, 200, 24))
+                  << makeItem("LineEdit", "txtInput", QRect(10, 40, 200, 24))
+                  << makeItem("Button", "btnCalc", QRect(10, 70, 100, 30))
+                  << makeItem("KpiCard", "kpiTotal", QRect(220, 10, 180, 90), kpi)
+                  << makeItem("DataGrid", "grid1", QRect(10, 110, 400, 200), grid)
+                  << makeItem("LineEdit", "txtRegion", QRect(420, 110, 150, 24), field)
+                  << makeItem("SpinBox", "spnQty", QRect(420, 140, 150, 24), qty)
+                  << makeItem("ComboBox", "cboProduct", QRect(420, 170, 150, 24), combo)
+                  << makeItem("SearchBox", "search1", QRect(420, 200, 150, 24), search)
+                  << makeItem("Chart", "chart1", QRect(10, 320, 300, 200))
+                  << makeItem("ListBox", "lstItems", QRect(320, 320, 150, 100))
+                  << extra;
+        AppRuntime *rt = new AppRuntime(p);
+        rt->setHeadless(true);
+        QString err;
+        if (!rt->start(&err)) qWarning("runtime start failed: %s", qPrintable(err));
+        return rt;
+    }
+
+    static QString lastOutput(AppRuntime *rt)
+    {
+        QStringList log = rt->outputLog();
+        return log.isEmpty() ? QString() : log.last();
+    }
+
+private slots:
+    void initTestCase() { QVERIFY(m_tmp.isValid()); }
+
+    // ------------------------------------------------------------ zip / xlsx / csv
+    void zipRoundTrip()
+    {
+        Zip::Writer w;
+        QByteArray big(100000, 'x');
+        w.add("a.txt", "hello");
+        w.add("dir/b.bin", big);
+        w.add(QStringLiteral("ünï.txt"), "utf8 name");
+        Zip::Reader r;
+        QVERIFY(r.setData(w.finish()));
+        QCOMPARE(r.entries().size(), 3);
+        QCOMPARE(r.read("a.txt"), QByteArray("hello"));
+        QCOMPARE(r.read("dir/b.bin"), big);
+        QCOMPARE(r.read(QStringLiteral("ünï.txt")), QByteArray("utf8 name"));
+        QCOMPARE(Zip::crc32("123456789"), 0xCBF43926u);
+    }
+
+    void inflateRealExcelFile()
+    {
+        Zip::Reader r;
+        QVERIFY(r.open(dataPath("sales.xlsx")));
+        bool ok = false;
+        QByteArray wb = r.read("xl/workbook.xml", &ok);
+        QVERIFY(ok);
+        QVERIFY(wb.contains("<sheet"));
+    }
+
+    void xlsxReadsOpenpyxlWorkbook()
+    {
+        WorkbookData wb;
+        QString err;
+        QVERIFY2(Xlsx::read(dataPath("mixed.xlsx"), wb, &err), qPrintable(err));
+        QCOMPARE(wb.sheetNames(), QStringList() << "Mixed" << "Unicode Sheet" << "NoHeader");
+        const SheetData *m = wb.sheet("Mixed");
+        QVERIFY(m);
+        QCOMPARE(m->cell(0, 0).toString(), QStringLiteral("Monthly KPI sheet"));
+        QCOMPARE(m->cell(3, 0).toString(), QStringLiteral("Ann"));
+        QCOMPARE(m->cell(3, 1).toDouble(), 10.0);
+        QCOMPARE(m->cell(3, 3).toDate(), QDate(2023, 5, 1));
+        QCOMPARE(m->cell(3, 4).toString(), QStringLiteral("02134"));
+        QCOMPARE(m->cell(3, 5).toBool(), true);
+        const SheetData *u = wb.sheet("unicode sheet");
+        QVERIFY(u);
+        QCOMPARE(u->cell(1, 0).toString(), QStringLiteral("Zürich"));
+        QCOMPARE(u->cell(3, 0).toString(), QStringLiteral("東京"));
+        QCOMPARE(u->cell(0, 2).toString(), QStringLiteral("Größe"));
+    }
+
+    void xlsxWriteReadRoundTrip()
+    {
+        WorkbookData wb;
+        SheetData s;
+        s.name = "Data [1]";   // invalid chars are sanitized
+        s.rows << (QVariantList() << "Text" << "Number" << "Date" << "Bool" << "DateTime");
+        s.rows << (QVariantList() << "a <&> \"b\"" << 3.25 << QDate(2024, 2, 29) << true << QDateTime(QDate(2024, 1, 2), QTime(13, 45, 10)));
+        s.rows << (QVariantList() << QVariant() << -7 << QVariant() << false << QVariant());
+        wb.sheets << s;
+        SheetData s2;
+        s2.name = "Second";
+        s2.rows << (QVariantList() << "x");
+        wb.sheets << s2;
+        const QString path = m_tmp.filePath("rt.xlsx");
+        QString err;
+        QVERIFY2(Xlsx::write(path, wb, true, &err), qPrintable(err));
+        WorkbookData back;
+        QVERIFY(Xlsx::read(path, back, &err));
+        QCOMPARE(back.sheets.size(), 2);
+        QCOMPARE(back.sheets[0].name, QStringLiteral("Data _1_"));
+        QCOMPARE(back.sheets[0].cell(1, 0).toString(), QStringLiteral("a <&> \"b\""));
+        QCOMPARE(back.sheets[0].cell(1, 1).toDouble(), 3.25);
+        QCOMPARE(back.sheets[0].cell(1, 2).toDate(), QDate(2024, 2, 29));
+        QCOMPARE(back.sheets[0].cell(1, 3).toBool(), true);
+        QCOMPARE(back.sheets[0].cell(1, 4).toDateTime(), QDateTime(QDate(2024, 1, 2), QTime(13, 45, 10)));
+        QCOMPARE(back.sheets[0].cell(2, 1).toDouble(), -7.0);
+        QVERIFY(!back.sheets[0].cell(2, 0).isValid());
+    }
+
+    void cellRefs()
+    {
+        QCOMPARE(Xlsx::columnName(0), QStringLiteral("A"));
+        QCOMPARE(Xlsx::columnName(25), QStringLiteral("Z"));
+        QCOMPARE(Xlsx::columnName(27), QStringLiteral("AB"));
+        int r, c;
+        QVERIFY(Xlsx::parseCellRef("AB12", r, c));
+        QCOMPARE(r, 11);
+        QCOMPARE(c, 27);
+        QCOMPARE(Xlsx::fromSerial(45000).date(), QDate(2023, 3, 15));
+    }
+
+    void csvParsing()
+    {
+        SheetData s = Csv::parse(QStringLiteral("\xFEFF" "name;note;value\r\nA;\"x; y\";1\r\nB;\"he said \"\"hi\"\"\nnext line\";2\r\n"));
+        QCOMPARE(s.rows.size(), 3);
+        QCOMPARE(s.rows[1][1].toString(), QStringLiteral("x; y"));
+        QCOMPARE(s.rows[2][1].toString(), QStringLiteral("he said \"hi\"\nnext line"));
+        QCOMPARE(Csv::detectDelimiter("a\tb\tc"), QChar('\t'));
+    }
+
+    // ------------------------------------------------------------ importer
+    void parseNumbers()
+    {
+        double d;
+        QVERIFY(Importer::parseNumber("1,234.50", d)); QCOMPARE(d, 1234.5);
+        QVERIFY(Importer::parseNumber("$99", d)); QCOMPARE(d, 99.0);
+        QVERIFY(Importer::parseNumber("12%", d)); QCOMPARE(d, 0.12);
+        QVERIFY(Importer::parseNumber("(250)", d)); QCOMPARE(d, -250.0);
+        QVERIFY(Importer::parseNumber("-3.5e2", d)); QCOMPARE(d, -350.0);
+        QVERIFY(!Importer::parseNumber("02134", d));
+        QVERIFY(!Importer::parseNumber("1234567890123456789", d));
+        QVERIFY(!Importer::parseNumber("12 apples", d));
+        QVERIFY(!Importer::parseNumber("1,23", d));
+    }
+
+    void headerDetection()
+    {
+        WorkbookData wb;
+        QVERIFY(Xlsx::read(dataPath("mixed.xlsx"), wb));
+        QCOMPARE(Importer::detectHeaderRow(*wb.sheet("Mixed")), 2);
+        QCOMPARE(Importer::detectHeaderRow(*wb.sheet("Unicode Sheet")), 0);
+        QCOMPARE(Importer::detectHeaderRow(*wb.sheet("NoHeader")), -1);
+        WorkbookData sales;
+        QVERIFY(Xlsx::read(dataPath("sales.xlsx"), sales));
+        QCOMPARE(Importer::detectHeaderRow(*sales.sheet("Sales")), 3);
+    }
+
+    void importDynamicSheet()
+    {
+        Database db;
+        QVERIFY(db.open(":memory:"));
+        QString err;
+        QList<ImportResult> res = Importer::importFile(db, dataPath("mixed.xlsx"), QStringList(), QString(), true, &err);
+        QCOMPARE(res.size(), 3);
+        const ImportResult &m = res[0];
+        QVERIFY2(m.ok(), qPrintable(m.error));
+        QCOMPARE(m.table, QStringLiteral("Mixed"));
+        QCOMPARE(m.rows, 4);
+        QCOMPARE(m.columns, QStringList() << "Name" << "Score" << "Ratio" << "Joined" << "Zip" << "Flag" << "Amount_Text" << "Name_2");
+        QCOMPARE(m.types, QStringList() << "TEXT" << "INTEGER" << "REAL" << "DATE" << "TEXT" << "INTEGER" << "REAL" << "TEXT");
+        QCOMPARE(db.scalar("SELECT Amount_Text FROM Mixed WHERE Name='Ann'").toDouble(), 1234.5);
+        QVERIFY(db.scalar("SELECT Amount_Text FROM Mixed WHERE Name='Cara'").isNull());
+        QCOMPARE(db.scalar("SELECT Joined FROM Mixed WHERE Name='Bob'").toString(), QStringLiteral("2023-06-15"));
+        QCOMPARE(db.scalar("SELECT Zip FROM Mixed WHERE Name='Ann'").toString(), QStringLiteral("02134"));
+        QCOMPARE(db.scalar("SELECT COUNT(*) FROM Unicode_Sheet").toInt(), 3);
+        QCOMPARE(db.scalar("SELECT Größe FROM Unicode_Sheet WHERE Ciudad='Zürich'").toDouble(), 87.88);
+        QCOMPARE(res[2].headerRow, -1);
+        QCOMPARE(db.columnNames("NoHeader"), QStringList() << "col_A" << "col_B" << "col_C");
+        QCOMPARE(db.scalar("SELECT SUM(col_B) FROM NoHeader").toInt(), 55);
+        QCOMPARE(db.sources().size(), 3);
+    }
+
+    void importAppendMode()
+    {
+        Database db;
+        QVERIFY(db.open(":memory:"));
+        Importer::importFile(db, dataPath("sales.xlsx"), QStringList() << "Customers");
+        Importer::importFile(db, dataPath("sales.xlsx"), QStringList() << "Customers", QString(), false);
+        QCOMPARE(db.rowCount("Customers"), qint64(14));
+        Importer::importFile(db, dataPath("sales.xlsx"), QStringList() << "Customers");
+        QCOMPARE(db.rowCount("Customers"), qint64(7));
+    }
+
+    void exportRoundTripAndSource()
+    {
+        Database db;
+        QVERIFY(db.open(":memory:"));
+        QList<ImportResult> res = Importer::importFile(db, dataPath("sales.xlsx"));
+        QCOMPARE(res.size(), 4);
+        QCOMPARE(db.rowCount("Sales"), qint64(60));
+        db.exec("UPDATE Sales SET Quantity = 999 WHERE Order_ID = 1000");
+        const QString out = m_tmp.filePath("export.xlsx");
+        QString err;
+        QVERIFY2(Importer::exportTables(db, QStringList() << "Sales" << "Customers", out, &err), qPrintable(err));
+        WorkbookData wb;
+        QVERIFY(Xlsx::read(out, wb));
+        QCOMPARE(wb.sheetNames(), QStringList() << "Sales" << "Customers");
+        QCOMPARE(wb.sheets[0].rows.size(), 61);
+        QCOMPARE(wb.sheets[0].cell(0, 0).toString(), QStringLiteral("Order_ID"));
+        QCOMPARE(wb.sheets[0].cell(1, 1).type(), QVariant::Date);
+        QCOMPARE(wb.sheets[0].cell(1, 5).toInt(), 999);
+        const QString src = m_tmp.filePath("source.xlsx");
+        QVERIFY2(Importer::exportSource(db, dataPath("sales.xlsx"), src, &err), qPrintable(err));
+        WorkbookData back;
+        QVERIFY(Xlsx::read(src, back));
+        QCOMPARE(back.sheetNames(), QStringList() << "Customers" << "Notes" << "Sales" << "Targets");
+        // csv export
+        const QString csv = m_tmp.filePath("t.csv");
+        QVERIFY(Importer::exportTables(db, QStringList() << "Targets", csv, &err));
+        SheetData cs;
+        QVERIFY(Csv::read(csv, cs));
+        QCOMPARE(cs.rows.size(), 5);
+    }
+
+    // ------------------------------------------------------------ analysis / report
+    void analyzerFindsIssues()
+    {
+        Database db;
+        QVERIFY(db.open(":memory:"));
+        Importer::importFile(db, dataPath("sales.xlsx"));
+        TableAnalysis a = Analyzer::analyze(db, "Sales");
+        QCOMPARE(a.rows, qint64(60));
+        bool outlier = false, casing = false, missing = false;
+        foreach (const Recommendation &r, a.recommendations) {
+            if (r.column == "Amount" && r.message.contains("outlier")) outlier = true;
+            if (r.column == "Region" && r.message.contains("case/spaces")) casing = true;
+            if (r.column == "Sales_Rep" && r.message.contains("missing")) missing = true;
+        }
+        QVERIFY(outlier);
+        QVERIFY(casing);
+        QVERIFY(missing);
+        QVERIFY(!a.insights.isEmpty());
+        QCOMPARE(Analyzer::pearson(QVector<double>() << 1 << 2 << 3, QVector<double>() << 2 << 4 << 6), 1.0);
+        QueryResult g = Analyzer::groupBy(db, "Sales", "Category", "Amount");
+        QVERIFY(g.ok());
+        QCOMPARE(g.rows.size(), 3);
+    }
+
+    void reportBuilds()
+    {
+        Database db;
+        QVERIFY(db.open(":memory:"));
+        Importer::importFile(db, dataPath("sales.xlsx"));
+        ReportBuilder rb(&db);
+        rb.setTitle("Test report");
+        rb.fullAnalysis();
+        QVERIFY(rb.images().size() >= 2);
+        QString html = rb.toHtml(true);
+        QVERIFY(html.contains("Executive summary"));
+        QVERIFY(html.contains("Recommendations"));
+        QVERIFY(html.contains("data:image/png;base64,"));
+        QVERIFY(rb.saveHtml(m_tmp.filePath("r.html")));
+        QVERIFY(rb.savePdf(m_tmp.filePath("r.pdf")));
+        QVERIFY(QFileInfo(m_tmp.filePath("r.pdf")).size() > 1000);
+    }
+
+    void chartRenders()
+    {
+        ChartWidget c;
+        foreach (const QString &type, QStringList() << "bar" << "hbar" << "line" << "area" << "pie") {
+            c.setChartType(type);
+            c.setRows(QVariantList() << QVariant(QVariantList() << "A" << 3) << QVariant(QVariantList() << "B" << 7));
+            QImage img = c.toImage(QSize(300, 200));
+            QVERIFY(!img.isNull());
+        }
+    }
+
+    // ------------------------------------------------------------ project / payload / registry
+    void projectRoundTrip()
+    {
+        Project p = Project::createDefault();
+        p.name = "Inventory";
+        p.forms[0].widgets << makeItem("DataGrid", "grid1", QRect(1, 2, 300, 200));
+        ScriptModule py;
+        py.name = "Helpers";
+        py.language = "python";
+        py.code = "def f():\n    pass\n";
+        p.scripts << py;
+        const QString path = m_tmp.filePath("p.sgab");
+        p.database = m_tmp.filePath("p.db");
+        QVERIFY(p.save(path));
+        QCOMPARE(p.database, QStringLiteral("p.db"));
+        Project q;
+        QVERIFY(Project::load(path, q));
+        QCOMPARE(q.name, QStringLiteral("Inventory"));
+        QCOMPARE(q.forms[0].widgets.size(), 1);
+        QCOMPARE(q.forms[0].widgets[0].geometry, QRect(1, 2, 300, 200));
+        QCOMPARE(q.scripts.size(), 2);
+        QCOMPARE(q.databasePath(), m_tmp.filePath("p.db"));
+        QCOMPARE(q.uniqueWidgetName("DataGrid"), QStringLiteral("grid2"));
+    }
+
+    void payloadAppend()
+    {
+        const QString player = m_tmp.filePath("player.bin");
+        QFile f(player);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QByteArray(5000, 'P'));
+        f.close();
+        const QString dbPath = m_tmp.filePath("payload.db");
+        {
+            Database db;
+            db.open(dbPath);
+            db.exec("CREATE TABLE t (x INTEGER)");
+            db.exec("INSERT INTO t VALUES (42)");
+        }
+        Project p = Project::createDefault();
+        p.name = "Exported";
+        const QString exe = m_tmp.filePath("app.exe");
+        QString err;
+        QVERIFY2(Payload::appendToExecutable(player, exe, p, dbPath, &err), qPrintable(err));
+        Payload::Content c;
+        QVERIFY(Payload::readFromExecutable(exe, c, &err));
+        QCOMPARE(c.project.name, QStringLiteral("Exported"));
+        QVERIFY(c.database.size() > 0);
+        // re-export from an exported app strips the old payload
+        const QString exe2 = m_tmp.filePath("app2.exe");
+        QVERIFY(Payload::appendToExecutable(exe, exe2, p, QString(), &err));
+        QVERIFY(QFileInfo(exe2).size() < QFileInfo(exe).size());
+        QVERIFY(Payload::readFromExecutable(exe2, c, &err));
+        QVERIFY(!Payload::readFromExecutable(player, c, &err));
+    }
+
+    void everyWidgetTypeCreates()
+    {
+        QWidget parent;
+        foreach (const WidgetType &t, WidgetRegistry::instance().types()) {
+            WidgetItem item = makeItem(t.id, "w_" + t.id, QRect(QPoint(0, 0), t.defaultSize), t.defaults());
+            QWidget *w = WidgetFactory::create(item, &parent, true);
+            QVERIFY2(w, qPrintable(t.id));
+            QCOMPARE(WidgetFactory::typeOf(w), t.id);
+            QVERIFY(!WidgetRegistry::icon(t).isNull());
+        }
+        QVERIFY(WidgetRegistry::instance().types().size() >= 28);
+    }
+
+    // ------------------------------------------------------------ binding
+    void dataBindingSynchronizes()
+    {
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>());
+        DataBinder *b = rt->binder();
+        QLineEdit *region = qobject_cast<QLineEdit *>(rt->widget("txtRegion"));
+        QSpinBox *qty = qobject_cast<QSpinBox *>(rt->widget("spnQty"));
+        QTableView *grid = qobject_cast<QTableView *>(rt->widget("grid1"));
+        QVERIFY(region && qty && grid);
+        QCOMPARE(grid->model()->rowCount(), 60);
+        QCOMPARE(b->currentRow("Sales"), 0);
+        QCOMPARE(region->text(), b->currentRecord("Sales").value("Region").toString());
+        b->setCurrentRow("Sales", 5);
+        QCOMPARE(grid->currentIndex().row(), 5);
+        QCOMPARE(qty->value(), b->currentRecord("Sales").value("Quantity").toInt());
+        // edit through the widget -> database
+        qty->setValue(777);
+        QMetaObject::invokeMethod(qty, "editingFinished");
+        int id = b->currentRecord("Sales").value("_id").toInt();
+        QCOMPARE(rt->database()->scalar("SELECT Quantity FROM Sales WHERE _id = ?", QVariantList() << id).toInt(), 777);
+        // KPI follows database changes made elsewhere
+        KpiCard *kpi = qobject_cast<KpiCard *>(rt->widget("kpiTotal"));
+        rt->database()->exec("UPDATE Sales SET Amount = 1");
+        QCOMPARE(kpi->valueText(), QStringLiteral("60"));
+        // combo items from distinct values
+        QComboBox *cbo = qobject_cast<QComboBox *>(rt->widget("cboProduct"));
+        QVERIFY(cbo->count() >= 5);
+        // search box filters the grid
+        QLineEdit *search = qobject_cast<QLineEdit *>(rt->widget("search1"));
+        search->setText("Laptop");
+        QVERIFY(grid->model()->rowCount() > 0);
+        QVERIFY(grid->model()->rowCount() < 60);
+        search->clear();
+        QCOMPARE(grid->model()->rowCount(), 60);
+        // add + delete records
+        int before = b->rowCount("Sales");
+        b->addRecord("Sales");
+        QCOMPARE(b->rowCount("Sales"), before + 1);
+        QVERIFY(b->deleteCurrent("Sales"));
+        QCOMPARE(b->rowCount("Sales"), before);
+        delete rt;
+    }
+
+    // ------------------------------------------------------------ scripting
+    void javascriptControlsWidgets()
+    {
+        ScriptModule m;
+        m.code =
+            "var clicks = 0;\n"
+            "function MainForm_load() { print('loaded ' + db.tables().length); }\n"
+            "function btnCalc_clicked() {\n"
+            "  clicks++;\n"
+            "  var total = db.scalar('SELECT SUM(Quantity) FROM Sales WHERE Region = ?', ['North']);\n"
+            "  lblResult.text = 'North qty: ' + total;\n"
+            "  var rows = db.query('SELECT Category, COUNT(*) AS n FROM Sales GROUP BY Category ORDER BY Category');\n"
+            "  lstItems.setItems(rows.map(function (r) { return r.Category + '=' + r.n; }));\n"
+            "  chart1.setData(rows.map(function (r) { return [r.Category, r.n]; }));\n"
+            "  txtInput.text = rows.Sum('n');\n"
+            "}\n"
+            "function txtInput_changed(v) { app.setStatus('changed ' + v); }\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QVERIFY(rt->outputLog().join("\n").contains("loaded 4"));
+        QVERIFY(rt->scripts()->dispatch("btnCalc", "clicked"));
+        QLabel *lbl = qobject_cast<QLabel *>(rt->widget("lblResult"));
+        int north = rt->database()->scalar("SELECT SUM(Quantity) FROM Sales WHERE Region = 'North'").toInt();
+        QCOMPARE(lbl->text(), QStringLiteral("North qty: %1").arg(north));
+        QCOMPARE(qobject_cast<QLineEdit *>(rt->widget("txtInput"))->text(), QStringLiteral("60"));
+        QCOMPARE(WidgetAdapter::items(rt->widget("lstItems")).size(), 3);
+        QCOMPARE(qobject_cast<ChartWidget *>(rt->widget("chart1"))->labels().size(), 3);
+        // VB-style handler names map to the same event
+        QVERIFY(rt->scripts()->hasHandler("btnCalc", "click"));
+        bool ok = false;
+        QCOMPARE(rt->scripts()->evaluate("clicks", "javascript", &ok), QStringLiteral("1"));
+        QVERIFY(ok);
+        // errors carry module + line
+        QString e = rt->scripts()->evaluate("undefinedFunction()", "javascript", &ok);
+        QVERIFY(!ok);
+        QVERIFY(e.contains("ReferenceError"));
+        delete rt;
+    }
+
+    void vbaModuleRuns()
+    {
+        ScriptModule m;
+        m.language = "vba";
+        m.name = "VbaModule";
+        m.code =
+            "Option Explicit\n"
+            "' Totals per region using VBA syntax\n"
+            "Dim counter As Integer\n"
+            "\n"
+            "Function Grade(ByVal score As Double) As String\n"
+            "    If score >= 90 Then\n"
+            "        Grade = \"A\"\n"
+            "    ElseIf score >= 75 Then\n"
+            "        Grade = \"B\"\n"
+            "    Else\n"
+            "        Grade = \"C\"\n"
+            "    End If\n"
+            "End Function\n"
+            "\n"
+            "Sub btnCalc_Click()\n"
+            "    Dim rows, r, total As Double, i As Integer, s As String\n"
+            "    Dim arr(3) As Integer\n"
+            "    Set rows = db.Query(\"SELECT Region, SUM(Amount) AS amt FROM Sales GROUP BY Region ORDER BY Region\")\n"
+            "    For Each r In rows\n"
+            "        total = total + r(\"amt\")\n"
+            "    Next r\n"
+            "    For i = 0 To 3\n"
+            "        arr(i) = i * 2\n"
+            "    Next i\n"
+            "    counter = counter + 1\n"
+            "    s = \"Total: \" & Format(total, \"0.00\") & \" grade \" & Grade(80) & \" arr=\" & arr(3)\n"
+            "    lblResult.Text = s\n"
+            "    Select Case counter\n"
+            "        Case 1, 2\n"
+            "            Debug.Print \"first\"; counter\n"
+            "        Case 3 To 5\n"
+            "            Debug.Print \"middle\"\n"
+            "        Case Else\n"
+            "            Debug.Print \"late\"\n"
+            "    End Select\n"
+            "    Dim n As Long\n"
+            "    n = 0\n"
+            "    Do While n < 5\n"
+            "        n = n + 1\n"
+            "    Loop\n"
+            "    If n = 5 And Not (n <> 5) Then MsgBox \"Done \" & n, vbInformation\n"
+            "    With txtInput\n"
+            "        .Text = UCase(\"vba\") & Len(\"abcd\") & Mid(\"Hello\", 2, 3)\n"
+            "    End With\n"
+            "End Sub\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QString translated = rt->scripts()->translatedSource("VbaModule");
+        QCOMPARE(translated.count('\n'), m.code.count('\n'));
+        QVERIFY2(rt->scripts()->dispatch("btnCalc", "clicked"), qPrintable(translated));
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + translated));
+        double total = rt->database()->scalar("SELECT SUM(Amount) FROM Sales").toDouble();
+        QLabel *lbl = qobject_cast<QLabel *>(rt->widget("lblResult"));
+        QCOMPARE(lbl->text(), QStringLiteral("Total: %1 grade B arr=6").arg(QString::number(total, 'f', 2)));
+        QVERIFY(log.contains("first 1"));
+        QVERIFY(log.contains("[message] Done 5"));
+        QCOMPARE(qobject_cast<QLineEdit *>(rt->widget("txtInput"))->text(), QStringLiteral("VBA4ell"));
+        delete rt;
+    }
+
+    void csharpModuleRuns()
+    {
+        ScriptModule m;
+        m.language = "csharp";
+        m.name = "CsModule";
+        m.code =
+            "using System;\n"
+            "using System.Collections.Generic;\n"
+            "\n"
+            "public class SalesForm\n"
+            "{\n"
+            "    private int clicks = 0;\n"
+            "\n"
+            "    private double Total(string region)\n"
+            "    {\n"
+            "        return (double)db.Scalar(\"SELECT SUM(Quantity) FROM Sales WHERE Region = ?\", new List<object> { region });\n"
+            "    }\n"
+            "\n"
+            "    public void btnCalc_Click(object sender, EventArgs e)\n"
+            "    {\n"
+            "        clicks++;\n"
+            "        var totals = new Dictionary<string, double>();\n"
+            "        List<string> regions = new List<string>();\n"
+            "        foreach (var row in db.Query(\"SELECT DISTINCT Region FROM Sales WHERE Region IN ('North','South') ORDER BY Region\"))\n"
+            "        {\n"
+            "            string r = row[\"Region\"];\n"
+            "            regions.Add(r);\n"
+            "            totals[r] = Total(r);\n"
+            "        }\n"
+            "        int[] nums = { 1, 2, 3 };\n"
+            "        int sum = 0;\n"
+            "        for (int i = 0; i < nums.Length; i++) sum += nums[i];\n"
+            "        string msg = $\"Regions: {regions.Count}, sum={sum}, clicks={clicks}\";\n"
+            "        lblResult.Text = msg;\n"
+            "        Console.WriteLine(\"North={0:N0} Rounded={1}\", totals[\"North\"], Math.Round(2.567, 2));\n"
+            "        try { throw new Exception(\"boom\"); } catch (Exception ex) { Console.WriteLine(\"caught \" + ex.message); }\n"
+            "        if (string.IsNullOrEmpty(txtInput.Text)) txtInput.Text = String.Join(\"|\", regions);\n"
+            "    }\n"
+            "}\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QString translated = rt->scripts()->translatedSource("CsModule");
+        QVERIFY2(rt->scripts()->dispatch("btnCalc", "clicked"), qPrintable(translated));
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + translated));
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("Regions: 2, sum=6, clicks=1"));
+        int north = rt->database()->scalar("SELECT SUM(Quantity) FROM Sales WHERE Region = 'North'").toInt();
+        QVERIFY2(log.contains(QStringLiteral("North=%1 Rounded=2.57").arg(QLocale(QLocale::English).toString(north))), qPrintable(log));
+        QVERIFY(log.contains("caught boom"));
+        QCOMPARE(qobject_cast<QLineEdit *>(rt->widget("txtInput"))->text(), QStringLiteral("North|South"));
+        delete rt;
+    }
+
+    void javaModuleRuns()
+    {
+        ScriptModule m;
+        m.language = "java";
+        m.name = "JavaModule";
+        m.code =
+            "import java.util.*;\n"
+            "\n"
+            "public class App {\n"
+            "    static int counter = 0;\n"
+            "\n"
+            "    public static void btnCalc_clicked() {\n"
+            "        List<String> names = new ArrayList<>();\n"
+            "        Map<String, Integer> counts = new HashMap<>();\n"
+            "        for (Object o : db.query(\"SELECT Category FROM Sales\")) {\n"
+            "            String c = ((Map) o).get(\"Category\").toString();\n"
+            "            if (!counts.containsKey(c)) { counts.put(c, 0); names.add(c); }\n"
+            "            counts.put(c, counts.get(c) + 1);\n"
+            "        }\n"
+            "        Collections.sort(names);\n"
+            "        int total = 0;\n"
+            "        for (String n : names) total += counts.get(n);\n"
+            "        counter++;\n"
+            "        System.out.println(String.format(\"%d categories, %d rows, %.1f avg\", names.size(), total, (double) total / names.size()));\n"
+            "        lblResult.setText(\"Java total \" + total);\n"
+            "        StringBuilder unused = null;\n"
+            "    }\n"
+            "}\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QString translated = rt->scripts()->translatedSource("JavaModule");
+        rt->scripts()->dispatch("btnCalc", "clicked");
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + translated));
+        QVERIFY2(log.contains("3 categories, 60 rows, 20.0 avg"), qPrintable(log + "\n" + translated));
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("Java total 60"));
+        delete rt;
+    }
+
+    void cppModuleRuns()
+    {
+        ScriptModule m;
+        m.language = "cpp";
+        m.name = "CppModule";
+        m.code =
+            "#include <iostream>\n"
+            "#include <vector>\n"
+            "#include <map>\n"
+            "using namespace std;\n"
+            "\n"
+            "double average(const vector<double>& v) {\n"
+            "    double s = 0;\n"
+            "    for (auto x : v) s += x;\n"
+            "    return v.empty() ? 0 : s / v.size();\n"
+            "}\n"
+            "\n"
+            "void btnCalc_clicked() {\n"
+            "    vector<double> prices;\n"
+            "    map<string, int> seen;\n"
+            "    for (auto row : db.query(\"SELECT Product, Unit_Price FROM Sales\")) {\n"
+            "        string p = row[\"Product\"];\n"
+            "        if (seen.count(p) == 0) { seen[p] = 1; prices.push_back(row[\"Unit_Price\"]); }\n"
+            "    }\n"
+            "    int n = static_cast<int>(prices.size());\n"
+            "    cout << \"Products: \" << n << endl;\n"
+            "    std::string label = \"Avg price \" + std::to_string(average(prices) > 100 ? 1 : 0);\n"
+            "    lblResult->setText(label);\n"
+            "    printf(\"%d items\\n\", n);\n"
+            "}\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QString translated = rt->scripts()->translatedSource("CppModule");
+        rt->scripts()->dispatch("btnCalc", "clicked");
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + translated));
+        int products = rt->database()->scalar("SELECT COUNT(DISTINCT Product) FROM Sales").toInt();
+        QVERIFY2(log.contains(QStringLiteral("Products: %1").arg(products)), qPrintable(log + "\n" + translated));
+        QVERIFY(log.contains(QStringLiteral("%1 items").arg(products)));
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("Avg price 1"));
+        delete rt;
+    }
+
+    void pythonModuleRuns()
+    {
+        if (!PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        ScriptModule m;
+        m.language = "python";
+        m.name = "PyModule";
+        m.code =
+            "import statistics\n"
+            "\n"
+            "def btnCalc_clicked():\n"
+            "    rows = db.query('SELECT Amount FROM Sales')\n"
+            "    amounts = [r['Amount'] for r in rows]\n"
+            "    lblResult.text = 'median %.2f' % statistics.median(amounts)\n"
+            "    lstItems.setItems(db.tables())\n"
+            "    print('python saw', len(amounts), 'rows')\n"
+            "    db.exec(\"UPDATE Sales SET Sales_Rep = 'Py' WHERE Sales_Rep IS NULL\")\n"
+            "\n"
+            "def txtInput_changed(value):\n"
+            "    app.setStatus('typed ' + value)\n"
+            "\n"
+            "def broken_handler():\n"
+            "    raise ValueError('expected failure')\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QVERIFY(rt->scripts()->dispatch("btnCalc", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(log.contains("python saw 60 rows"), qPrintable(log));
+        QVERIFY(qobject_cast<QLabel *>(rt->widget("lblResult"))->text().startsWith("median "));
+        QCOMPARE(WidgetAdapter::items(rt->widget("lstItems")).size(), 4);
+        QCOMPARE(rt->database()->scalar("SELECT COUNT(*) FROM Sales WHERE Sales_Rep IS NULL").toInt(), 0);
+        QVERIFY(rt->scripts()->callFunction("broken_handler"));
+        rt->scripts()->waitForPython(10000);
+        QVERIFY(rt->outputLog().join("\n").contains("ValueError: expected failure"));
+        delete rt;
+    }
+
+    void excelAndReportApiFromScript()
+    {
+        ScriptModule m;
+        m.code =
+            "function run(out, src) {\n"
+            "  var names = excel.sheets(src);\n"
+            "  var data = excel.read(src, 'Targets');\n"
+            "  var objs = excel.readObjects(src, 'Sales');\n"
+            "  excel.write(out, [['Region','Total']].concat(db.rows('SELECT Region, SUM(Amount) FROM Sales GROUP BY Region')), 'Summary');\n"
+            "  var imported = excel.importFile(out, {prefix: 'x_'});\n"
+            "  report.clear(); report.title('Script report');\n"
+            "  report.kpi('Rows', db.count('Sales'));\n"
+            "  report.table('SELECT Region, COUNT(*) AS n FROM Sales GROUP BY Region', 'By region');\n"
+            "  report.chart('SELECT Region, SUM(Amount) FROM Sales GROUP BY Region', 'pie', 'Share');\n"
+            "  report.analysis('Customers');\n"
+            "  report.show();\n"
+            "  var recs = analysis.recommendations('Sales');\n"
+            "  var stats = analysis.describe('Sales');\n"
+            "  return [names.length, data.length, objs.length, imported.join(','), recs.length > 0, stats.rows].join(';');\n"
+            "}\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QString out = m_tmp.filePath("script_out.xlsx");
+        bool ok = false;
+        QString r = rt->scripts()->evaluate(QStringLiteral("run('%1', '%2')").arg(out, dataPath("sales.xlsx")), "javascript", &ok);
+        QVERIFY2(ok, qPrintable(r));
+        QCOMPARE(r, QStringLiteral("4;5;60;x_Summary;true;60"));
+        QVERIFY(rt->database()->hasTable("x_Summary"));
+        QVERIFY(rt->lastReportHtml().contains("Script report"));
+        QVERIFY(rt->lastReportHtml().contains("By region"));
+        delete rt;
+    }
+
+    void handlerKeys()
+    {
+        QCOMPARE(Transpiler::handlerKey("btnSave_Click"), QStringLiteral("btnsave_clicked"));
+        QCOMPARE(Transpiler::handlerKey("cboRegion_SelectedIndexChanged"), QStringLiteral("cboregion_changed"));
+        QCOMPARE(Transpiler::handlerKey("Timer1_Tick"), QStringLiteral("timer1_timeout"));
+        QCOMPARE(Transpiler::handlerKey("MainForm_Load"), QStringLiteral("mainform_load"));
+        QCOMPARE(Transpiler::handlerKey("my_grid_selected"), QStringLiteral("my_grid_selected"));
+    }
+
+    void preludeHelpers()
+    {
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>());
+        struct C { const char *expr; const char *expected; };
+        const C cases[] = {
+            {"Format(1234.5, '#,##0.00')", "1,234.50"},
+            {"Format(0.256, '0.0%')", "25.6%"},
+            {"Format(CDate('2024-03-05'), 'dd/mm/yyyy')", "05/03/2024"},
+            {"__format('{0:N2}|{1,5}|{2:P0}', 1234.567, 'ab', 0.5)", "1,234.57|   ab|50%"},
+            {"__printf('%05d|%-4s|%.3f|%,d', 42, 'x', 3.14159, 1234567)", "00042|x   |3.142|1,234,567"},
+            {"InStr('Hello', 'l') + ',' + Mid('Hello', 2) + ',' + Right('Hello', 3)", "3,ello,llo"},
+            {"DateDiff('d', '2024-01-01', '2024-03-01')", "60"},
+            {"CInt(2.5) + CInt(3.5)", "6"},
+            {"[3,1,2].OrderBy().join(',') + [1,2,3].Sum()", "1,2,36"},
+            {"(function(){ var d = new Dictionary(); d.Add('a', 1); d.Item('b', 2); return d.Count + ':' + d.Keys().join(''); })()", "2:ab"},
+            {"(function(){ var m = new __Map(); m.put('x', 5); return m.get('x') + m.length; })()", "6"},
+            {"'abc'.Substring(1, 1) + 'a,b'.Split(',').length + 'x'.PadLeft(3, '0')", "b200x"},
+            {"int.Parse('1,200') + double.Parse('0.5')", "1200.5"},
+        };
+        for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            bool ok = false;
+            QString r = rt->scripts()->evaluate(QLatin1String(cases[i].expr), "javascript", &ok);
+            QVERIFY2(ok, qPrintable(QString::fromLatin1(cases[i].expr) + " -> " + r));
+            QCOMPARE(r, QString::fromUtf8(cases[i].expected));
+        }
+        delete rt;
+    }
+
+    void builtinActionsHeadless()
+    {
+        QVariantMap imp;
+        imp["filePath"] = dataPath("mixed.xlsx");
+        imp["sheets"] = QStringLiteral("Mixed");
+        imp["tablePrefix"] = QStringLiteral("imp_");
+        QVariantMap rep;
+        rep["reportTables"] = QStringLiteral("Customers");
+        ScriptModule m;
+        m.code = "var importedTables = '';\nfunction btnImp_imported(t) { importedTables = t.join(','); }\n";
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m,
+                                     QList<WidgetItem>() << makeItem("ExcelImport", "btnImp", QRect(0, 0, 100, 30), imp)
+                                                         << makeItem("ReportButton", "btnRep", QRect(0, 0, 100, 30), rep));
+        qobject_cast<QAbstractButton *>(rt->widget("btnImp"))->click();
+        QVERIFY(rt->database()->hasTable("imp_Mixed"));
+        bool ok;
+        QCOMPARE(rt->scripts()->evaluate("importedTables", "javascript", &ok), QStringLiteral("imp_Mixed"));
+        qobject_cast<QAbstractButton *>(rt->widget("btnRep"))->click();
+        QVERIFY(rt->lastReportHtml().contains("Table: Customers"));
+        delete rt;
+    }
+
+    // The shipped example: every handler of every language must run without errors.
+    void exampleProjectRuns()
+    {
+        QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
+        Project p;
+        QString err;
+        QVERIFY2(Project::load(dir + "/sales_manager.sgab", p, &err), qPrintable(err));
+        QTemporaryDir tmp;
+        QString db = tmp.filePath("example.db");
+        QVERIFY(QFile::copy(dir + "/sales_manager.db", db));
+        AppRuntime *rt = new AppRuntime(p);
+        rt->setHeadless(true);
+        QVERIFY2(rt->start(&err, db), qPrintable(err));
+        QCOMPARE(rt->formNames().size(), 3);
+        // the sample data has dirty region names ("east ", "south ") that the VBA check fixes
+        QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 7);
+        // filter by region (JavaScript)
+        WidgetAdapter::setCurrentIndex(rt->widget("cboRegion"), 1);
+        QVERIFY(rt->binder()->gridRows(rt->widget("gridSales")).size() < 240);
+        WidgetAdapter::setCurrentIndex(rt->widget("cboRegion"), 0);
+        QCOMPARE(rt->binder()->gridRows(rt->widget("gridSales")).size(), 240);
+        // VBA data check, answering "yes" to the confirmation
+        rt->queueAnswer(true);
+        QVERIFY(rt->scripts()->dispatch("btnCheckData", "clicked"));
+        QCOMPARE(rt->database()->scalar("SELECT COUNT(*) FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''").toInt(), 0);
+        QVERIFY(WidgetAdapter::text(rt->widget("console1")).contains("missing sales rep"));
+        QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 5);   // (All) + 4 clean regions
+        QVERIFY2(WidgetAdapter::text(rt->widget("console1")).contains("Regions now: (All), East, North, South, West"), qPrintable(WidgetAdapter::text(rt->widget("console1"))));
+        QCOMPARE(rt->widget("kpiMissing")->findChildren<QLabel *>().last()->text(), QStringLiteral("0"));
+        // C# targets
+        QVERIFY(rt->scripts()->dispatch("btnTargets", "clicked"));
+        QVERIFY2(WidgetAdapter::text(rt->widget("console1")).contains("North"), qPrintable(WidgetAdapter::text(rt->widget("console1"))));
+        // Java recalculation on the bound record
+        rt->binder()->setCurrentRow("Sales", 3);
+        QVERIFY(rt->scripts()->dispatch("btnRecalc", "clicked"));
+        QVariantMap rec = rt->binder()->currentRecord("Sales");
+        QVERIFY(qAbs(rec.value("Amount").toDouble() - rec.value("Quantity").toDouble() * rec.value("Unit_Price").toDouble()) < 0.01);
+        // C++ insights
+        QVERIFY(rt->scripts()->dispatch("btnInsights", "clicked"));
+        QVERIFY(WidgetAdapter::items(rt->widget("lstInsights")).size() > 2);
+        QCOMPARE(rt->currentForm(), QStringLiteral("Reports"));
+        // JavaScript report into the report view
+        QVERIFY(rt->scripts()->dispatch("btnBuildReport", "clicked"));
+        QVERIFY(qobject_cast<QTextBrowser *>(rt->widget("reportView1"))->toHtml().contains("Sales performance"));
+        // Python top products
+        if (PythonBridge::isAvailable()) {
+            QVERIFY(rt->scripts()->dispatch("btnTopProducts", "clicked"));
+            QVERIFY(rt->scripts()->waitForPython(20000));
+            QVERIFY2(WidgetAdapter::text(rt->widget("console1")).contains("Top 5 products"), qPrintable(rt->outputLog().join("\n")));
+        }
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log));
+        delete rt;
+    }
+
+    // The per-language snippets shown in README.md must actually work.
+    void readmeExamples_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("javascript") << "javascript" << QString::fromUtf8(
+            "function cboRegion_changed(value) {\n"
+            "    grid1.setFilter(value === \"(All)\" ? \"\" : \"Region = '\" + value + \"'\");\n"
+            "    lblTotal.text = \"Total: \" + db.scalar(\"SELECT SUM(Amount) FROM Sales WHERE Region = ?\", [value]);\n"
+            "}\n");
+        QTest::newRow("python") << "python" << QString::fromUtf8(
+            "def cboRegion_changed(value):\n"
+            "    grid1.setFilter('' if value == '(All)' else \"Region = '%s'\" % value)\n"
+            "    lblTotal.text = 'Total: %s' % db.scalar('SELECT SUM(Amount) FROM Sales WHERE Region = ?', [value])\n");
+        QTest::newRow("vba") << "vba" << QString::fromUtf8(
+            "Sub cboRegion_Change(ByVal value)\n"
+            "    If value = \"(All)\" Then grid1.SetFilter \"\" Else grid1.SetFilter \"Region = '\" & value & \"'\"\n"
+            "    lblTotal.Text = \"Total: \" & Format(db.Scalar(\"SELECT SUM(Amount) FROM Sales WHERE Region = ?\", Array(value)), \"#,##0.00\")\n"
+            "End Sub\n");
+        QTest::newRow("csharp") << "csharp" << QString::fromUtf8(
+            "void cboRegion_Changed(string value) {\n"
+            "    grid1.SetFilter(value == \"(All)\" ? \"\" : $\"Region = '{value}'\");\n"
+            "    lblTotal.Text = string.Format(\"Total: {0:N2}\", db.Scalar(\"SELECT SUM(Amount) FROM Sales WHERE Region = ?\", new List<object> { value }));\n"
+            "}\n");
+        QTest::newRow("java") << "java" << QString::fromUtf8(
+            "void cboRegion_changed(String value) {\n"
+            "    grid1.setFilter(value.equals(\"(All)\") ? \"\" : \"Region = '\" + value + \"'\");\n"
+            "    lblTotal.setText(String.format(\"Total: %.2f\", db.scalar(\"SELECT SUM(Amount) FROM Sales\")));\n"
+            "}\n");
+        QTest::newRow("cpp") << "cpp" << QString::fromUtf8(
+            "void cboRegion_changed(std::string value) {\n"
+            "    grid1->setFilter(value == \"(All)\" ? \"\" : \"Region = '\" + value + \"'\");\n"
+            "    lblTotal->setText(\"Total: \" + std::to_string(db.scalar(\"SELECT SUM(Amount) FROM Sales\")));\n"
+            "}\n");
+    }
+
+    void readmeExamples()
+    {
+        QFETCH(QString, language);
+        QFETCH(QString, code);
+        if (language == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        ScriptModule m;
+        m.language = language;
+        m.name = "Readme";
+        m.code = code;
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m,
+                                     QList<WidgetItem>() << makeItem("ComboBox", "cboRegion", QRect(0, 0, 100, 24))
+                                                         << makeItem("Label", "lblTotal", QRect(0, 30, 200, 24)));
+        QVERIFY2(rt->scripts()->dispatch("cboRegion", "changed", QVariantList() << "North"), qPrintable(rt->scripts()->translatedSource("Readme")));
+        if (language == "python") QVERIFY(rt->scripts()->waitForPython(20000));
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + rt->scripts()->translatedSource("Readme")));
+        QString text = qobject_cast<QLabel *>(rt->widget("lblTotal"))->text();
+        QVERIFY2(text.startsWith("Total: ") && text.size() > 8, qPrintable(text));
+        int north = rt->database()->scalar("SELECT COUNT(*) FROM Sales WHERE Region = 'North'").toInt();
+        QCOMPARE(rt->binder()->gridRows(rt->widget("grid1")).size(), north);
+        delete rt;
+    }
+};
+
+QTEST_MAIN(TestSgab)
+#include "test_main.moc"

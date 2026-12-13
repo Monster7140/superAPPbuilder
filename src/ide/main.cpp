@@ -1,0 +1,196 @@
+#include "mainwindow.h"
+#include "codepanel.h"
+#include "codeeditor.h"
+#include "database.h"
+#include "datapanel.h"
+#include "designercanvas.h"
+#include "exportexedialog.h"
+#include "importdialog.h"
+#include "importer.h"
+#include "report.h"
+#include "runtime.h"
+
+#include <QApplication>
+#include <QDir>
+#include <QDockWidget>
+#include <QFileInfo>
+#include <QSplitter>
+#include <QStyleFactory>
+#include <QTabWidget>
+#include <QTextStream>
+#include <QTimer>
+
+#ifndef SGAB_VERSION
+#define SGAB_VERSION "1.0.0"
+#endif
+
+static void applyTheme(QApplication &app)
+{
+    if (QStyleFactory::keys().contains(QStringLiteral("Fusion"))) app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    QPalette p = app.palette();
+    p.setColor(QPalette::Window, QColor(0xF3, 0xF5, 0xF8));
+    p.setColor(QPalette::Highlight, QColor(0x2E, 0x86, 0xDE));
+    p.setColor(QPalette::AlternateBase, QColor(0xF7, 0xF9, 0xFC));
+    app.setPalette(p);
+    app.setStyleSheet(QStringLiteral(
+        "QDockWidget::title { background: #E4E9F0; padding: 4px; font-weight: bold; }"
+        "QToolBar { border: none; spacing: 2px; }"
+        "QTabWidget::pane { border-top: 1px solid #cfd6df; }"));
+}
+
+static void usage()
+{
+    QTextStream(stdout) << "Super GUI App Builder " << SGAB_VERSION << "\n"
+                        << "Usage:\n"
+                        << "  SuperGUIAppBuilder [project.sgab]            open the designer\n"
+                        << "  SuperGUIAppBuilder --run project.sgab        run an app without the designer\n"
+                        << "  SuperGUIAppBuilder --import-excel book.xlsx data.db [--append]   import every sheet into SQLite\n"
+                        << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe]   export a stand-alone app\n"
+                        << "  SuperGUIAppBuilder --screenshots dir [project.sgab]      save documentation screenshots\n";
+}
+
+static void save(const QImage &img, const QString &dir, const QString &name)
+{
+    QString path = QDir(dir).filePath(name);
+    if (img.save(path)) QTextStream(stdout) << "saved " << path << "\n";
+    else QTextStream(stderr) << "could not save " << path << "\n";
+}
+
+// Produces the screenshots used in the README (also a smoke test of the whole UI).
+static int screenshots(MainWindow &w, const QString &dir, const QString &projectPath)
+{
+    QDir().mkpath(dir);
+    QFont f(QStringLiteral("DejaVu Sans"));
+    f.setPointSize(9);
+    QApplication::setFont(f);
+    w.resize(1680, 1000);
+    w.show();
+    if (!projectPath.isEmpty() && !w.openProject(projectPath)) return 2;
+    QApplication::processEvents();
+    w.mainTabs()->setCurrentIndex(0);
+    if (DesignerCanvas *c = w.currentCanvas()) {
+        FormModel *f = c->form();
+        if (f && !f->widgets.isEmpty()) {
+            for (int i = 0; i < f->widgets.size(); ++i)
+                if (f->widgets.at(i).type == QLatin1String("KpiCard")) { c->setSelection(QStringList() << f->widgets.at(i).id); break; }
+        }
+    }
+    QApplication::processEvents();
+    save(w.grab().toImage(), dir, QStringLiteral("designer.png"));
+
+    // code panel focused on a handler
+    w.codePanel()->selectModule(w.project().scripts.isEmpty() ? QString() : w.project().scripts.first().name);
+    QApplication::processEvents();
+    save(w.codePanel()->grab().toImage(), dir, QStringLiteral("code_panel.png"));
+
+    // one screenshot per language module (code-heavy layout)
+    w.setDesignSplit(250, 600);
+    foreach (const ScriptModule &m, w.project().scripts) {
+        w.codePanel()->selectModule(m.name);
+        QApplication::processEvents();
+        save(w.codePanel()->grab().toImage(), dir, QStringLiteral("code_%1.png").arg(m.language));
+    }
+
+    w.codePanel()->selectModule(QStringLiteral("DataQuality"));
+    QApplication::processEvents();
+    save(w.grab().toImage(), dir, QStringLiteral("designer_code.png"));
+    w.setDesignSplit(560, 300);
+    w.mainTabs()->setCurrentIndex(1);
+    QApplication::processEvents();
+    save(w.grab().toImage(), dir, QStringLiteral("data.png"));
+    QTabWidget *dt = w.dataPanel()->findChild<QTabWidget *>();
+    if (dt) {
+        dt->setCurrentIndex(2);   // analysis
+        QApplication::processEvents();
+        save(w.dataPanel()->grab().toImage(), dir, QStringLiteral("analysis.png"));
+        dt->setCurrentIndex(0);
+    }
+    w.mainTabs()->setCurrentIndex(0);
+
+    if (DesignerCanvas *c = w.currentCanvas()) save(c->grabForm(), dir, QStringLiteral("form_preview.png"));
+
+    RuntimeWindow *rw = w.runApp();
+    if (rw) {
+        rw->resize(1240, 860);
+        QApplication::processEvents();
+        save(rw->grab().toImage(), dir, QStringLiteral("running_app.png"));
+        ReportBuilder r(w.database());
+        r.setTitle(QStringLiteral("Data analysis report"));
+        r.fullAnalysis(QStringList() << QStringLiteral("Sales"), true);
+        ReportWindow *rep = new ReportWindow(r, &w);
+        rep->resize(1000, 900);
+        rep->show();
+        QApplication::processEvents();
+        save(rep->grab().toImage(), dir, QStringLiteral("report.png"));
+        rep->close();
+        rw->close();
+    }
+    return 0;
+}
+
+int main(int argc, char *argv[])
+{
+    QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QApplication app(argc, argv);
+    QApplication::setOrganizationName(QStringLiteral("SuperGUIAppBuilder"));
+    QApplication::setApplicationName(QStringLiteral("Super GUI App Builder"));
+    QApplication::setApplicationVersion(QStringLiteral(SGAB_VERSION));
+    applyTheme(app);
+
+    QStringList args = app.arguments();
+    args.removeFirst();
+    if (args.contains(QStringLiteral("--help")) || args.contains(QStringLiteral("-h"))) { usage(); return 0; }
+
+    int i = args.indexOf(QStringLiteral("--run"));
+    if (i >= 0) {
+        Project p;
+        QString err;
+        if (i + 1 >= args.size() || !Project::load(args.at(i + 1), p, &err)) { QTextStream(stderr) << "Cannot load project: " << err << "\n"; return 2; }
+        AppRuntime *rt = new AppRuntime(p);
+        if (!rt->start(&err)) { QTextStream(stderr) << err << "\n"; return 3; }
+        RuntimeWindow *w = new RuntimeWindow(rt);
+        w->show();
+        return app.exec();
+    }
+    i = args.indexOf(QStringLiteral("--import-excel"));
+    if (i >= 0) {
+        if (i + 2 >= args.size()) { usage(); return 1; }
+        Database db;
+        if (!db.open(args.at(i + 2))) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        QString err;
+        QList<ImportResult> res = Importer::importFile(db, args.at(i + 1), QStringList(), QString(), !args.contains(QStringLiteral("--append")), &err);
+        if (!err.isEmpty()) { QTextStream(stderr) << err << "\n"; return 3; }
+        int rc = 0;
+        foreach (const ImportResult &r, res) {
+            if (r.ok()) QTextStream(stdout) << r.sheet << " -> " << r.table << ": " << r.rows << " rows, columns " << r.columns.join(QStringLiteral(", ")) << "\n";
+            else { QTextStream(stderr) << r.sheet << ": " << r.error << "\n"; rc = 4; }
+        }
+        return rc;
+    }
+    i = args.indexOf(QStringLiteral("--export-exe"));
+    if (i >= 0) {
+        if (i + 2 >= args.size()) { usage(); return 1; }
+        Project p;
+        QString err;
+        if (!Project::load(args.at(i + 1), p, &err)) { QTextStream(stderr) << err << "\n"; return 2; }
+        QStringList log;
+        bool ok = ExportExeDialog::exportApp(p, p.databasePath(), args.at(i + 2), true, true, true, &log, &err);
+        foreach (const QString &l, log) QTextStream(stdout) << l << "\n";
+        if (!ok) { QTextStream(stderr) << err << "\n"; return 3; }
+        return 0;
+    }
+
+    MainWindow w;
+    i = args.indexOf(QStringLiteral("--screenshots"));
+    if (i >= 0) {
+        QString dir = i + 1 < args.size() ? args.at(i + 1) : QStringLiteral("screenshots");
+        QString project = i + 2 < args.size() ? args.at(i + 2) : QString();
+        int rc = screenshots(w, dir, project);
+        w.close();
+        return rc;
+    }
+    w.show();
+    foreach (const QString &a, args)
+        if (!a.startsWith('-') && QFileInfo(a).suffix().compare(QLatin1String("sgab"), Qt::CaseInsensitive) == 0) { w.openProject(a); break; }
+    return app.exec();
+}

@@ -1,0 +1,123 @@
+#pragma once
+#include "project.h"
+#include <QMainWindow>
+#include <QPointer>
+#include "runtime.h"
+
+class CodePanel;
+class DataPanel;
+class Database;
+class DesignerCanvas;
+class PropertyEditor;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QMenu;
+class QPlainTextEdit;
+class QSplitter;
+class QTabWidget;
+class QTreeWidget;
+class WidgetPalette;
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    explicit MainWindow(QWidget *parent = 0);
+    ~MainWindow();
+
+    bool openProject(const QString &path);
+    Project &project() { return m_project; }
+    Database *database() const { return m_db; }
+    DesignerCanvas *currentCanvas() const;
+    DesignerCanvas *canvas(const QString &formName) const;
+    CodePanel *codePanel() const { return m_code; }
+    DataPanel *dataPanel() const { return m_data; }
+    QTabWidget *mainTabs() const { return m_mainTabs; }
+    RuntimeWindow *runningApp() const { return m_running.data(); }
+    void showFormTab(const QString &formName);
+    void setDesignSplit(int designer, int code);
+
+public slots:
+    void newProject();
+    void openProjectDialog();
+    bool saveProject();
+    bool saveProjectAs();
+    void importExcel();
+    RuntimeWindow *runApp();
+    bool checkScripts();
+    void exportExe();
+    void undo();
+    void redo();
+    void addForm();
+    void removeForm();
+    void projectSettings();
+    void editHandler(const QString &widget, const QString &event);
+
+protected:
+    void closeEvent(QCloseEvent *e) override;
+    bool eventFilter(QObject *o, QEvent *e) override;
+
+private slots:
+    void onCanvasChanged();
+    void onSelectionChanged();
+    void onWidgetPropertyChanged(const QString &key, const QVariant &value);
+    void onFormPropertyChanged(const QString &key, const QVariant &value);
+    void onObjectTreeSelection();
+    void onDataChanged();
+    void appendOutput(const QString &text, bool isError);
+    void runImmediate();
+    void updateActions();
+    void showQuickStart();
+    void showReference();
+    void about();
+
+private:
+    void createActions();
+    void createDocks();
+    void loadIntoUi();
+    void rebuildFormTabs();
+    void updateObjectTree();
+    void updateCompletions();
+    void openDatabase(const QString &path);
+    void resetUndo();
+    void pushUndo();
+    QByteArray snapshot() const;
+    void restore(const QByteArray &state);
+    void setDirty(bool d);
+    bool maybeSave();
+    void addRecent(const QString &path);
+    void updateRecentMenu();
+    void renameInCode(const QString &oldName, const QString &newName);
+    void stopScratch();
+    QString newTempDatabase();
+
+    Project m_project;
+    Database *m_db;
+    QString m_tempDb;
+    bool m_dirty = false;
+    bool m_restoring = false;
+
+    QTabWidget *m_mainTabs;
+    QSplitter *m_designSplit;
+    QTabWidget *m_formTabs;
+    CodePanel *m_code;
+    DataPanel *m_data;
+    WidgetPalette *m_palette;
+    QTreeWidget *m_objects;
+    PropertyEditor *m_props;
+    QPlainTextEdit *m_output;
+    QLineEdit *m_immediate;
+    QComboBox *m_immLang;
+    QLabel *m_statusDb;
+    QMenu *m_recentMenu;
+
+    QList<QByteArray> m_undo;
+    int m_undoIndex = -1;
+
+    QPointer<RuntimeWindow> m_running;
+    AppRuntime *m_scratch = 0;
+
+    QAction *m_actUndo, *m_actRedo, *m_actCut, *m_actCopy, *m_actPaste, *m_actDuplicate, *m_actDelete;
+    QAction *m_actGrid;
+    QList<QAction *> m_selectionActions;
+};
