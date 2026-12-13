@@ -138,7 +138,7 @@ The build produces:
 * `sgab_player`: the runtime that exported apps are built from. It must stay next to the builder.
 * `sgab_tests` and `sgab_ide_tests`: the test suites.
 
-**Windows deployment.** Run `windeployqt SuperGUIAppBuilder.exe` and `windeployqt sgab_player.exe` in the output folder. Then *Export app as executable* copies the Qt runtime from that folder next to each exported app, so the exported folder runs on any Windows PC with no installation and no internet. CI builds this folder for you; see the *Actions* tab, artifact `SuperGUIAppBuilder-windows-x64`.
+**Windows deployment.** Run `windeployqt SuperGUIAppBuilder.exe` and `windeployqt sgab_player.exe` in the output folder. Then *Export app as executable* copies the Qt runtime from that folder next to each exported app, so the exported folder runs on any Windows PC with no installation and no internet. CI builds this folder for you with Qt 5.9: download `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` from the [windows-latest release](https://github.com/Monster7140/superAPPbuilder/releases/tag/windows-latest). It includes the Qt and Visual C++ runtimes and a portable Python, so it runs offline with no installation.
 
 ### Command line
 
@@ -160,7 +160,7 @@ SuperGUIAppBuilder --screenshots dir [project.sgab]       save documentation scr
 * **Core**: ZIP inflate and deflate, reading an `.xlsx` written by openpyxl, xlsx write/read round trip, cell references, CSV, numeric text parsing, header detection on sheets with title rows, dynamic import with type inference, append mode with new columns, export back to the source workbook layout, analyzer findings (outliers, missing values, inconsistent spelling), report building, chart rendering, project save/load, the exe payload, creation of all 29 widget types, data-binding synchronization (grid ↔ fields ↔ KPI), and one test per language (JavaScript, VBA, C#, Java, C++ and Python, each controlling widgets and the database). It also covers the Excel and report API from scripts, handler naming, the runtime helpers, the built-in Import, Export and Report buttons, **the whole example app run headless in all six languages**, and the six code samples in this README.
 * **Designer**: adding a widget, moving and resizing it with the mouse, keyboard nudging, undo and redo, rubber-band selection, align, copy and paste with unique names, renaming a widget (its handlers are renamed in the code too), property edits, Check, then Run and clicking the button, saving and reopening a project, and opening the example in the designer.
 
-CI (`.github/workflows/build.yml`) builds and tests on Linux with Qt 5.15, Linux with Qt 5.9 (an API compatibility check against an older Qt 5), and Windows with MSVC and Qt 5.15. The Linux job also exports the example app and starts the exported program; the Windows job packages a ready-to-run folder.
+CI (`.github/workflows/build.yml`) builds and tests on Linux with Qt 5.15, Linux with Qt 5.9 (an API compatibility check against an older Qt 5), and Windows with MSVC and Qt 5.9. The Linux job also exports the example app and starts the exported program; the Windows job runs the Windows build, takes screenshots, exports the example app, and publishes the zip files as a release.
 
 ---
 

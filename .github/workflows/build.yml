@@ -53,16 +53,17 @@ jobs:
           cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
 
   windows:
-    name: Windows (Qt 5.15 MSVC, packaged .exe)
+    name: Windows (Qt 5.9 MSVC, packaged offline build)
     runs-on: windows-2022
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
         with:
-          version: '5.15.2'
+          version: '5.9.9'
           host: windows
           target: desktop
-          arch: win64_msvc2019_64
+          arch: win64_msvc2017_64
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Configure
         run: cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
@@ -73,24 +74,61 @@ jobs:
           cd build
           $env:QT_QPA_PLATFORM = "offscreen"
           ctest --output-on-failure
-      - name: Package (offline-ready folder with Qt runtime)
+      - name: Package (Qt runtime, MSVC runtime and portable Python included)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item build/SuperGUIAppBuilder.exe dist/
           Copy-Item build/sgab_player.exe dist/
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist/SuperGUIAppBuilder.exe
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw dist/sgab_player.exe
+          windeployqt --release --no-translations --no-system-d3d-compiler dist/SuperGUIAppBuilder.exe
+          windeployqt --release --no-translations --no-system-d3d-compiler dist/sgab_player.exe
+          # Visual C++ runtime next to the program, so no installer is needed on the target PC
+          Get-ChildItem -Recurse "$env:VCToolsRedistDir\x64" -Filter *.dll | Where-Object { $_.Directory.Name -like "Microsoft.VC*.CRT" } | Copy-Item -Destination dist/
+          # Portable Python for Python script modules (works offline once unpacked)
+          Invoke-WebRequest https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip -OutFile py.zip
+          Expand-Archive py.zip -DestinationPath dist/python
           Copy-Item -Recurse examples dist/examples
           Copy-Item README.md dist/
-          $env:QT_QPA_PLATFORM = "offscreen"
-          dist/SuperGUIAppBuilder.exe --export-exe dist/examples/sales_manager.sgab out/SalesManager.exe | Out-Host
-          Get-ChildItem out | Out-Host
+          Get-ChildItem dist | Out-Host
+      - name: Run the Windows build (screenshots + exported example app)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots/work, out | Out-Null
+          Copy-Item examples/sales_manager.* shots/work/
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots", "shots/work/sales_manager.sgab"
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "out/SalesManager.exe"
+          Start-Process -Wait -FilePath out/SalesManager.exe -ArgumentList "--screenshot", "shots/exported_app.png"
+          Get-ChildItem shots, out | Out-Host
+          if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
+          Compress-Archive -Path dist/* -DestinationPath SuperGUIAppBuilder-Qt5.9-windows-x64.zip
+          Compress-Archive -Path out/* -DestinationPath SalesManager-example-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: SuperGUIAppBuilder-windows-x64
-          path: dist
+          name: screenshots-windows
+          path: shots/*.png
       - uses: actions/upload-artifact@v4
         with:
-          name: SalesManager-example-exe-windows-x64
-          path: out
+          name: windows-zips
+          path: '*.zip'
+
+  release:
+    name: Publish Windows download
+    needs: [windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+      - name: Update the "windows-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete windows-latest --yes --cleanup-tag || true
+          gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
+            --title "Windows build (Qt 5.9) - latest" \
+            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime and a portable Python are included). SalesManager-example-windows-x64.zip is the example app exported as a stand-alone .exe." \
+            art/windows-zips/*.zip art/screenshots-windows/*.png

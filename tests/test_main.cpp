@@ -195,7 +195,7 @@ private slots:
 
     void csvParsing()
     {
-        SheetData s = Csv::parse(QStringLiteral("\xFEFF" "name;note;value\r\nA;\"x; y\";1\r\nB;\"he said \"\"hi\"\"\nnext line\";2\r\n"));
+        SheetData s = Csv::parse(QString(QChar(0xFEFF)) + QStringLiteral("name;note;value\r\nA;\"x; y\";1\r\nB;\"he said \"\"hi\"\"\nnext line\";2\r\n"));
         QCOMPARE(s.rows.size(), 3);
         QCOMPARE(s.rows[1][1].toString(), QStringLiteral("x; y"));
         QCOMPARE(s.rows[2][1].toString(), QStringLiteral("he said \"hi\"\nnext line"));
