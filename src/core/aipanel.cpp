@@ -8,6 +8,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -71,7 +72,9 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
     l->addWidget(split, 1);
 
     m_chips = new QWidget(this);
-    m_chipLayout = new QHBoxLayout(m_chips);
+    m_chipLayout = new QGridLayout(m_chips);
+    m_chipLayout->setHorizontalSpacing(6);
+    m_chipLayout->setVerticalSpacing(4);
     m_chipLayout->setContentsMargins(0, 0, 0, 0);
     l->addWidget(m_chips);
 
@@ -101,6 +104,7 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
 
 void AiPanel::setDatabase(Database *db)
 {
+    m_suggestions.clear();
     if (m_db) disconnect(m_db, 0, this, 0);
     m_db = db;
     m_assistant->setDatabase(db);
@@ -108,8 +112,16 @@ void AiPanel::setDatabase(Database *db)
     updateSuggestions();
 }
 
+void AiPanel::resizeEvent(QResizeEvent *e)
+{
+    QWidget::resizeEvent(e);
+    const int cols = width() >= 1100 ? 4 : 2;
+    if (isVisible() && cols != m_chipCols) updateSuggestions();
+}
+
 void AiPanel::onDataChanged()
 {
+    m_suggestions.clear();
     m_assistant->invalidateCatalog();
     if (isVisible()) updateSuggestions();
 }
@@ -146,16 +158,23 @@ void AiPanel::updateSuggestions()
         delete it;
     }
     QLabel *try_ = new QLabel(tr("Try:"), m_chips);
-    m_chipLayout->addWidget(try_);
-    foreach (const QString &q, m_assistant->suggestions()) {
-        QPushButton *b = new QPushButton(q, m_chips);
+    m_chipLayout->addWidget(try_, 0, 0);
+    int n = 0;
+    if (m_suggestions.isEmpty()) m_suggestions = m_assistant->suggestions();
+    const int cols = width() >= 1100 ? 4 : 2;
+    const int chipW = qMax(120, (width() - 80) / cols - 12);
+    foreach (const QString &q, m_suggestions) {
+        QPushButton *b = new QPushButton(fontMetrics().elidedText(q, Qt::ElideRight, chipW - 20), m_chips);
+        b->setToolTip(q);
         b->setFlat(true);
         b->setCursor(Qt::PointingHandCursor);
         b->setStyleSheet(QStringLiteral("QPushButton { color: #1f618d; border: 1px solid #aed6f1; border-radius: 10px; padding: 2px 8px; background: #f4f9fd; }"));
         connect(b, &QPushButton::clicked, this, [this, q]() { m_input->setText(q); ask(); });
-        m_chipLayout->addWidget(b);
+        m_chipLayout->addWidget(b, n / cols, 1 + n % cols);   // fewer per row in a narrow panel
+        ++n;
     }
-    m_chipLayout->addStretch(1);
+    m_chipLayout->setColumnStretch(cols + 1, 1);
+    m_chipCols = cols;
 }
 
 void AiPanel::buildSettingsMenu()

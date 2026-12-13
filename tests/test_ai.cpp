@@ -237,6 +237,13 @@ private slots:
         a = ai.ask("total amount for region mars");
         QCOMPARE(int(a.status), int(AiAnswer::NoRows));
 
+        // a value that is not in the data, named next to its column: a clear alert before any query
+        a = ai.ask("totl amount in regoin mars");
+        QCOMPARE(int(a.status), int(AiAnswer::NoRows));
+        QVERIFY2(a.text.contains("no Region called \"mars\"") && a.text.contains("East"), qPrintable(a.text));
+        a = ai.ask("how many orders in nort region");      // misspelled but existing value: answered
+        QCOMPARE(int(a.status), int(AiAnswer::Answered));
+
         // a query that would change data never runs
         a = ai.ask("drop the sales table");
         QVERIFY(a.status != AiAnswer::Answered);

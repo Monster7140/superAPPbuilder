@@ -4,7 +4,7 @@
 #include <QPointer>
 #include <QWidget>
 
-class QHBoxLayout;
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -34,6 +34,7 @@ public slots:
 
 protected:
     void showEvent(QShowEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
 
 private slots:
     void onProgress(const QString &text);
@@ -57,10 +58,12 @@ private:
     QLineEdit *m_input;
     QPushButton *m_ask;
     QWidget *m_chips;
-    QHBoxLayout *m_chipLayout;
+    QGridLayout *m_chipLayout;
     QLabel *m_progress;
     QString m_html;
     bool m_busy = false;
     bool m_popups = true;
     bool m_warned = false;
+    QStringList m_suggestions;
+    int m_chipCols = 0;
 };

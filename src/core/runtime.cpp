@@ -646,6 +646,7 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
                 AiPanel *p = new AiPanel(m_runtime->database(), m_aiDock);
                 p->setMinimumWidth(420);
                 m_aiDock->setWidget(p);
+                resizeDocks(QList<QDockWidget *>() << m_aiDock, QList<int>() << qMax(480, width() * 2 / 5), Qt::Horizontal);
             }
         });
         menuBar()->addAction(aiAct);
@@ -740,6 +741,14 @@ bool AppRuntime::runMacro(const QString &name)
 AiPanel *RuntimeWindow::aiPanel(bool create)
 {
     if (!m_aiDock) return 0;
-    if (create && !m_aiDock->widget()) m_aiDock->toggleViewAction()->setChecked(true);
+    if (create) {
+        if (!m_aiDock->widget()) {
+            AiPanel *p = new AiPanel(m_runtime->database(), m_aiDock);
+            p->setMinimumWidth(420);
+            m_aiDock->setWidget(p);
+        }
+        m_aiDock->show();
+        resizeDocks(QList<QDockWidget *>() << m_aiDock, QList<int>() << qMax(480, width() * 2 / 5), Qt::Horizontal);
+    }
     return qobject_cast<AiPanel *>(m_aiDock->widget());
 }

@@ -522,7 +522,9 @@ static const QSet<QString> &stopWords()
                            "data", "table", "tables", "column", "columns", "row", "rows", "record", "records", "sheet", "sheets", "file", "files",
                            "compare", "trend", "growth", "summary", "analyze", "analyse", "analysis", "recommend", "recommendation",
                            "recommendations", "insight", "insights", "outliers", "duplicates", "missing", "overall", "share", "percent",
-                           "percentage", "difference", "increase", "decrease", "ratio", "rate", "quarter", "quarters", "monthly", "yearly", 0};
+                           "percentage", "difference", "increase", "decrease", "ratio", "rate", "quarter", "quarters", "monthly", "yearly",
+                           "tomorrow", "yesterday", "tonight", "sorry", "hello", "hi", "hey", "okay", "ok", "wise", "wide", "level",
+                           "name", "names", "wise", "breakdown", "split", "group", "grouped", "sorted", "order", "ordered", 0};
         for (int i = 0; w[i]; ++i) s.insert(QLatin1String(w[i]));
     }
     return s;
@@ -1222,6 +1224,49 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
         a.text = tr("I can only answer questions about the data in this app (tables: %1). Please ask about that data, for example \"%2\".")
                      .arg(cat.tables.join(QStringLiteral(", ")), suggestions().value(0));
         return a;
+    }
+    // "region mars", "in chicgo city": a value named next to a column must exist in that column, otherwise
+    // the model tends to drop the filter and answer about all rows. Tell the user instead.
+    {
+        const QStringList ws = AiText::words(a.question);
+        QSet<QString> fixedFrom;
+        foreach (const AiText::Correction &c, fixes) fixedFrom.insert(c.from);
+        for (int i = 0; i < ws.size(); ++i) {
+            QString colKey = ws.at(i);
+            if (fixedFrom.contains(colKey)) foreach (const AiText::Correction &c, fixes) if (c.from == colKey) colKey = c.to.toLower();
+            if (!cat.vocabulary.contains(colKey) || cat.vocabulary.value(colKey).kind != QLatin1String("column")) continue;
+            const QString where = cat.vocabulary.value(colKey).where;
+            if (!cat.textValues.contains(where)) continue;
+            const QStringList values = cat.textValues.value(where);
+            if (values.size() > 25) continue;
+            QStringList around;
+            if (i + 1 < ws.size()) around << ws.at(i + 1);                       // "region mars"
+            if (i > 1 && (ws.at(i - 2) == QLatin1String("in") || ws.at(i - 2) == QLatin1String("for") || ws.at(i - 2) == QLatin1String("from")))
+                around << ws.at(i - 1);                                            // "in mars region"
+            foreach (const QString &w, around) {
+                static const QSet<QString> verbs = QSet<QString>() << "sold" << "sell" << "sells" << "bought" << "buy" << "buys" << "made"
+                                                                   << "makes" << "earned" << "earns" << "generated" << "brought" << "had"
+                                                                   << "got" << "gets" << "did" << "does" << "gave" << "gives" << "took"
+                                                                   << "takes" << "spent" << "spends" << "paid" << "pays" << "won" << "lost"
+                                                                   << "wise" << "values" << "value" << "names" << "list" << "has" << "have";
+                if (w.size() < 3 || w.at(0).isDigit() || stopWords().contains(w) || dataWords().contains(w) || cat.vocabulary.contains(w)
+                    || fixedFrom.contains(w) || verbs.contains(w) || w.endsWith(QLatin1String("ed")) || w.endsWith(QLatin1String("ing"))
+                    || w.endsWith(QLatin1String("ly")))
+                    continue;
+                bool known = false;
+                foreach (const QString &v, values)
+                    if (v.trimmed().compare(w, Qt::CaseInsensitive) == 0) known = true;
+                if (known) continue;
+                QStringList shown;
+                QStringList sorted = values;
+                std::sort(sorted.begin(), sorted.end());   // "East" before "east ": the tidy spelling is the one shown
+                foreach (const QString &v, sorted) if (!shown.contains(v.trimmed(), Qt::CaseInsensitive)) shown << v.trimmed();
+                a.status = AiAnswer::NoRows;
+                a.text = tr("There is no %1 called \"%2\" in the data, so there is no result. The %1 values are: %3.")
+                             .arg(QString(cat.vocabulary.value(colKey).to).replace(QLatin1Char('_'), QLatin1Char(' ')), w, shown.join(QStringLiteral(", ")));
+                return a;
+            }
+        }
     }
     if (!m_engine) m_engine = AiEngine::shared();
     QString err;
