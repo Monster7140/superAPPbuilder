@@ -197,14 +197,6 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         w.setDesignSplit(420, 520);
         w.codePanel()->selectModule(QStringLiteral("SheetMacros"));
         QApplication::processEvents();
-        QTimer::singleShot(300, [&dir]() {
-            QWidget *dlg = QApplication::activeModalWidget();
-            if (!dlg) return;
-            dlg->resize(1240, 720);
-            QApplication::processEvents();
-            save(dlg->grab().toImage(), dir, QStringLiteral("convert_dialog.png"));
-            if (QDialog *d = qobject_cast<QDialog *>(dlg)) d->accept();
-        });
         if (w.codePanel()->convertModule(QStringLiteral("python"))) {
             QApplication::processEvents();
             save(w.grab().toImage(), dir, QStringLiteral("converted_code.png"));

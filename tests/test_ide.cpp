@@ -432,45 +432,39 @@ private slots:
         CodePanel *cp = w.codePanel();
         cp->selectModule("SheetMacros");
         QCOMPARE(cp->editor()->language(), QStringLiteral("vba"));
-        // Cancel: nothing changes
-        bool seen = false;
-        QTimer::singleShot(200, [&seen]() {
-            QDialog *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            if (!d) return;
-            seen = d->findChild<CodeEditor *>("convertedCode") && d->findChild<CodeEditor *>("convertedCode")->toPlainText().contains("def MarkTargets(");
-            d->reject();
-        });
-        QVERIFY(!cp->convertModule("python"));
-        QVERIFY(seen);
-        QCOMPARE(cp->editor()->language(), QStringLiteral("vba"));
-        // Through the language box: the question, then the dialog, then Apply
-        QStringList steps;
-        QTimer *t = new QTimer(&w);
-        connect(t, &QTimer::timeout, [&steps]() {
-            QWidget *m = QApplication::activeModalWidget();
-            if (!m) return;
-            if (QMessageBox *box = qobject_cast<QMessageBox *>(m)) {
-                foreach (QAbstractButton *b, box->buttons())
-                    if (b->text() == QLatin1String("Convert the code")) { steps << "question"; b->click(); return; }
-            }
-            if (m->objectName() == QLatin1String("convertDialog")) {
-                steps << "preview";
-                m->findChild<QPushButton *>("applyConversion")->click();
-            }
-        });
-        t->start(100);
+        // choosing Python in the language box converts the code right away (no dialog)
         QComboBox *lang = 0;
         foreach (QComboBox *c, cp->findChildren<QComboBox *>()) if (c->findData("python") >= 0) lang = c;
         QVERIFY(lang);
         lang->setCurrentIndex(lang->findData("python"));
-        t->stop();
-        QCOMPARE(steps, QStringList() << "question" << "preview");
+        QVERIFY(!QApplication::activeModalWidget());
+        QVERIFY(cp->editor()->toPlainText().contains("def MarkTargets():"));
+        QVERIFY(cp->notice().startsWith("Converted from VBA"));
+        // Ctrl+Z right after goes back to the VBA code
+        QTest::keyClick(cp->editor(), Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(cp->editor()->language(), QStringLiteral("vba"));
+        QVERIFY(cp->editor()->toPlainText().contains("Sub MarkTargets()"));
+        QCOMPARE(lang->currentData().toString(), QStringLiteral("vba"));
+        // and forward again
+        lang->setCurrentIndex(lang->findData("python"));
         QCOMPARE(cp->editor()->language(), QStringLiteral("python"));
         const ScriptModule *mod = 0;
         foreach (const ScriptModule &m, w.project().scripts) if (m.name == "SheetMacros") mod = &m;
         QVERIFY(mod && mod->language == "python");
         QVERIFY2(mod->code.contains("def MarkTargets():") && mod->code.contains("ws = Worksheets('RegionSummary')"), qPrintable(mod->code));
         QVERIFY(mod->code.contains("# VBA macros working on sheets like in Excel."));   // comments kept
+        // code that cannot be read stays exactly as it is, with a short note
+        cp->selectModule("Main");
+        const QString broken = cp->editor()->toPlainText() + "\nfunction broken( {\n";
+        cp->editor()->setPlainText(broken);
+        lang->setCurrentIndex(lang->findData("csharp"));
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(cp->editor()->language(), QStringLiteral("javascript"));
+        QCOMPARE(cp->editor()->toPlainText(), broken);
+        QVERIFY2(cp->notice().startsWith("Not converted"), qPrintable(cp->notice()));
+        cp->editor()->setPlainText(broken.left(broken.size() - QString("\nfunction broken( {\n").size()));
+        cp->commit();
+        cp->selectModule("SheetMacros");
         if (!PythonBridge::isAvailable()) return;
         // the converted Python macro does what the VBA one did
         SheetBuilder::rebuildAll(*w.database());
