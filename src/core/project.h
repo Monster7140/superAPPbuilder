@@ -25,6 +25,7 @@ struct FormModel {
     QList<WidgetItem> widgets;     // z-order = list order (last is on top)
     int indexOf(const QString &id) const;
     WidgetItem *find(const QString &id);
+    WidgetItem *findByName(const QString &name);   // case-insensitive
     QJsonObject toJson() const;
     static FormModel fromJson(const QJsonObject &o);
 };

@@ -55,6 +55,7 @@ public:
     void setSnapToGrid(bool v) { m_snap = v; }
     int gridSize() const { return m_gridSize; }
 
+    QWidget *previewWidget(const QString &id) const { return m_previews.value(id).data(); }
     QImage grabForm();                      // screenshot of the form preview
 
 signals:

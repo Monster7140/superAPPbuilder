@@ -236,6 +236,13 @@ bool readData(const QByteArray &bytes, WorkbookData &out, QString *error)
         while (!x.atEnd()) {
             x.readNext();
             if (!x.isStartElement()) continue;
+            if (x.name() == QLatin1String("mergeCell")) {
+                QStringList parts = attr(x, "ref").split(':');
+                int r1, c1, r2, c2;
+                if (parts.size() == 2 && parseCellRef(parts.at(0), r1, c1) && parseCellRef(parts.at(1), r2, c2))
+                    sheet.merges << QRect(QPoint(c1, r1), QPoint(c2, r2));
+                continue;
+            }
             if (x.name() == QLatin1String("row")) {
                 QString r = attr(x, "r");
                 currentRow = r.isEmpty() ? currentRow + 1 : r.toInt() - 1;

@@ -7,6 +7,14 @@ struct ImportOptions {
     QString tableName;           // empty = derived from sheet name
     bool replace = true;         // false = append (adds missing columns)
     bool addIdColumn = true;     // adds "_id INTEGER PRIMARY KEY" for reliable editing
+    // Flexible layouts
+    QString range;               // e.g. "B4:H200" or "B4" (open-ended); empty = whole sheet
+    int headerRows = 1;          // 2-3 for multi-row headers ("2024" over "Q1") -> "2024_Q1"; 0 = no header
+    bool fillMerged = true;      // merged cells: copy the value into every cell of the merge
+    bool skipEmptyColumns = true;// drop columns with no header and no data (anywhere, not only trailing)
+    bool stopAtBlankRow = false; // the table ends at the first completely blank row (notes below the table)
+    bool addSourceColumns = false; // adds _file and _sheet columns (useful when combining many sheets)
+    QString sourceLabel;         // value written to _file (defaults to the file name)
 };
 
 struct ImportResult {
@@ -27,6 +35,13 @@ struct ImportResult {
 namespace Importer {
 
 int detectHeaderRow(const SheetData &sheet);
+// Applies range, merged-cell fill and empty-column removal (used by importSheet and previews).
+SheetData prepareSheet(const SheetData &sheet, const ImportOptions &opts);
+// Imports many sheets (from many files) into ONE table, appending rows and adding missing
+// columns; _file/_sheet columns record where every row came from.
+struct SheetRef { QString file; QString sheet; };
+QList<ImportResult> importCombined(Database &db, const QList<SheetRef> &sheets, const QString &table, const ImportOptions &opts,
+                                   QString *error = 0);
 QString sanitizeName(const QString &name, const QString &fallback = QStringLiteral("col"));
 QStringList makeColumnNames(const QVariantList &headerCells, int columnCount);
 QString inferType(const QVector<QVariant> &values);

@@ -1,4 +1,5 @@
 #include "scriptapi.h"
+#include "widgetregistry.h"
 #include "analyzer.h"
 #include "chartwidget.h"
 #include "databinder.h"
@@ -130,6 +131,78 @@ QVariant AppApi::input(const QVariant &prompt, const QVariant &def, const QVaria
 }
 QObject *AppApi::widget(const QVariant &name) { return m_rt->scripts() ? m_rt->scripts()->proxy(str(name)) : 0; }
 QVariant AppApi::widgets() { return m_rt->widgetNames(); }
+
+QObject *AppApi::createWidget(const QVariant &type, const QVariant &name, const QVariant &x, const QVariant &y, const QVariant &w,
+                              const QVariant &h, const QVariant &props, const QVariant &form)
+{
+    // Also accepts a single options object: app.createWidget({type: 'Button', name: 'b', x: 10, y: 10, text: 'Go'})
+    QVariant t = normalize(type);
+    QVariantMap p = normalize(props).toMap();
+    QString tn, nm, fm = str(form);
+    QRect g;
+    if (t.type() == QVariant::Map) {
+        QVariantMap o = t.toMap();
+        tn = o.take(QStringLiteral("type")).toString();
+        nm = o.take(QStringLiteral("name")).toString();
+        fm = o.take(QStringLiteral("form")).toString();
+        int gx = o.take(QStringLiteral("x")).toInt(), gy = o.take(QStringLiteral("y")).toInt();
+        int gw = o.contains(QStringLiteral("width")) ? o.take(QStringLiteral("width")).toInt() : o.take(QStringLiteral("w")).toInt();
+        int gh = o.contains(QStringLiteral("height")) ? o.take(QStringLiteral("height")).toInt() : o.take(QStringLiteral("h")).toInt();
+        g = QRect(gx, gy, gw > 0 ? gw : -1, gh > 0 ? gh : -1);
+        p = o;
+    } else {
+        tn = str(type);
+        nm = str(name);
+        int gw = normalize(w).toInt(), gh = normalize(h).toInt();
+        g = QRect(normalize(x).toInt(), normalize(y).toInt(), gw > 0 ? gw : -1, gh > 0 ? gh : -1);
+    }
+    QString err;
+    const WidgetType *wt = WidgetRegistry::instance().type(tn);
+    QRect geom = g;
+    if (g.width() <= 0 || g.height() <= 0) {
+        QSize def = wt ? wt->defaultSize : QSize(120, 28);
+        geom = QRect(g.topLeft(), QSize(g.width() > 0 ? g.width() : def.width(), g.height() > 0 ? g.height() : def.height()));
+    }
+    QWidget *created = m_rt->createWidget(tn, nm, geom, p, fm, &err);
+    if (!created) { m_rt->reportError(QStringLiteral("app.createWidget: ") + err); return 0; }
+    return m_rt->scripts() ? m_rt->scripts()->proxy(created->objectName()) : 0;
+}
+
+bool AppApi::removeWidget(const QVariant &name) { return m_rt->removeWidget(str(name)); }
+
+bool AppApi::setProperty(const QVariant &widget, const QVariant &property, const QVariant &value)
+{
+    WidgetProxy *p = m_rt->scripts() ? m_rt->scripts()->proxy(str(widget)) : 0;
+    if (!p) return false;
+    p->set(property, value);
+    return true;
+}
+
+QVariant AppApi::getProperty(const QVariant &widget, const QVariant &property)
+{
+    WidgetProxy *p = m_rt->scripts() ? m_rt->scripts()->proxy(str(widget)) : 0;
+    return p ? p->get(property) : QVariant();
+}
+
+QVariant AppApi::widgetTypes()
+{
+    QVariantList l;
+    foreach (const WidgetType &t, WidgetRegistry::instance().types()) l << t.id;
+    return l;
+}
+
+QVariant AppApi::properties(const QVariant &widgetOrType)
+{
+    QString n = str(widgetOrType);
+    const WidgetType *t = WidgetRegistry::instance().type(n);
+    if (t) {
+        QVariantMap m;
+        foreach (const PropDef &p, t->props) m.insert(p.name, p.def);
+        return m;
+    }
+    WidgetProxy *p = m_rt->scripts() ? m_rt->scripts()->proxy(n) : 0;
+    return p ? p->properties() : QVariant();
+}
 QVariant AppApi::forms() { return m_rt->formNames(); }
 void AppApi::showForm(const QVariant &name) { m_rt->showForm(str(name)); }
 QVariant AppApi::currentForm() { return m_rt->currentForm(); }
@@ -566,6 +639,8 @@ QVariant WidgetProxy::get(const QVariant &property)
     if (l == "name") return m_name;
     if (l == "type") return m_type;
     REQUIRE_W(QVariant());
+    QVariant v = m_rt->widgetProperty(m_name, p);
+    if (v.isValid()) return v;
     return w()->property(p.toLatin1());
 }
 
@@ -582,7 +657,11 @@ void WidgetProxy::set(const QVariant &property, const QVariant &value)
     else if (l == "currentindex") setCurrentIndex(value);
     else if (l == "title") setTitle(value);
     else if (l == "html") setHtml(value);
-    else { REQUIRE_W(); w()->setProperty(p.toLatin1(), normalize(value)); }
+    else {
+        REQUIRE_W();
+        // any designer property (fontSize, bindQuery, chartType, x, width...) or, failing that, a Qt property
+        if (!m_rt->setWidgetProperty(m_name, p, normalize(value))) w()->setProperty(p.toLatin1(), normalize(value));
+    }
 }
 
 QVariant WidgetProxy::getText() { REQUIRE_W(QVariant()); return WidgetAdapter::text(w()); }
@@ -598,22 +677,23 @@ void WidgetProxy::writeBack()
     m_rt->binder()->setField(table, column, WidgetAdapter::value(wd));
 }
 
-void WidgetProxy::setText(const QVariant &v) { REQUIRE_W(); WidgetAdapter::setText(w(), str(v)); writeBack(); }
+void WidgetProxy::remember(const char *key, const QVariant &value) { m_rt->rememberProperty(m_name, QLatin1String(key), value); }
+void WidgetProxy::setText(const QVariant &v) { REQUIRE_W(); WidgetAdapter::setText(w(), str(v)); remember("text", str(v)); writeBack(); }
 QVariant WidgetProxy::getValue() { REQUIRE_W(QVariant()); return WidgetAdapter::value(w()); }
-void WidgetProxy::setValue(const QVariant &v) { REQUIRE_W(); WidgetAdapter::setValue(w(), normalize(v)); writeBack(); }
+void WidgetProxy::setValue(const QVariant &v) { REQUIRE_W(); WidgetAdapter::setValue(w(), normalize(v)); remember("value", normalize(v)); writeBack(); }
 QVariant WidgetProxy::isChecked()
 {
     REQUIRE_W(false);
     QAbstractButton *b = qobject_cast<QAbstractButton *>(w());
     return b ? b->isChecked() : false;
 }
-void WidgetProxy::setChecked(const QVariant &v) { REQUIRE_W(); if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w())) { b->setChecked(normalize(v).toBool()); writeBack(); } }
+void WidgetProxy::setChecked(const QVariant &v) { REQUIRE_W(); if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w())) { b->setChecked(normalize(v).toBool()); remember("checked", normalize(v).toBool()); writeBack(); } }
 QVariant WidgetProxy::isEnabled() { REQUIRE_W(false); return w()->isEnabled(); }
 void WidgetProxy::setEnabled(const QVariant &v) { REQUIRE_W(); w()->setEnabled(normalize(v).toBool()); }
 QVariant WidgetProxy::isVisible() { REQUIRE_W(false); return !w()->isHidden(); }
 void WidgetProxy::setVisible(const QVariant &v) { REQUIRE_W(); w()->setVisible(normalize(v).toBool()); }
 QVariant WidgetProxy::getItems() { REQUIRE_W(QVariantList()); return WidgetAdapter::items(w()); }
-void WidgetProxy::setItems(const QVariant &items) { REQUIRE_W(); WidgetAdapter::setItems(w(), toList(items)); }
+void WidgetProxy::setItems(const QVariant &items) { REQUIRE_W(); WidgetAdapter::setItems(w(), toList(items)); remember("items", toList(items)); }
 void WidgetProxy::addItem(const QVariant &item) { REQUIRE_W(); WidgetAdapter::addItem(w(), normalize(item)); }
 void WidgetProxy::clear() { REQUIRE_W(); WidgetAdapter::clear(w()); }
 QVariant WidgetProxy::count()
@@ -638,6 +718,7 @@ void WidgetProxy::setTitle(const QVariant &t)
     if (KpiCard *k = qobject_cast<KpiCard *>(w())) k->setTitle(str(t));
     else if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) c->setTitle(str(t));
     else WidgetAdapter::setText(w(), str(t));
+    remember("title", str(t));
 }
 QVariant WidgetProxy::getHtml()
 {
@@ -650,6 +731,7 @@ void WidgetProxy::setHtml(const QVariant &h)
     REQUIRE_W();
     if (QTextBrowser *b = qobject_cast<QTextBrowser *>(w())) b->setHtml(str(h));
     else WidgetAdapter::setText(w(), str(h));
+    remember("html", str(h));
 }
 void WidgetProxy::append(const QVariant &text)
 {
@@ -724,10 +806,19 @@ void WidgetProxy::start(const QVariant &intervalMs)
     }
 }
 void WidgetProxy::stop() { REQUIRE_W(); if (TimerWidget *t = qobject_cast<TimerWidget *>(w())) t->timer()->stop(); }
-void WidgetProxy::setStyle(const QVariant &css) { REQUIRE_W(); w()->setStyleSheet(str(css)); }
-void WidgetProxy::setColor(const QVariant &color) { REQUIRE_W(); w()->setStyleSheet(w()->styleSheet() + QStringLiteral(";color: %1;").arg(str(color))); }
-void WidgetProxy::setBackground(const QVariant &color) { REQUIRE_W(); w()->setStyleSheet(w()->styleSheet() + QStringLiteral(";background-color: %1;").arg(str(color))); }
-void WidgetProxy::move(const QVariant &x, const QVariant &y) { REQUIRE_W(); w()->move(normalize(x).toInt(), normalize(y).toInt()); }
-void WidgetProxy::resize(const QVariant &wd, const QVariant &h) { REQUIRE_W(); w()->resize(normalize(wd).toInt(), normalize(h).toInt()); }
+void WidgetProxy::setStyle(const QVariant &css) { set(QStringLiteral("styleSheet"), css); }
+void WidgetProxy::setColor(const QVariant &color) { set(QStringLiteral("textColor"), color); }
+void WidgetProxy::setBackground(const QVariant &color) { set(QStringLiteral("background"), color); }
+void WidgetProxy::move(const QVariant &x, const QVariant &y) { set(QStringLiteral("x"), x); set(QStringLiteral("y"), y); }
+void WidgetProxy::resize(const QVariant &wd, const QVariant &h) { set(QStringLiteral("width"), wd); set(QStringLiteral("height"), h); }
+void WidgetProxy::remove() { m_rt->removeWidget(m_name); }
+QVariant WidgetProxy::properties()
+{
+    QVariantMap m;
+    const WidgetType *t = WidgetRegistry::instance().type(m_type);
+    if (t) foreach (const PropDef &p, t->props) m.insert(p.name, m_rt->widgetProperty(m_name, p.name));
+    foreach (const QString &k, QStringList() << "x" << "y" << "width" << "height") m.insert(k, m_rt->widgetProperty(m_name, k));
+    return m;
+}
 void WidgetProxy::focus() { REQUIRE_W(); w()->setFocus(); }
 void WidgetProxy::click() { REQUIRE_W(); if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w())) b->click(); }

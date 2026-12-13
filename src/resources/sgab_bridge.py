@@ -84,7 +84,8 @@ class Widget(_Api):
     """A widget of the user's app. Properties map to the widget; anything else is a method call."""
 
     _props = ("text", "value", "checked", "enabled", "visible", "items",
-              "currentIndex", "currentText", "title", "html")
+              "currentIndex", "currentText", "title", "html", "x", "y", "width", "height",
+              "fontSize", "bold", "textColor", "background", "toolTip", "styleSheet")
 
     def __getattr__(self, name):
         if name in Widget._props:
@@ -101,6 +102,22 @@ class Widget(_Api):
 class App(_Api):
     def widget(self, name):
         return Widget("w:" + str(name))
+
+    def createWidget(self, type, name="", *args):
+        """app.createWidget('Button', 'btnGo', x, y, w, h, {'text': 'Go'}) -> the new widget"""
+        if isinstance(type, dict):
+            opts = dict(type)
+            _call("app", "createWidget", opts)
+            name = opts.get("name", "")
+        else:
+            _call("app", "createWidget", type, name, *args)
+        if name and name.isidentifier() and name not in _reserved:
+            _ns[name] = Widget("w:" + name)
+        return Widget("w:" + str(name))
+
+    def removeWidget(self, name):
+        _ns.pop(str(name), None)
+        return _call("app", "removeWidget", name)
 
     def print(self, *args):
         print(*args)

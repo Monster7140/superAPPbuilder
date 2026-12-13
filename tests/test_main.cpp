@@ -9,6 +9,7 @@
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTextBrowser>
+#include <QPushButton>
 
 #include "analyzer.h"
 #include "chartwidget.h"
@@ -17,6 +18,7 @@
 #include "databinder.h"
 #include "importer.h"
 #include "payload.h"
+#include "formcode.h"
 #include "project.h"
 #include "pythonbridge.h"
 #include "report.h"
@@ -880,6 +882,47 @@ private slots:
     }
 
     // The per-language snippets shown in README.md must actually work.
+    void formCodeRoundTrip()
+    {
+        // every form of the example project survives generate -> apply unchanged
+        Project p;
+        QString err;
+        QVERIFY2(Project::load(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.sgab"), p, &err), qPrintable(err));
+        foreach (const FormModel &f, p.forms) {
+            FormModel g = f;
+            g.widgets.clear();
+            QString code = FormCode::generate(f);
+            int line = 0;
+            QVERIFY2(FormCode::apply(code, g, &err, &line), qPrintable(err + "\n" + code));
+            QCOMPARE(g.widgets.size(), f.widgets.size());
+            for (int i = 0; i < f.widgets.size(); ++i) {
+                QCOMPARE(g.widgets.at(i).name, f.widgets.at(i).name);
+                QCOMPARE(g.widgets.at(i).type, f.widgets.at(i).type);
+                QCOMPARE(g.widgets.at(i).geometry, f.widgets.at(i).geometry);
+                QCOMPARE(FormCode::generate(g), code);   // stable
+            }
+            QCOMPARE(g.title, f.title);
+            QCOMPARE(g.width, f.width);
+        }
+        // loops, object syntax, display names, errors
+        FormModel f;
+        QVERIFY(FormCode::apply("form({title:'T', width: 640, height: 480});\n"
+                                "for (var r = 0; r < 2; r++) for (var c = 0; c < 3; c++) add('LineEdit', 'cell' + r + c, c * 100, r * 30, 90, 24);\n"
+                                "add({ type: 'Drop-down List', name: 'cbo', x: 5, y: 200, width: 150, height: 26, items: ['a','b'] });\n", f, &err));
+        QCOMPARE(f.widgets.size(), 7);
+        QCOMPARE(f.title, QStringLiteral("T"));
+        QCOMPARE(f.widgets.at(5).geometry, QRect(200, 30, 90, 24));
+        QCOMPARE(f.widgets.last().type, QStringLiteral("ComboBox"));
+        QCOMPARE(f.widgets.last().props.value("items").toStringList(), QStringList() << "a" << "b");
+        QVERIFY(!f.widgets.last().props.contains("x"));
+        int line = 0;
+        FormModel bad;
+        QVERIFY(!FormCode::apply("add('Button','b',0,0,10,10);\nadd('Button','b',0,0,10,10);", bad, &err));
+        QVERIFY(err.contains("twice"));
+        QVERIFY(!FormCode::apply("var x = 1;\nadd('Button',;", bad, &err, &line));
+        QCOMPARE(line, 2);
+    }
+
     void readmeExamples_data()
     {
         QTest::addColumn<QString>("language");
@@ -935,6 +978,121 @@ private slots:
         QVERIFY2(text.startsWith("Total: ") && text.size() > 8, qPrintable(text));
         int north = rt->database()->scalar("SELECT COUNT(*) FROM Sales WHERE Region = 'North'").toInt();
         QCOMPARE(rt->binder()->gridRows(rt->widget("grid1")).size(), north);
+        delete rt;
+    }
+
+    // Code is in control: every language can create, change, move and remove widgets at run time.
+    void codeBuildsUi_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::addColumn<QString>("code");
+        QTest::newRow("javascript") << "javascript" << QString::fromUtf8(
+            "function btnCalc_clicked() {\n"
+            "    var b = app.createWidget('Button', 'btnNew', 10, 400, 120, 30, {text: 'Created'});\n"
+            "    b.x = 50; b.fontSize = 14; b.set('bold', true);\n"
+            "    app.createWidget({type: 'KpiCard', name: 'kpiNew', x: 200, y: 400, title: 'Rows', bindQuery: 'SELECT COUNT(*) FROM Sales'});\n"
+            "    lblResult.text = b.text + '|' + b.x;\n"
+            "    app.removeWidget('txtInput');\n"
+            "}\n"
+            "function btnNew_clicked() { lblResult.text = 'new button works'; }\n");
+        QTest::newRow("python") << "python" << QString::fromUtf8(
+            "def btnCalc_clicked():\n"
+            "    b = app.createWidget('Button', 'btnNew', 10, 400, 120, 30, {'text': 'Created'})\n"
+            "    b.x = 50\n"
+            "    b.fontSize = 14\n"
+            "    app.createWidget({'type': 'KpiCard', 'name': 'kpiNew', 'x': 200, 'y': 400, 'title': 'Rows', 'bindQuery': 'SELECT COUNT(*) FROM Sales'})\n"
+            "    lblResult.text = '%s|%d' % (b.text, b.x)\n"
+            "    app.removeWidget('txtInput')\n"
+            "\n"
+            "def btnNew_clicked():\n"
+            "    lblResult.text = 'new button works'\n");
+        QTest::newRow("vba") << "vba" << QString::fromUtf8(
+            "Sub btnCalc_Click()\n"
+            "    Dim b\n"
+            "    Set b = app.CreateWidget(\"Button\", \"btnNew\", 10, 400, 120, 30)\n"
+            "    b.Text = \"Created\"\n"
+            "    b.Left = 50\n"
+            "    b.FontSize = 14\n"
+            "    app.CreateWidget \"KpiCard\", \"kpiNew\", 200, 400\n"
+            "    kpiNew.Set \"bindQuery\", \"SELECT COUNT(*) FROM Sales\"\n"
+            "    kpiNew.Title = \"Rows\"\n"
+            "    lblResult.Text = b.Text & \"|\" & b.Left\n"
+            "    app.RemoveWidget \"txtInput\"\n"
+            "End Sub\n"
+            "Sub btnNew_Click()\n"
+            "    lblResult.Text = \"new button works\"\n"
+            "End Sub\n");
+        QTest::newRow("csharp") << "csharp" << QString::fromUtf8(
+            "void btnCalc_Click() {\n"
+            "    var b = app.CreateWidget(\"Button\", \"btnNew\", 10, 400, 120, 30);\n"
+            "    b.Text = \"Created\";\n"
+            "    b.Left = 50;\n"
+            "    b.FontSize = 14;\n"
+            "    var k = app.CreateWidget(\"KpiCard\", \"kpiNew\", 200, 400);\n"
+            "    k.Set(\"bindQuery\", \"SELECT COUNT(*) FROM Sales\");\n"
+            "    k.Title = \"Rows\";\n"
+            "    lblResult.Text = b.Text + \"|\" + b.Left;\n"
+            "    app.RemoveWidget(\"txtInput\");\n"
+            "}\n"
+            "void btnNew_Click() { lblResult.Text = \"new button works\"; }\n");
+        QTest::newRow("java") << "java" << QString::fromUtf8(
+            "void btnCalc_clicked() {\n"
+            "    Widget b = app.createWidget(\"Button\", \"btnNew\", 10, 400, 120, 30);\n"
+            "    b.setText(\"Created\");\n"
+            "    b.set(\"x\", 50);\n"
+            "    b.set(\"fontSize\", 14);\n"
+            "    Widget k = app.createWidget(\"KpiCard\", \"kpiNew\", 200, 400);\n"
+            "    k.set(\"bindQuery\", \"SELECT COUNT(*) FROM Sales\");\n"
+            "    k.setTitle(\"Rows\");\n"
+            "    lblResult.setText(b.getText() + \"|\" + b.get(\"x\"));\n"
+            "    app.removeWidget(\"txtInput\");\n"
+            "}\n"
+            "void btnNew_clicked() { lblResult.setText(\"new button works\"); }\n");
+        QTest::newRow("cpp") << "cpp" << QString::fromUtf8(
+            "void btnCalc_clicked() {\n"
+            "    auto b = app.createWidget(\"Button\", \"btnNew\", 10, 400, 120, 30);\n"
+            "    b->setText(\"Created\");\n"
+            "    b->move(50, 400);\n"
+            "    b->set(\"fontSize\", 14);\n"
+            "    auto k = app.createWidget(\"KpiCard\", \"kpiNew\", 200, 400);\n"
+            "    k->set(\"bindQuery\", \"SELECT COUNT(*) FROM Sales\");\n"
+            "    k->setTitle(\"Rows\");\n"
+            "    lblResult->setText(b->getText() + \"|\" + std::to_string(b->get(\"x\")));\n"
+            "    app.removeWidget(\"txtInput\");\n"
+            "}\n"
+            "void btnNew_clicked() { lblResult->setText(\"new button works\"); }\n");
+    }
+
+    void codeBuildsUi()
+    {
+        QFETCH(QString, language);
+        QFETCH(QString, code);
+        if (language == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        ScriptModule m;
+        m.language = language;
+        m.name = "UiCode";
+        m.code = code;
+        AppRuntime *rt = makeRuntime(QList<ScriptModule>() << m);
+        QVERIFY(rt->scripts()->dispatch("btnCalc", "clicked"));
+        if (language == "python") QVERIFY(rt->scripts()->waitForPython(20000));
+        QApplication::processEvents();
+        QString log = rt->outputLog().join("\n");
+        QVERIFY2(!log.contains("ERROR"), qPrintable(log + "\n" + rt->scripts()->translatedSource("UiCode")));
+        QPushButton *b = qobject_cast<QPushButton *>(rt->widget("btnNew"));
+        QVERIFY2(b, qPrintable(log));
+        QCOMPARE(b->text(), QStringLiteral("Created"));
+        QCOMPARE(b->x(), 50);
+        QCOMPARE(b->font().pointSize(), 14);
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("Created|50"));
+        KpiCard *k = qobject_cast<KpiCard *>(rt->widget("kpiNew"));
+        QVERIFY(k);
+        QCOMPARE(k->title(), QStringLiteral("Rows"));
+        QCOMPARE(k->valueText(), QString::number(rt->database()->scalar("SELECT COUNT(*) FROM Sales").toInt()));
+        QVERIFY(rt->widget("txtInput") == 0);
+        // the widget created by code fires its own handler
+        b->click();
+        if (language == "python") QVERIFY(rt->scripts()->waitForPython(20000));
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("lblResult"))->text(), QStringLiteral("new button works"));
         delete rt;
     }
 };

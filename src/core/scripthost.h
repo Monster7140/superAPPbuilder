@@ -37,6 +37,8 @@ public:
     QJSEngine *engine() { return m_engine; }
     PythonBridge *python() { return m_python; }
     WidgetProxy *proxy(const QString &name);
+    void registerWidget(const QString &name);     // a widget created by code becomes a global
+    void unregisterWidget(const QString &name);
     QObject *apiObject(const QString &target);
     QStringList handlerNames() const;
     QString translatedSource(const QString &moduleName) const { return m_translated.value(moduleName); }

@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 #include "codeeditor.h"
 #include "codepanel.h"
+#include "formcode.h"
+#include "layoutcodepanel.h"
 #include "database.h"
 #include "datapanel.h"
 #include "designercanvas.h"
@@ -104,9 +106,15 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_formTabs = new QTabWidget(m_designSplit);
     m_formTabs->setTabPosition(QTabWidget::North);
     m_formTabs->setMovable(false);
-    m_code = new CodePanel(m_designSplit);
+    m_codeTabs = new QTabWidget(m_designSplit);
+    m_codeTabs->setTabPosition(QTabWidget::South);
+    m_codeTabs->setDocumentMode(true);
+    m_code = new CodePanel(m_codeTabs);
+    m_layout = new LayoutCodePanel(m_codeTabs);
+    m_codeTabs->addTab(m_code, tr("Scripts (6 languages)"));
+    m_codeTabs->addTab(m_layout, tr("Layout code (two-way)"));
     m_designSplit->addWidget(m_formTabs);
-    m_designSplit->addWidget(m_code);
+    m_designSplit->addWidget(m_codeTabs);
     m_designSplit->setStretchFactor(0, 3);
     m_designSplit->setStretchFactor(1, 2);
     m_data = new DataPanel(m_mainTabs);
@@ -120,7 +128,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_statusDb = new QLabel(this);
     statusBar()->addPermanentWidget(m_statusDb);
 
-    connect(m_formTabs, &QTabWidget::currentChanged, this, [this]() { onSelectionChanged(); updateActions(); });
+    connect(m_formTabs, &QTabWidget::currentChanged, this, [this]() {
+        if (!m_restoring && m_layout->hasPendingEdits()) applyPendingLayout();
+        onSelectionChanged(); updateActions(); refreshLayoutCode();
+    });
+    connect(m_layout, &LayoutCodePanel::applyRequested, this, [this]() { applyLayoutCode(); });
+    connect(m_layout, &LayoutCodePanel::reloadRequested, this, [this]() { refreshLayoutCode(true); });
     connect(m_code, SIGNAL(modified()), this, SLOT(updateActions()));
     connect(m_code, &CodePanel::modified, this, [this]() { if (!m_restoring) { setDirty(true); stopScratch(); } });
     connect(m_code, SIGNAL(checkRequested()), this, SLOT(checkScripts()));
@@ -440,6 +453,7 @@ bool MainWindow::openProject(const QString &path)
 
 bool MainWindow::saveProject()
 {
+    if (!applyPendingLayout()) return false;
     if (m_project.filePath.isEmpty() || !m_tempDb.isEmpty()) return saveProjectAs();
     m_code->commit();
     QString err;
@@ -569,6 +583,7 @@ void MainWindow::loadIntoUi()
     m_restoring = false;
     onSelectionChanged();
     updateActions();
+    refreshLayoutCode(true);
     emit m_db->dataChanged(QString());
 }
 
@@ -737,6 +752,7 @@ void MainWindow::pushUndo()
     setDirty(true);
     stopScratch();
     updateActions();
+    refreshLayoutCode();
 }
 
 void MainWindow::restore(const QByteArray &state)
@@ -760,6 +776,62 @@ void MainWindow::restore(const QByteArray &state)
     setDirty(true);
     stopScratch();
     updateActions();
+    refreshLayoutCode(true);
+}
+
+// ---------------------------------------------------------------- two-way layout code
+
+void MainWindow::refreshLayoutCode(bool force)
+{
+    DesignerCanvas *c = currentCanvas();
+    const FormModel *f = c ? m_project.form(c->formName()) : 0;
+    if (!f) { m_layout->showForm(QString(), QString()); return; }
+    if (m_layoutApplying) { m_layout->setPending(false); return; }   // keep the user's own code text
+    if (!force && m_layout->hasPendingEdits() && m_layout->formName() == f->name) return;
+    m_layout->showForm(f->name, FormCode::generate(*f));
+}
+
+bool MainWindow::applyLayoutCode()
+{
+    QString formName = m_layout->formName();
+    int idx = -1;
+    for (int i = 0; i < m_project.forms.size(); ++i) if (m_project.forms.at(i).name == formName) idx = i;
+    if (idx < 0) return false;
+    FormModel f = m_project.forms.at(idx);
+    QString err;
+    int line = 0;
+    if (!FormCode::apply(m_layout->code(), f, &err, &line)) {
+        m_layout->showError(err, line);
+        appendOutput(tr("Layout code of %1: %2").arg(formName, line > 0 ? tr("line %1: %2").arg(line).arg(err) : err), true);
+        return false;
+    }
+    QStringList sel = currentCanvas() ? currentCanvas()->selection() : QStringList();
+    m_project.forms[idx] = f;
+    m_restoring = true;
+    rebuildFormTabs();
+    showFormTab(formName);
+    if (DesignerCanvas *c = currentCanvas()) c->setSelection(sel);
+    m_restoring = false;
+    updateObjectTree();
+    updateCompletions();
+    onSelectionChanged();
+    m_layoutApplying = true;
+    pushUndo();
+    m_layoutApplying = false;
+    m_layout->setPending(false);
+    statusBar()->showMessage(tr("Layout code applied to form %1: %2 widget(s)").arg(formName).arg(f.widgets.size()), 4000);
+    return true;
+}
+
+bool MainWindow::applyPendingLayout()
+{
+    if (!m_layout->hasPendingEdits()) return true;
+    if (applyLayoutCode()) return true;
+    m_mainTabs->setCurrentWidget(m_designSplit);
+    m_codeTabs->setCurrentWidget(m_layout);
+    QMessageBox::warning(this, tr("Layout code"), tr("The layout code of form \"%1\" has an error and was not applied. "
+                                                    "Fix it or press \"Reload from designer\".").arg(m_layout->formName()));
+    return false;
 }
 
 void MainWindow::undo()
@@ -1009,6 +1081,7 @@ bool MainWindow::eventFilter(QObject *o, QEvent *e)
 
 RuntimeWindow *MainWindow::runApp()
 {
+    if (!applyPendingLayout()) return 0;
     m_code->commit();
     if (m_running) { m_running->close(); m_running = 0; }
     stopScratch();

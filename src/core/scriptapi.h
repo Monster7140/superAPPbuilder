@@ -36,6 +36,15 @@ public:
     Q_INVOKABLE QVariant dataDir();
     Q_INVOKABLE QVariant name();
     Q_INVOKABLE void processEvents();
+    // Build or change the UI from code (works in every language)
+    Q_INVOKABLE QObject *createWidget(const QVariant &type, const QVariant &name = QVariant(), const QVariant &x = QVariant(),
+                                      const QVariant &y = QVariant(), const QVariant &w = QVariant(), const QVariant &h = QVariant(),
+                                      const QVariant &props = QVariant(), const QVariant &form = QVariant());
+    Q_INVOKABLE bool removeWidget(const QVariant &name);
+    Q_INVOKABLE bool setProperty(const QVariant &widget, const QVariant &property, const QVariant &value);
+    Q_INVOKABLE QVariant getProperty(const QVariant &widget, const QVariant &property);
+    Q_INVOKABLE QVariant widgetTypes();
+    Q_INVOKABLE QVariant properties(const QVariant &widgetOrType);
 private:
     AppRuntime *m_rt;
 };
@@ -154,6 +163,28 @@ class WidgetProxy : public QObject {
     Q_PROPERTY(QVariant Items READ getItems WRITE setItems)
     Q_PROPERTY(QVariant Title READ getTitle WRITE setTitle)
     Q_PROPERTY(QVariant Caption READ getText WRITE setText)
+    // Geometry and appearance as properties (any other designer property: w.set("name", value))
+    Q_PROPERTY(QVariant x READ getX WRITE setX)
+    Q_PROPERTY(QVariant y READ getY WRITE setY)
+    Q_PROPERTY(QVariant width READ getWidth WRITE setWidth)
+    Q_PROPERTY(QVariant height READ getHeight WRITE setHeight)
+    Q_PROPERTY(QVariant fontSize READ getFontSize WRITE setFontSize)
+    Q_PROPERTY(QVariant bold READ getBold WRITE setBold)
+    Q_PROPERTY(QVariant textColor READ getTextColor WRITE setTextColor)
+    Q_PROPERTY(QVariant background READ getBackgroundProp WRITE setBackground)
+    Q_PROPERTY(QVariant toolTip READ getToolTip WRITE setToolTip)
+    Q_PROPERTY(QVariant styleSheet READ getStyleSheet WRITE setStyle)
+    Q_PROPERTY(QVariant FontSize READ getFontSize WRITE setFontSize)
+    Q_PROPERTY(QVariant Bold READ getBold WRITE setBold)
+    Q_PROPERTY(QVariant ToolTip READ getToolTip WRITE setToolTip)
+    Q_PROPERTY(QVariant X READ getX WRITE setX)
+    Q_PROPERTY(QVariant Y READ getY WRITE setY)
+    Q_PROPERTY(QVariant Left READ getX WRITE setX)
+    Q_PROPERTY(QVariant Top READ getY WRITE setY)
+    Q_PROPERTY(QVariant Width READ getWidth WRITE setWidth)
+    Q_PROPERTY(QVariant Height READ getHeight WRITE setHeight)
+    Q_PROPERTY(QVariant BackColor READ getBackgroundProp WRITE setBackground)
+    Q_PROPERTY(QVariant ForeColor READ getTextColor WRITE setTextColor)
 public:
     WidgetProxy(AppRuntime *rt, QWidget *w, const QString &name, const QString &type, QObject *parent = 0);
     QString name() const { return m_name; }
@@ -212,10 +243,65 @@ public:
     Q_INVOKABLE void focus();
     Q_INVOKABLE void click();
     Q_INVOKABLE bool exists() { return !m_w.isNull(); }
+    Q_INVOKABLE void remove();
+    // PascalCase aliases for VB / C# style code on any widget object (b.SetText "x", k.Set("bindQuery", ...))
+    Q_INVOKABLE QVariant Get(const QVariant &p) { return get(p); }
+    Q_INVOKABLE void Set(const QVariant &p, const QVariant &v) { set(p, v); }
+    Q_INVOKABLE QVariant GetText() { return getText(); }
+    Q_INVOKABLE void SetText(const QVariant &v) { setText(v); }
+    Q_INVOKABLE QVariant GetValue() { return getValue(); }
+    Q_INVOKABLE void SetValue(const QVariant &v) { setValue(v); }
+    Q_INVOKABLE void SetItems(const QVariant &v) { setItems(v); }
+    Q_INVOKABLE void AddItem(const QVariant &v) { addItem(v); }
+    Q_INVOKABLE void Clear() { clear(); }
+    Q_INVOKABLE QVariant Count() { return count(); }
+    Q_INVOKABLE void SetTitle(const QVariant &v) { setTitle(v); }
+    Q_INVOKABLE void Append(const QVariant &v) { append(v); }
+    Q_INVOKABLE void Move(const QVariant &x, const QVariant &y) { move(x, y); }
+    Q_INVOKABLE void Resize(const QVariant &w, const QVariant &h) { resize(w, h); }
+    Q_INVOKABLE void Remove() { remove(); }
+    Q_INVOKABLE void Show() { show(); }
+    Q_INVOKABLE void Hide() { hide(); }
+    Q_INVOKABLE void Focus() { focus(); }
+    Q_INVOKABLE void Click() { click(); }
+    Q_INVOKABLE void SetFilter(const QVariant &v) { setFilter(v); }
+    Q_INVOKABLE void SetQuery(const QVariant &v) { setQuery(v); }
+    Q_INVOKABLE void SetTable(const QVariant &v) { setTable(v); }
+    Q_INVOKABLE void Refresh() { refresh(); }
+    Q_INVOKABLE void SetData(const QVariant &rows, const QVariant &series = QVariant()) { setData(rows, series); }
+    Q_INVOKABLE void SetChartType(const QVariant &v) { setChartType(v); }
+    Q_INVOKABLE void Start(const QVariant &ms = QVariant()) { start(ms); }
+    Q_INVOKABLE void Stop() { stop(); }
+    Q_INVOKABLE void SetStyle(const QVariant &v) { setStyle(v); }
+    Q_INVOKABLE void SetColor(const QVariant &v) { setColor(v); }
+    Q_INVOKABLE void SetBackground(const QVariant &v) { setBackground(v); }
+    Q_INVOKABLE QVariant SelectedRow() { return selectedRow(); }
+    Q_INVOKABLE QVariant Rows() { return rows(); }
+    Q_INVOKABLE QVariant Properties() { return properties(); }
+    Q_INVOKABLE QVariant properties();
+    QVariant getX() { return get(QStringLiteral("x")); }
+    void setX(const QVariant &v) { set(QStringLiteral("x"), v); }
+    QVariant getY() { return get(QStringLiteral("y")); }
+    void setY(const QVariant &v) { set(QStringLiteral("y"), v); }
+    QVariant getWidth() { return get(QStringLiteral("width")); }
+    void setWidth(const QVariant &v) { set(QStringLiteral("width"), v); }
+    QVariant getHeight() { return get(QStringLiteral("height")); }
+    void setHeight(const QVariant &v) { set(QStringLiteral("height"), v); }
+    QVariant getFontSize() { return get(QStringLiteral("fontSize")); }
+    void setFontSize(const QVariant &v) { set(QStringLiteral("fontSize"), v); }
+    QVariant getBold() { return get(QStringLiteral("bold")); }
+    void setBold(const QVariant &v) { set(QStringLiteral("bold"), v); }
+    QVariant getTextColor() { return get(QStringLiteral("textColor")); }
+    void setTextColor(const QVariant &v) { set(QStringLiteral("textColor"), v); }
+    QVariant getBackgroundProp() { return get(QStringLiteral("background")); }
+    QVariant getToolTip() { return get(QStringLiteral("toolTip")); }
+    void setToolTip(const QVariant &v) { set(QStringLiteral("toolTip"), v); }
+    QVariant getStyleSheet() { return get(QStringLiteral("styleSheet")); }
 
 private:
     QWidget *w() const { return m_w.data(); }
     void writeBack();   // a script changed a data-bound field: save it to the current record
+    void remember(const char *key, const QVariant &value);   // keep the runtime's widget model in step
     AppRuntime *m_rt;
     QPointer<QWidget> m_w;
     QString m_name;

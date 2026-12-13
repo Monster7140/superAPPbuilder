@@ -4,12 +4,14 @@
 #include <QString>
 #include <QStringList>
 #include <QDateTime>
+#include <QRect>
 #include <QVariant>
 #include <QVector>
 
 struct SheetData {
     QString name;
     QVector<QVariantList> rows;   // row-major; cells are QString, double, bool, QDate or QDateTime
+    QList<QRect> merges;          // merged cell ranges (x = column, y = row), from <mergeCells>
     int columnCount() const;
     QVariant cell(int r, int c) const;
 };

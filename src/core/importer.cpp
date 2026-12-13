@@ -3,6 +3,7 @@
 
 #include <QFileInfo>
 #include <QLocale>
+#include <QMap>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSqlError>
@@ -224,16 +225,61 @@ QVariant convertValue(const QVariant &v, const QString &type)
     }
 }
 
-ImportResult importSheet(Database &db, const SheetData &sheet, const ImportOptions &opts, const QString &sourceFile)
+SheetData prepareSheet(const SheetData &in, const ImportOptions &opts)
 {
+    SheetData s = in;
+    if (opts.fillMerged) {
+        foreach (const QRect &m, s.merges) {
+            QVariant v = s.cell(m.top(), m.left());
+            if (!v.isValid()) continue;
+            for (int r = m.top(); r <= m.bottom(); ++r) {
+                if (s.rows.size() <= r) s.rows.resize(r + 1);
+                QVariantList &row = s.rows[r];
+                while (row.size() <= m.right()) row << QVariant();
+                for (int c = m.left(); c <= m.right(); ++c) row[c] = v;
+            }
+        }
+    }
+    QString range = opts.range.trimmed().toUpper().remove('$');
+    if (!range.isEmpty()) {
+        QStringList parts = range.split(':');
+        int r1 = 0, c1 = 0, r2 = s.rows.size() - 1, c2 = 16383;
+        Xlsx::parseCellRef(parts.at(0), r1, c1);
+        if (parts.size() > 1) Xlsx::parseCellRef(parts.at(1), r2, c2);
+        QVector<QVariantList> rows;
+        for (int r = r1; r <= r2 && r < s.rows.size(); ++r) rows << s.rows.at(r).mid(c1, c2 - c1 + 1);
+        s.rows = rows;
+        s.merges.clear();
+    }
+    if (opts.skipEmptyColumns) {
+        int cols = s.columnCount();
+        QList<int> keep;
+        for (int c = 0; c < cols; ++c)
+            for (int r = 0; r < s.rows.size(); ++r)
+                if (!isEmptyCell(s.cell(r, c))) { keep << c; break; }
+        if (keep.size() < cols) {
+            for (int r = 0; r < s.rows.size(); ++r) {
+                QVariantList nr;
+                foreach (int c, keep) nr << s.cell(r, c);
+                s.rows[r] = nr;
+            }
+        }
+    }
+    return s;
+}
+
+ImportResult importSheet(Database &db, const SheetData &sheetIn, const ImportOptions &opts, const QString &sourceFile)
+{
+    const SheetData sheet = prepareSheet(sheetIn, opts);
     ImportResult res;
     res.sheet = sheet.name;
     res.table = opts.tableName.isEmpty() ? sanitizeName(sheet.name, QStringLiteral("sheet")) : opts.tableName;
     if (!db.isOpen()) { res.error = QStringLiteral("Database is not open"); return res; }
 
-    int header = opts.headerRow >= 0 ? opts.headerRow : detectHeaderRow(sheet);
+    const int headerRows = qBound(0, opts.headerRows, 5);
+    int header = headerRows == 0 ? -1 : (opts.headerRow >= 0 ? opts.headerRow : detectHeaderRow(sheet));
     res.headerRow = header;
-    const int firstData = header < 0 ? 0 : header + 1;
+    const int firstData = header < 0 ? 0 : header + headerRows;
 
     // Effective column range: drop trailing columns that are empty in header and data.
     int cols = 0;
@@ -245,6 +291,21 @@ ImportResult importSheet(Database &db, const SheetData &sheet, const ImportOptio
     if (cols == 0) { res.error = QStringLiteral("Sheet '%1' is empty").arg(sheet.name); return res; }
 
     QVariantList headerCells = header >= 0 && header < sheet.rows.size() ? sheet.rows.at(header) : QVariantList();
+    if (headerRows > 1 && header >= 0) {
+        // Multi-row header: group captions are carried to the right over blank cells, then the
+        // rows are joined per column ("2024" + "Q1" -> "2024 Q1").
+        QVector<QStringList> parts(cols);
+        for (int hr = header; hr < header + headerRows && hr < sheet.rows.size(); ++hr) {
+            QString carry;
+            for (int c = 0; c < cols; ++c) {
+                QString t = sheet.cell(hr, c).toString().trimmed();
+                if (t.isEmpty() && hr < header + headerRows - 1) t = carry; else carry = t;
+                if (!t.isEmpty() && (parts[c].isEmpty() || parts[c].last() != t)) parts[c] << t;
+            }
+        }
+        headerCells.clear();
+        for (int c = 0; c < cols; ++c) headerCells << parts[c].join(QStringLiteral(" "));
+    }
     res.columns = makeColumnNames(headerCells, cols);
 
     QVector<QVariantList> data;
@@ -252,7 +313,16 @@ ImportResult importSheet(Database &db, const SheetData &sheet, const ImportOptio
         const QVariantList &row = sheet.rows.at(r);
         bool empty = true;
         for (int c = 0; c < row.size() && c < cols; ++c) if (!isEmptyCell(row.at(c))) { empty = false; break; }
+        if (empty && opts.stopAtBlankRow && !data.isEmpty()) break;
         if (!empty) data << row;
+    }
+    if (opts.addSourceColumns) {
+        // _file / _sheet go first so combined tables read naturally
+        QString file = opts.sourceLabel.isEmpty() ? QFileInfo(sourceFile).fileName() : opts.sourceLabel;
+        res.columns.prepend(QStringLiteral("_sheet"));
+        res.columns.prepend(QStringLiteral("_file"));
+        for (int i = 0; i < data.size(); ++i) { data[i].prepend(sheet.name); data[i].prepend(file); }
+        cols += 2;
     }
 
     for (int c = 0; c < cols; ++c) {
@@ -301,6 +371,34 @@ ImportResult importSheet(Database &db, const SheetData &sheet, const ImportOptio
     db.recordSource(res.table, sourceFile, sheet.name, header, res.rows);
     db.notifyChanged(res.table);
     return res;
+}
+
+QList<ImportResult> importCombined(Database &db, const QList<SheetRef> &sheets, const QString &table, const ImportOptions &optsIn, QString *error)
+{
+    QList<ImportResult> results;
+    QMap<QString, WorkbookData> cache;
+    bool first = true;
+    foreach (const SheetRef &ref, sheets) {
+        if (!cache.contains(ref.file)) {
+            WorkbookData wb;
+            QString err;
+            if (!readAny(ref.file, wb, &err)) {
+                if (error) *error += QStringLiteral("%1: %2\n").arg(ref.file, err);
+                continue;
+            }
+            cache.insert(ref.file, wb);
+        }
+        const SheetData *sh = cache[ref.file].sheet(ref.sheet);
+        if (!sh) { if (error) *error += QStringLiteral("%1: no sheet '%2'\n").arg(ref.file, ref.sheet); continue; }
+        ImportOptions o = optsIn;
+        o.tableName = table;
+        o.replace = first && optsIn.replace;   // first sheet may replace, the rest append
+        o.addSourceColumns = true;
+        ImportResult r = importSheet(db, *sh, o, ref.file);
+        results << r;
+        if (r.ok()) first = false;
+    }
+    return results;
 }
 
 bool readAny(const QString &path, WorkbookData &out, QString *error)

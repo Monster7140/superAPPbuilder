@@ -65,6 +65,20 @@ WidgetProxy *ScriptHost::proxy(const QString &name)
     return p;
 }
 
+void ScriptHost::registerWidget(const QString &name)
+{
+    m_proxies.remove(name.toLower());
+    WidgetProxy *p = proxy(name);
+    if (p && !name.isEmpty()) m_engine->globalObject().setProperty(name, m_engine->newQObject(p));
+}
+
+void ScriptHost::unregisterWidget(const QString &name)
+{
+    WidgetProxy *p = m_proxies.take(name.toLower());
+    m_engine->globalObject().deleteProperty(name);
+    Q_UNUSED(p);   // owned by the engine wrapper / this object; the widget pointer inside is guarded
+}
+
 QObject *ScriptHost::apiObject(const QString &target)
 {
     if (target == QLatin1String("app")) return m_app;

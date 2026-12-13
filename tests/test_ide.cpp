@@ -6,6 +6,7 @@
 
 #include "codeeditor.h"
 #include "codepanel.h"
+#include "layoutcodepanel.h"
 #include "database.h"
 #include "designercanvas.h"
 #include "mainwindow.h"
@@ -149,6 +150,73 @@ private slots:
         QVERIFY(btn);
         btn->click();
         QCOMPARE(qobject_cast<QLabel *>(rw->runtime()->widget("lbl1"))->text(), QStringLiteral("clicked!"));
+        rw->close();
+    }
+
+    void layoutCodeTwoWay()
+    {
+        MainWindow w;
+        w.show();
+        DesignerCanvas *c = w.currentCanvas();
+        LayoutCodePanel *lp = w.layoutCodePanel();
+        QVERIFY(lp);
+        // designer -> code: adding and moving a widget rewrites the layout code
+        QString id = c->addWidget("Button", QPoint(40, 40));
+        QVERIFY2(lp->code().contains("add(\"Button\", \"btn1\", 40, 40,"), qPrintable(lp->code()));
+        c->form()->find(id)->geometry.moveTopLeft(QPoint(200, 120));
+        QMetaObject::invokeMethod(&w, "onCanvasChanged");
+        QVERIFY2(lp->code().contains("add(\"Button\", \"btn1\", 200, 120,"), qPrintable(lp->code()));
+        QVERIFY(!lp->hasPendingEdits());
+
+        // code -> designer: a loop creates widgets, a changed line moves/renames, a removed line deletes
+        QString code = lp->code();
+        code.replace("add(\"Button\", \"btn1\", 200, 120,", "add(\"Button\", \"btn1\", 300, 10,");
+        code += "for (var i = 0; i < 3; i++)\n"
+                "  add(\"KpiCard\", \"kpi\" + i, 20 + i * 210, 400, 200, 90, { title: \"KPI \" + (i + 1), value: String(i * 10) });\n"
+                "add(\"Label\", \"lblInfo\", 20, 520, 300, 24, { text: \"Built from code\", fontSize: 14, bold: true });\n";
+        lp->editor()->setPlainText(code);
+        QVERIFY(lp->hasPendingEdits());
+        QVERIFY(w.applyLayoutCode());
+        c = w.currentCanvas();
+        QCOMPARE(c->form()->find(id)->geometry.topLeft(), QPoint(300, 10));   // same widget (id kept), moved
+        QVERIFY(c->form()->findByName("kpi2"));
+        QCOMPARE(c->form()->findByName("kpi2")->geometry.x(), 440);
+        QCOMPARE(c->form()->findByName("kpi1")->props.value("title").toString(), QStringLiteral("KPI 2"));
+        QCOMPARE(c->form()->findByName("lblInfo")->props.value("fontSize").toInt(), 14);
+        QVERIFY(c->form()->findByName("lblInfo")->props.value("bold").toBool());
+        // the designer shows them as real preview widgets
+        QVERIFY(c->previewWidget(c->form()->findByName("kpi0")->id));
+
+        // removing a line deletes the widget; undo brings it back
+        code = lp->code();
+        QStringList lines = code.split('\n');
+        for (int i = lines.size() - 1; i >= 0; --i) if (lines.at(i).contains("\"lblInfo\"")) lines.removeAt(i);
+        lp->editor()->setPlainText(lines.join('\n'));
+        QVERIFY(w.applyLayoutCode());
+        QVERIFY(!w.currentCanvas()->form()->findByName("lblInfo"));
+        w.undo();
+        QVERIFY(w.currentCanvas()->form()->findByName("lblInfo"));
+        QVERIFY(lp->code().contains("\"lblInfo\""));                       // code follows undo
+
+        // errors are reported with their line and nothing changes
+        int n = w.currentCanvas()->form()->widgets.size();
+        lp->editor()->setPlainText("form({ title: 'x' });\nadd(\"Button\", \"b\", 1, 2, 3, 4);\nadd(\"NoSuchWidget\", \"q\", 0, 0, 10, 10);\n");
+        QVERIFY(!w.applyLayoutCode());
+        lp->editor()->setPlainText("add(\"Button\", \"b\", 1, 2, \n syntax error here");
+        QVERIFY(!w.applyLayoutCode());
+        QCOMPARE(w.currentCanvas()->form()->widgets.size(), n);
+        w.refreshLayoutCode(true);
+        QVERIFY(!lp->hasPendingEdits());
+
+        // pending layout edits are applied before Run, and the running app shows them
+        code = lp->code() + "add(\"Button\", \"btnFromCode\", 500, 500, 140, 32, { text: \"From code\" });\n";
+        lp->editor()->setPlainText(code);
+        RuntimeWindow *rw = w.runApp();
+        QVERIFY(rw);
+        QAbstractButton *b = qobject_cast<QAbstractButton *>(rw->runtime()->widget("btnFromCode"));
+        QVERIFY(b);
+        QCOMPARE(b->text(), QStringLiteral("From code"));
+        QVERIFY(w.currentCanvas()->form()->findByName("btnFromCode"));
         rw->close();
     }
 

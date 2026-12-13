@@ -5,6 +5,7 @@
 #include "runtime.h"
 
 class CodePanel;
+class LayoutCodePanel;
 class DataPanel;
 class Database;
 class DesignerCanvas;
@@ -31,6 +32,8 @@ public:
     DesignerCanvas *currentCanvas() const;
     DesignerCanvas *canvas(const QString &formName) const;
     CodePanel *codePanel() const { return m_code; }
+    LayoutCodePanel *layoutCodePanel() const { return m_layout; }
+    QTabWidget *codeTabs() const { return m_codeTabs; }
     DataPanel *dataPanel() const { return m_data; }
     QTabWidget *mainTabs() const { return m_mainTabs; }
     RuntimeWindow *runningApp() const { return m_running.data(); }
@@ -52,6 +55,8 @@ public slots:
     void removeForm();
     void projectSettings();
     void editHandler(const QString &widget, const QString &event);
+    bool applyLayoutCode();          // designer <- layout code
+    void refreshLayoutCode(bool force = false);  // designer -> layout code
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -101,6 +106,10 @@ private:
     QSplitter *m_designSplit;
     QTabWidget *m_formTabs;
     CodePanel *m_code;
+    QTabWidget *m_codeTabs;
+    LayoutCodePanel *m_layout;
+    bool m_layoutApplying = false;
+    bool applyPendingLayout();
     DataPanel *m_data;
     WidgetPalette *m_palette;
     QTreeWidget *m_objects;

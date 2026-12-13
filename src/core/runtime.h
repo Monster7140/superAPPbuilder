@@ -42,6 +42,14 @@ public:
     const WidgetItem *item(const QString &name) const;
     QStringList widgetNames() const;
 
+    // Code-driven UI: scripts can create, change and remove any widget at run time.
+    QWidget *createWidget(const QString &type, const QString &name, const QRect &geometry, const QVariantMap &props = QVariantMap(),
+                          const QString &form = QString(), QString *error = 0);
+    bool removeWidget(const QString &name);
+    bool setWidgetProperty(const QString &name, const QString &key, const QVariant &value);   // any designer property
+    QVariant widgetProperty(const QString &name, const QString &key) const;
+    void rememberProperty(const QString &name, const QString &key, const QVariant &value);  // store without re-applying
+
     // Interaction services (headless mode answers dialogs from a queue: tests, batch runs).
     void setHeadless(bool h) { m_headless = h; }
     bool isHeadless() const { return m_headless; }

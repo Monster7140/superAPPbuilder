@@ -291,3 +291,10 @@ QString Project::languageLabel(const QString &id)
     if (id == QLatin1String("cpp")) return QStringLiteral("C++");
     return id;
 }
+
+WidgetItem *FormModel::findByName(const QString &name)
+{
+    for (int i = 0; i < widgets.size(); ++i)
+        if (widgets.at(i).name.compare(name, Qt::CaseInsensitive) == 0) return &widgets[i];
+    return 0;
+}

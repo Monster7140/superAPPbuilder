@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "widgetregistry.h"
 #ifndef SGAB_VERSION
 #define SGAB_VERSION "1.0.0"
 #endif
@@ -135,6 +136,120 @@ void AppRuntime::buildForms()
             m_binder->bind(w, item);
         }
     }
+}
+
+QWidget *AppRuntime::createWidget(const QString &type, const QString &nameIn, const QRect &geometry, const QVariantMap &props,
+                                  const QString &formIn, QString *error)
+{
+    const WidgetType *wt = WidgetRegistry::instance().type(type);
+    if (!wt) {
+        // accept display names too ("Text Box", "Data Grid")
+        foreach (const WidgetType &t, WidgetRegistry::instance().types())
+            if (t.displayName.compare(type, Qt::CaseInsensitive) == 0 || t.id.compare(type, Qt::CaseInsensitive) == 0) wt = &t;
+    }
+    if (!wt) { if (error) *error = QStringLiteral("Unknown widget type '%1'").arg(type); return 0; }
+    QString name = nameIn.trimmed();
+    if (name.isEmpty()) {
+        int n = 1;
+        do { name = QStringLiteral("%1%2").arg(wt->id.left(1).toLower() + wt->id.mid(1)).arg(n++); } while (m_widgets.contains(name.toLower()));
+    }
+    if (m_widgets.contains(name.toLower())) { if (error) *error = QStringLiteral("A widget named '%1' already exists").arg(name); return 0; }
+    QString form = formIn.isEmpty() ? m_currentForm : formIn;
+    QWidget *parent = this->form(form);
+    if (!parent) { if (error) *error = QStringLiteral("No form named '%1'").arg(form); return 0; }
+    WidgetItem item;
+    item.id = Project::newId();
+    item.type = wt->id;
+    item.name = name;
+    item.props = wt->defaults();
+    for (QVariantMap::const_iterator it = props.constBegin(); it != props.constEnd(); ++it) item.props.insert(it.key(), it.value());
+    item.geometry = geometry.isValid() ? geometry : QRect(QPoint(16, 16), wt->defaultSize);
+    if (geometry.isValid() && (geometry.width() <= 0 || geometry.height() <= 0)) item.geometry.setSize(wt->defaultSize);
+    QWidget *w = WidgetFactory::create(item, parent, false);
+    m_widgets.insert(name.toLower(), w);
+    m_items.insert(name.toLower(), item);
+    if (m_binder) m_binder->bind(w, item);
+    connectEvents(w, item);
+    if (m_scripts) m_scripts->registerWidget(name);
+    w->show();
+    w->raise();
+    return w;
+}
+
+bool AppRuntime::removeWidget(const QString &name)
+{
+    const QString key = name.toLower();
+    QPointer<QWidget> w = m_widgets.value(key);
+    if (!m_widgets.contains(key)) return false;
+    if (m_scripts) m_scripts->unregisterWidget(m_items.value(key).name);
+    if (m_binder && w) m_binder->unbind(w.data());
+    m_widgets.remove(key);
+    m_items.remove(key);
+    if (w) w->deleteLater();
+    if (w) w->hide();
+    return true;
+}
+
+bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, const QVariant &value)
+{
+    const QString lname = name.toLower();
+    if (!m_items.contains(lname)) return false;
+    WidgetItem &item = m_items[lname];
+    QWidget *w = m_widgets.value(lname);
+    if (!w) return false;
+    const WidgetType *wt = WidgetRegistry::instance().type(item.type);
+    QString key = keyIn;
+    // case-insensitive match against the designer property names
+    if (wt) foreach (const PropDef &p, wt->props) if (p.name.compare(keyIn, Qt::CaseInsensitive) == 0) key = p.name;
+    const QString l = key.toLower();
+    if (l == QLatin1String("x")) item.geometry.moveLeft(value.toInt());
+    else if (l == QLatin1String("y")) item.geometry.moveTop(value.toInt());
+    else if (l == QLatin1String("width") || l == QLatin1String("w")) item.geometry.setWidth(qMax(1, value.toInt()));
+    else if (l == QLatin1String("height") || l == QLatin1String("h")) item.geometry.setHeight(qMax(1, value.toInt()));
+    else if (wt && wt->prop(key)) item.props.insert(key, value);
+    else return false;
+    const bool visible = w->isVisible() || !w->isHidden();
+    WidgetFactory::applyProperties(w, item, false);
+    if (!visible && !(wt && wt->prop(key) && key == QLatin1String("visible"))) w->setVisible(false);
+    if (key.startsWith(QLatin1String("bind")) || key == QLatin1String("filter") || key == QLatin1String("labelColumn") ||
+        key == QLatin1String("valueColumn") || key == QLatin1String("aggregate") || key == QLatin1String("targetGrid") ||
+        key == QLatin1String("filePath") || key == QLatin1String("sheet") || key == QLatin1String("rowField") ||
+        key == QLatin1String("columnField") || key == QLatin1String("valueField") || key == QLatin1String("groupColumns")) {
+        if (m_binder) { m_binder->unbind(w); m_binder->bind(w, item); }
+    } else if (m_binder) {
+        m_binder->refreshWidget(w);
+    }
+    return true;
+}
+
+void AppRuntime::rememberProperty(const QString &name, const QString &key, const QVariant &value)
+{
+    const QString lname = name.toLower();
+    if (!m_items.contains(lname)) return;
+    WidgetItem &item = m_items[lname];
+    const WidgetType *wt = WidgetRegistry::instance().type(item.type);
+    if (wt && wt->prop(key)) item.props.insert(key, value);
+}
+
+QVariant AppRuntime::widgetProperty(const QString &name, const QString &key) const
+{
+    const QString lname = name.toLower();
+    if (!m_items.contains(lname)) return QVariant();
+    const WidgetItem &item = m_items[lname];
+    QWidget *w = m_widgets.value(lname);
+    const QString l = key.toLower();
+    QRect g = w ? w->geometry() : item.geometry;
+    if (l == QLatin1String("x")) return g.x();
+    if (l == QLatin1String("y")) return g.y();
+    if (l == QLatin1String("width") || l == QLatin1String("w")) return g.width();
+    if (l == QLatin1String("height") || l == QLatin1String("h")) return g.height();
+    if (l == QLatin1String("type")) return item.type;
+    if (l == QLatin1String("name")) return item.name;
+    for (QVariantMap::const_iterator it = item.props.constBegin(); it != item.props.constEnd(); ++it)
+        if (it.key().compare(key, Qt::CaseInsensitive) == 0) return it.value();
+    const WidgetType *wt = WidgetRegistry::instance().type(item.type);
+    if (wt) foreach (const PropDef &p, wt->props) if (p.name.compare(key, Qt::CaseInsensitive) == 0) return p.def;
+    return QVariant();
 }
 
 void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
