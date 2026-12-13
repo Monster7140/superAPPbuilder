@@ -37,6 +37,10 @@ jobs:
         run: |
           mkdir -p shots
           QT_QPA_PLATFORM=offscreen python3 tests/ai_eval.py build/SuperGUIAppBuilder examples/sales_manager.sgab examples/sales_manager.db shots/ai_eval_linux.md
+      - name: AI app designer with a real model (misspelled requests, changes by chat)
+        run: |
+          mkdir -p shots/design && cp examples/* shots/design/
+          python3 tests/ai_design_eval.py build/SuperGUIAppBuilder shots/design/sales_manager.sgab shots/ai_design_eval_linux.md
       - name: Screenshots
         run: |
           mkdir -p shots/work && cp examples/* shots/work/
@@ -138,6 +142,12 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force shots | Out-Null
           python tests/ai_eval.py dist/SuperGUIAppBuilder.exe dist/examples/sales_manager.sgab dist/examples/sales_manager.db shots/ai_eval_windows.md
+      - name: AI app designer with a real model (misspelled requests, changes by chat)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots/design | Out-Null
+          Copy-Item dist/examples/* shots/design/
+          python tests/ai_design_eval.py dist/SuperGUIAppBuilder.exe shots/design/sales_manager.sgab shots/ai_design_eval_windows.md
       - name: Run the Windows build (screenshots + exported example app)
         shell: pwsh
         run: |

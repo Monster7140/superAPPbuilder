@@ -7,6 +7,8 @@
 #include "database.h"
 #include "datapanel.h"
 #include "aipanel.h"
+#include "aidesignerdialog.h"
+#include "codeconverter.h"
 #include "designercanvas.h"
 #include "exportexedialog.h"
 #include "importdialog.h"
@@ -313,6 +315,12 @@ void MainWindow::createActions()
         if (*al[i].key) { a->setShortcut(QKeySequence(QString::fromLatin1(al[i].key))); a->setShortcutContext(Qt::WidgetWithChildrenShortcut); m_formTabs->addAction(a); }
         m_selectionActions << a;
     }
+    QAction *aAiDesign = form->addAction(glyphIcon(QStringLiteral("AI"), QColor(0x8E, 0x44, 0xAD)), tr("&Design with AI..."), this, SLOT(showAiDesigner()),
+                                         QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_D));
+    aAiDesign->setIconText(tr("Design with AI"));
+    aAiDesign->setToolTip(tr("Design with AI (Ctrl+Shift+D): describe a form in your own words and get it built, connected to your data, with working code"));
+    form->addAction(tr("Undo last AI design"), this, [this]() { undoAiDesign(); });
+    form->addSeparator();
     m_selectionActions << form->addAction(tr("Bring to &front"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->bringToFront(); });
     m_selectionActions << form->addAction(tr("Send to &back"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->sendToBack(); });
     form->addSeparator();
@@ -381,6 +389,7 @@ void MainWindow::createActions()
     tb->addAction(m_actRedo);
     tb->addSeparator();
     tb->addAction(aAddForm);
+    tb->addAction(aAiDesign);
     tb->addAction(aImport);
     tb->addSeparator();
     tb->addAction(aCheck);
@@ -1430,4 +1439,115 @@ void MainWindow::showMacros()
         return;
     }
     runMacro(name);
+}
+
+// ---------------------------------------------------------------- AI app designer
+
+AiDesignerDialog *MainWindow::aiDesigner()
+{
+    if (!m_aiDesigner) m_aiDesigner = new AiDesignerDialog(this, this);
+    return m_aiDesigner;
+}
+
+void MainWindow::showAiDesigner()
+{
+    if (!applyPendingLayout()) return;
+    m_code->commit();
+    AiDesignerDialog *d = aiDesigner();
+    d->refreshSetup();
+    // continue with the current form when the AI made it; otherwise start a new one
+    DesignerCanvas *c = currentCanvas();
+    QString form;
+    if (c) foreach (const ScriptModule &m, m_project.scripts) if (m.name.compare(AppSpec::moduleName(c->formName()), Qt::CaseInsensitive) == 0) form = c->formName();
+    if (!d->isVisible()) d->startFor(form);
+    d->show();
+    d->raise();
+    d->activateWindow();
+}
+
+bool MainWindow::applyAiDesign(const AppSpec::Compiled &design, const QString &language, const QString &replacingForm, QString *error)
+{
+    if (!design.ok || design.form.widgets.isEmpty()) { if (error) *error = tr("There is no design to apply."); return false; }
+    if (!applyPendingLayout()) { if (error) *error = tr("The layout code has an error; fix it first."); return false; }
+    m_code->commit();
+    // the code module in the chosen language
+    QString code = design.code;
+    const QString module = AppSpec::moduleName(design.form.name);
+    QString lang = language.isEmpty() ? QStringLiteral("javascript") : language;
+    if (lang != QLatin1String("javascript")) {
+        QStringList names = m_project.widgetNames();
+        foreach (const WidgetItem &w, design.form.widgets) names << w.name;
+        CodeConverter::Result r = CodeConverter::convert(code, QStringLiteral("javascript"), lang, names, module);
+        if (r.ok) code = r.code;
+        else { appendOutput(tr("AI design: the code could not be converted to %1 (%2); it is kept in JavaScript.").arg(Project::languageLabel(lang), r.error), true); lang = QStringLiteral("javascript"); }
+    }
+    m_aiUndo << m_project.toBytes();
+    if (m_aiUndo.size() > 30) m_aiUndo.removeFirst();
+
+    int at = -1;
+    for (int i = 0; i < m_project.forms.size(); ++i)
+        if (!replacingForm.isEmpty() && m_project.forms.at(i).name.compare(replacingForm, Qt::CaseInsensitive) == 0) at = i;
+    FormModel f = design.form;
+    if (at >= 0) {
+        // keep widget ids of widgets whose name did not change (selection, undo)
+        const FormModel &old = m_project.forms.at(at);
+        for (int i = 0; i < f.widgets.size(); ++i)
+            foreach (const WidgetItem &o, old.widgets) if (o.name.compare(f.widgets.at(i).name, Qt::CaseInsensitive) == 0) f.widgets[i].id = o.id;
+        if (m_project.startForm == old.name) m_project.startForm = f.name;
+        m_project.forms[at] = f;
+    } else {
+        m_project.forms << f;
+    }
+    // one AI module per form
+    for (int i = m_project.scripts.size() - 1; i >= 0; --i) {
+        const QString n = m_project.scripts.at(i).name;
+        if (n.compare(module, Qt::CaseInsensitive) == 0 || (!replacingForm.isEmpty() && n.compare(AppSpec::moduleName(replacingForm), Qt::CaseInsensitive) == 0))
+            m_project.scripts.removeAt(i);
+    }
+    ScriptModule m;
+    m.name = module;
+    m.language = lang;
+    m.code = code;
+    m_project.scripts << m;
+
+    m_restoring = true;
+    rebuildFormTabs();
+    showFormTab(f.name);
+    m_code->setProject(&m_project);
+    m_code->selectModule(module);
+    m_restoring = false;
+    m_mainTabs->setCurrentIndex(0);
+    updateObjectTree();
+    updateCompletions();
+    onSelectionChanged();
+    pushUndo();
+    setDirty(true);
+    refreshLayoutCode(true);
+    appendOutput(tr("AI design applied: form %1 (%2 widgets)%3.").arg(f.name).arg(f.widgets.size())
+                     .arg(tr(", code in module %1 (%2)").arg(module, Project::languageLabel(lang))), false);
+    return true;
+}
+
+bool MainWindow::undoAiDesign()
+{
+    if (m_aiUndo.isEmpty()) return false;
+    Project p;
+    if (!Project::fromBytes(m_aiUndo.takeLast(), p)) return false;
+    p.filePath = m_project.filePath;
+    p.database = m_project.database;
+    QString form = currentCanvas() ? currentCanvas()->formName() : QString();
+    m_restoring = true;
+    m_project = p;
+    rebuildFormTabs();
+    showFormTab(form);
+    m_code->setProject(&m_project);
+    m_restoring = false;
+    updateObjectTree();
+    updateCompletions();
+    onSelectionChanged();
+    pushUndo();
+    setDirty(true);
+    refreshLayoutCode(true);
+    appendOutput(tr("Undid the last AI design."), false);
+    return true;
 }
