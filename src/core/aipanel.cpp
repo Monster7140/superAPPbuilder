@@ -287,7 +287,10 @@ void AiPanel::buildSettingsMenu()
     const AiSetup &s = m_assistant->setup();
     const qint64 ram = s.hw.totalRamMB;
     foreach (const AiModelInfo &mi, s.models) {
-        QString label = tr("%1  (%2 MB, needs %3 GB RAM)").arg(mi.name).arg(mi.sizeMB).arg(QString::number(mi.needRamMB / 1024.0, 'f', 1));
+        QString label = mi.needCores > 1
+            ? tr("%1  (%2 MB, needs %3 GB RAM and %4 CPU threads)").arg(mi.name).arg(mi.sizeMB).arg(QString::number(mi.needRamMB / 1024.0, 'f', 1)).arg(mi.needCores)
+            : tr("%1  (%2 MB, needs %3 GB RAM)").arg(mi.name).arg(mi.sizeMB).arg(QString::number(mi.needRamMB / 1024.0, 'f', 1));
+        if (mi.path == s.model.path && pref.isEmpty()) label += tr("  - chosen for this PC");
         QAction *a = models->addAction(label);
         a->setCheckable(true);
         a->setChecked(!pref.isEmpty() && QFileInfo(pref) == QFileInfo(mi.path));
@@ -307,8 +310,10 @@ void AiPanel::buildSettingsMenu()
     m->addAction(tr("Where the AI pack is looked for..."), this, [this]() {
         QMessageBox::information(this, tr("AI pack"),
                                  tr("The assistant looks for llama-server and .gguf model files in these folders (first found wins):\n\n%1\n\n"
-                                    "Models go in the \"models\" sub-folder. The biggest model that fits this PC's memory is used "
-                                    "automatically, unless you pick one in AI settings > Model.")
+                                    "Models go in the \"models\" sub-folder; a model in parts (name-00001-of-00003.gguf, ...) needs all its parts there. "
+                                    "The biggest model this PC runs well (memory, CPU threads) is used automatically, unless you pick one "
+                                    "in AI settings > Model. Stronger models (4B for 8 GB PCs, 9B for 16 GB PCs) are in the \"ai-pack\" "
+                                    "release of the project on GitHub.")
                                      .arg(QDir::toNativeSeparators(AiSetup::searchDirs().join(QLatin1Char('\n')))));
     });
 }

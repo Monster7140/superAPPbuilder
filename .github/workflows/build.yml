@@ -21,18 +21,21 @@ jobs:
         run: cmake --build build -j4
       - name: Unit + designer tests
         run: cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
-      - name: Cache the offline AI pack
-        uses: actions/cache@v4
-        with:
-          path: aipack
-          key: aipack-linux-v1
-      - name: Offline AI pack (llama-server + small model) next to the builder
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Offline AI pack (llama-server + 2B model) next to the builder, from this repository's ai-pack release
         run: |
-          python3 tools/fetch_ai_pack.py --platform linux --out aipack
-          cp -a aipack build/ai
+          python3 tools/fetch_ai_pack.py --platform linux --out build/ai --files aipack-files
           ls -la build/ai build/ai/models
+          # the same again with no internet allowed: everything must come from the local copy
+          python3 tools/fetch_ai_pack.py --platform linux --out offline-check/ai --files aipack-files --offline
+      - name: Stronger model on a strong PC (4B in two parts, chosen automatically)
+        run: |
+          python3 tools/fetch_ai_pack.py --platform linux --out strong/ai --models 4B --files aipack-files
+          ls -la strong/ai/models
+          export SGAB_AI_DIR=$PWD/strong/ai QT_QPA_PLATFORM=offscreen
+          SGAB_AI_FAKE_CORES=8 python3 tests/check_model_choice.py build/SuperGUIAppBuilder examples/sales_manager.sgab '-4B-.*00001-of-' "totl amout by regoin"
+          # a PC with only 4 threads keeps the 2B model
+          SGAB_AI_FAKE_CORES=4 python3 tests/check_model_choice.py build/SuperGUIAppBuilder examples/sales_manager.sgab '-2B-'
+          rm -rf strong offline-check
       - name: AI assistant with a real model (misspelled questions, off-topic, unanswerable)
         run: |
           mkdir -p shots
@@ -119,27 +122,31 @@ jobs:
           windeployqt --release --no-translations --no-system-d3d-compiler dist/sgab_player.exe
           # Visual C++ runtime next to the program, so no installer is needed on the target PC
           Get-ChildItem -Recurse "$env:VCToolsRedistDir\x64" -Filter *.dll | Where-Object { $_.Directory.Name -like "Microsoft.VC*.CRT" } | Copy-Item -Destination dist/
-          # Portable Python for Python script modules (works offline once unpacked)
-          Invoke-WebRequest https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip -OutFile py.zip
-          Expand-Archive py.zip -DestinationPath dist/python
           Copy-Item -Recurse examples dist/examples
           Copy-Item README.md dist/
           Get-ChildItem dist | Out-Host
-      - name: Cache the offline AI pack
-        uses: actions/cache@v4
-        with:
-          path: aipack
-          key: aipack-win-v1
-      - name: Offline AI pack (llama-server + small model) in dist/ai
+      - name: Offline AI pack (llama-server + 2B model) and portable Python, from this repository's ai-pack release
         shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python tools/fetch_ai_pack.py --platform win --out aipack
-          Copy-Item -Recurse aipack dist/ai
+          python tools/fetch_ai_pack.py --platform win --out dist/ai --python dist/python --files aipack-files
           # the engine needs the Visual C++ and OpenMP runtimes too (a clean PC has neither)
           Get-ChildItem -Recurse "$env:VCToolsRedistDir\x64" -Filter *.dll | Where-Object { $_.Directory.Name -like "Microsoft.VC*.CRT" -or $_.Directory.Name -like "Microsoft.VC*.OpenMP" } | Copy-Item -Destination dist/ai/
           Get-ChildItem -Recurse dist/ai | Select-Object FullName, Length | Out-Host
+          Get-ChildItem dist | Out-Host
+      - name: Stronger model on a strong PC (4B in two parts, chosen automatically)
+        shell: pwsh
+        run: |
+          python tools/fetch_ai_pack.py --platform win --out strong/ai --models 4B --files aipack-files
+          Remove-Item strong/ai/*.exe, strong/ai/*.dll
+          $env:SGAB_AI_DIR = (Resolve-Path strong/ai).Path
+          $env:SGAB_AI_FAKE_CORES = "8"
+          python tests/check_model_choice.py dist/SuperGUIAppBuilder.exe dist/examples/sales_manager.sgab '-4B-.*00001-of-' "totl amout by regoin"
+          if ($LASTEXITCODE -ne 0) { throw "the 4B model was not chosen or did not answer" }
+          $env:SGAB_AI_FAKE_CORES = "4"
+          python tests/check_model_choice.py dist/SuperGUIAppBuilder.exe dist/examples/sales_manager.sgab '-2B-'
+          if ($LASTEXITCODE -ne 0) { throw "a 4-thread PC should keep the 2B model" }
+          Remove-Item Env:SGAB_AI_DIR, Env:SGAB_AI_FAKE_CORES
+          Remove-Item -Recurse strong
       - name: AI assistant with a real model (misspelled questions, off-topic, unanswerable)
         shell: pwsh
         run: |
@@ -251,5 +258,5 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with a small model are included). SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
+            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
             art/windows-zips/*.zip art/windows-zips/*.exe art/screenshots-windows/*.png art/screenshots-windows/*.md

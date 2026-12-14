@@ -38,6 +38,9 @@ struct AiModelInfo {
     QString name;          // friendly name from the file name
     qint64 sizeMB = 0;
     qint64 needRamMB = 0;  // RAM this PC should have to run it comfortably
+    int needCores = 1;     // CPU threads it needs to answer in reasonable time (bigger models need more)
+    bool needAvx2 = false;
+    QStringList files;     // every file of the model: just path, or all parts of a split model (-00001-of-0000N.gguf)
     bool isValid() const { return !path.isEmpty(); }
 };
 
@@ -48,6 +51,7 @@ struct AiSetup {
     QString serverProgram;          // llama-server executable
     QStringList serverPrefixArgs;   // arguments put before the normal ones (tests run a mock server via python)
     QList<AiModelInfo> models;      // every model found, smallest first
+    QStringList incomplete;         // split models with parts missing (named in the message)
     AiModelInfo model;              // the one chosen for this PC
     Support support = NoEngine;
     QString message;                // plain-language explanation for the user
@@ -58,6 +62,8 @@ struct AiSetup {
     static void choose(AiSetup &s);           // picks the model + verdict from hw/models (unit tested)
     static AiModelInfo modelInfo(const QString &ggufPath);
     static qint64 neededRamMB(qint64 modelSizeMB);
+    static int neededCores(qint64 modelSizeMB);   // 4B-class models want 6 threads, 9B-class 8 (and AVX2)
+    static bool fitsHardware(const AiModelInfo &m, const AiHardware &hw);
     static bool userEnabled();                // QSettings ai/enabled (default on)
     static void setUserEnabled(bool on);
     static QString preferredModel();          // QSettings ai/model (empty = automatic)

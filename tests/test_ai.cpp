@@ -177,6 +177,72 @@ private slots:
         QCOMPARE(int(none.support), int(AiSetup::NoModel));
     }
 
+    void strongerModelsNeedMoreThreads()
+    {
+        // the three tiers of the ai-pack release: 2B for every PC, 4B for 8 GB / 6 threads, 9B for 16 GB / 8 threads
+        AiSetup s;
+        s.serverProgram = "llama-server";
+        const char *names[] = {"Qwen3.5-2B", "Qwen3.5-4B", "Qwen3.5-9B"};
+        const qint64 sizes[] = {1280, 2740, 5680};
+        for (int i = 0; i < 3; ++i) {
+            AiModelInfo m;
+            m.path = QString::fromLatin1(names[i]) + ".gguf";
+            m.name = QString::fromLatin1(names[i]);
+            m.sizeMB = sizes[i];
+            m.needRamMB = AiSetup::neededRamMB(sizes[i]);
+            m.needCores = AiSetup::neededCores(sizes[i]);
+            m.needAvx2 = sizes[i] > 2000;
+            s.models << m;
+        }
+        struct Pc { qint64 ram; int cores; bool avx2; const char *expect; } pcs[] = {
+            {4096, 4, true, "Qwen3.5-2B"},     // office laptop
+            {8192, 4, true, "Qwen3.5-2B"},     // enough memory for 4B, but only 4 threads
+            {8192, 8, true, "Qwen3.5-4B"},     // 8 GB desktop
+            {16384, 6, true, "Qwen3.5-4B"},    // 16 GB but 6 threads: 9B would be too slow
+            {16384, 8, false, "Qwen3.5-2B"},   // old CPU without AVX2
+            {16384, 12, true, "Qwen3.5-9B"},   // a strong PC gets the strongest model
+            {65536, 32, true, "Qwen3.5-9B"},
+        };
+        for (const Pc &pc : pcs) {
+            s.hw.totalRamMB = pc.ram; s.hw.cores = pc.cores; s.hw.avx2 = pc.avx2;
+            AiSetup::choose(s);
+            QVERIFY(s.usable());
+            QCOMPARE(s.model.name, QString::fromLatin1(pc.expect));
+        }
+    }
+
+    void splitModelIsOneModel()
+    {
+        QTemporaryDir dir;
+        QDir d(dir.path());
+        d.mkpath("models");
+        auto touch = [&](const QString &name, int bytes) {
+            QFile f(d.filePath("models/" + name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(bytes, 'x'));
+        };
+        touch("Qwen3.5-9B-Q4_K_M-00001-of-00003.gguf", 300);
+        touch("Qwen3.5-9B-Q4_K_M-00002-of-00003.gguf", 300);
+        touch("Qwen3.5-9B-Q4_K_M-00003-of-00003.gguf", 100);
+        touch("Qwen3.5-4B-Q4_K_M-00001-of-00002.gguf", 100);   // part 2 missing
+        touch("Qwen3.5-2B-Q4_K_M.gguf", 50);
+
+        AiModelInfo m = AiSetup::modelInfo(d.filePath("models/Qwen3.5-9B-Q4_K_M-00001-of-00003.gguf"));
+        QCOMPARE(m.name, QStringLiteral("Qwen3.5-9B"));
+        QCOMPARE(m.files.size(), 3);
+
+        qputenv("SGAB_AI_DIR", d.absolutePath().toLocal8Bit());
+        AiSetup s = AiSetup::detect();
+        qunsetenv("SGAB_AI_DIR");
+        QStringList found;
+        foreach (const AiModelInfo &mi, s.models) found << mi.name;
+        QVERIFY2(found.contains("Qwen3.5-9B") && found.contains("Qwen3.5-2B"), qPrintable(found.join(", ")));
+        QCOMPARE(found.count("Qwen3.5-9B"), 1);                // the parts are one model
+        QVERIFY(!found.contains("Qwen3.5-4B"));                 // incomplete: not offered
+        QCOMPARE(s.incomplete.size(), 1);
+        QVERIFY(s.incomplete.first().contains("1 of 2"));
+    }
+
     void pipelineWithMockEngine()
     {
         if (!hasPython()) QSKIP("python is needed for the mock AI engine");
