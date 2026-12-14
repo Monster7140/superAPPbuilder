@@ -66,7 +66,7 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
     m_chat->setOpenExternalLinks(false);
     m_chat->setOpenLinks(false);
     connect(m_chat, &QTextBrowser::anchorClicked, this, &AiPanel::onLink);
-    connect(Theme::instance(), &Theme::changed, this, [this]() { updateStatus(); m_chat->setHtml(Theme::html(m_html)); });
+    connect(Theme::instance(), &Theme::changed, this, [this]() { updateStatus(); m_chat->setHtml(Theme::html(m_html, darkTokens())); });
     m_table = new QTableWidget(split);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->setAlternatingRowColors(true);
@@ -138,6 +138,14 @@ void AiPanel::setTitle(const QString &title)
 
 void AiPanel::setResultTableVisible(bool on) { m_table->setVisible(on); }
 
+bool AiPanel::darkTokens() const
+{
+    // on a form of an app (the AI Assistant widget) the colours of the form are used: forms stay light
+    for (QWidget *p = parentWidget(); p; p = p->parentWidget())
+        if (p->property("sgabForm").toBool()) return false;
+    return Theme::isDark();
+}
+
 bool AiPanel::actionsAvailable() const
 {
     // the actions are computed from SQL, so they work on weak PCs and without the AI pack too;
@@ -181,7 +189,7 @@ void AiPanel::updateStatus()
     QString message = esc(s.message);
     if (!s.usable() && s.support != AiSetup::Disabled)
         message += QStringLiteral(" <b>%1</b>").arg(tr("The suggested actions below still work (they are computed from your data); typed questions need the AI model."));
-    m_status->setText(QStringLiteral("%1 %2<br><span style='color:%4'>This PC: %3</span>").arg(icon, message, esc(s.hw.describe()), Theme::hex(QStringLiteral("muted"))));
+    m_status->setText(QStringLiteral("%1 %2<br><span style='color:%4'>This PC: %3</span>").arg(icon, message, esc(s.hw.describe()), darkTokens() ? Theme::hex(QStringLiteral("muted")) : Theme::lightColor(QStringLiteral("muted")).name()));
     const bool usable = s.usable();
     m_input->setEnabled(usable && !m_busy);
     m_ask->setEnabled(usable && !m_busy);
@@ -321,6 +329,8 @@ void AiPanel::buildSettingsMenu()
 void AiPanel::showEvent(QShowEvent *e)
 {
     QWidget::showEvent(e);
+    updateStatus();
+    m_chat->setHtml(Theme::html(m_html, darkTokens()));   // now that it is placed: a form's colours or the app's
     updateSuggestions();
     // Tell the user once (per PC) when it is too weak for the AI assistant.
     const AiSetup &s = m_assistant->setup();
@@ -360,7 +370,7 @@ void AiPanel::clearChat()
     } else {
         m_html += QStringLiteral("<p style='margin-top:8px'>%1</p>").arg(tr("There is no data yet. Import an Excel or CSV file, then pick an action here."));
     }
-    m_chat->setHtml(Theme::html(m_html));
+    m_chat->setHtml(Theme::html(m_html, darkTokens()));
     m_table->clear();
     m_table->setRowCount(0);
     m_table->setColumnCount(0);
@@ -369,7 +379,7 @@ void AiPanel::clearChat()
 void AiPanel::appendHtml(const QString &html)
 {
     m_html += html;
-    m_chat->setHtml(Theme::html(m_html));
+    m_chat->setHtml(Theme::html(m_html, darkTokens()));
     m_chat->verticalScrollBar()->setValue(m_chat->verticalScrollBar()->maximum());
 }
 
@@ -474,11 +484,18 @@ void AiPanel::showResult(const QueryResult &r)
     m_table->setColumnCount(r.columns.size());
     m_table->setRowCount(r.rows.size());
     m_table->setHorizontalHeaderLabels(r.columns);
+    // numbers are right-aligned only in columns that hold nothing else (a "Value" column of a report mixes text)
+    QVector<bool> numericCol(r.columns.size(), true);
+    for (int i = 0; i < r.rows.size(); ++i)
+        for (int c = 0; c < r.columns.size(); ++c) {
+            const QVariant v = r.rows.at(i).value(c);
+            if (!v.isNull() && v.type() != QVariant::Double && v.type() != QVariant::Int && v.type() != QVariant::LongLong) numericCol[c] = false;
+        }
     for (int i = 0; i < r.rows.size(); ++i)
         for (int c = 0; c < r.columns.size(); ++c) {
             const QVariant v = r.rows.at(i).value(c);
             QTableWidgetItem *it = new QTableWidgetItem(AiText::formatValue(v));
-            if (v.type() == QVariant::Double || v.type() == QVariant::Int || v.type() == QVariant::LongLong)
+            if (numericCol.at(c) && (v.type() == QVariant::Double || v.type() == QVariant::Int || v.type() == QVariant::LongLong))
                 it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
             m_table->setItem(i, c, it);
         }

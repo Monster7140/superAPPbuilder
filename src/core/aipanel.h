@@ -58,6 +58,7 @@ private:
     void addQuestionBubble(const QString &text);
     QString actionLinks(const QList<AiAction> &actions) const;
     bool actionsAvailable() const;
+    bool darkTokens() const;
     void appendHtml(const QString &html);
     void showResult(const QueryResult &r);
     void updateStatus();
