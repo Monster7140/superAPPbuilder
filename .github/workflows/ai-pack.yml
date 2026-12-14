@@ -1,0 +1,90 @@
+name: ai-pack
+
+# Copies the offline AI (llama-server, portable Python, the 2B / 4B / 9B models) into this repository's
+# "ai-pack" release, so builds and users get it from GitHub alone. Run it again (Actions > ai-pack >
+# Run workflow) only to move to a newer llama.cpp or model; normal builds never run it.
+on:
+  workflow_dispatch:
+    inputs:
+      llama_cpp_tag:
+        description: "llama.cpp release tag (empty = newest)"
+        required: false
+        default: ""
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/ai-pack.yml", "tools/mirror_ai_pack.py"]
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GITHUB_TOKEN: ${{ github.token }}
+  LLAMA_CPP_TAG: ${{ inputs.llama_cpp_tag }}
+
+jobs:
+  engine:
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.m.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release "ai-pack" exists
+        run: |
+          gh release view ai-pack >/dev/null 2>&1 || gh release create ai-pack --target "$GITHUB_SHA" --prerelease \
+            --title "Offline AI pack (engine + models)" \
+            --notes "Everything the offline AI assistant needs, kept here so no other website is needed. Filled by the ai-pack workflow."
+      - name: llama-server for Windows and Linux, portable Python
+        id: m
+        run: |
+          python3 tools/mirror_ai_pack.py engine --out work
+          echo "tag=$(python3 -c 'import json;print(json.load(open("work/pack-engine.json"))["llama_cpp"])')" >> "$GITHUB_OUTPUT"
+          gh release upload ai-pack work/* --clobber
+
+  model:
+    needs: engine
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: ["2B", "4B", "9B"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (a 9B model and its parts need ~12 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Model ${{ matrix.tier }}
+        env:
+          LLAMA_CPP_TAG: ${{ needs.engine.outputs.tag }}
+        run: |
+          python3 tools/mirror_ai_pack.py model ${{ matrix.tier }} --out work
+          ls -la work
+          gh release upload ai-pack work/*.gguf work/*.json --clobber
+
+  notes:
+    needs: model
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release notes list what is in the pack
+        run: |
+          mkdir packs && cd packs
+          gh release download ai-pack --pattern 'pack-*.json'
+          python3 - <<'EOF' > ../notes.md
+          import glob, json
+          print("Everything the offline AI assistant needs, stored here so builds and PCs never need another website.\n")
+          print("**Stronger AI on a good PC:** download every file of one model below and put them together in the `ai\\models` folder "
+                "next to SuperGUIAppBuilder.exe (or next to an exported app). Models in several parts (`-00001-of-00002.gguf`, ...) need all parts in the same folder. "
+                "The app picks the best model the PC can run by itself (AI settings > Model shows the choice).\n")
+          print("| Model | For PCs with | Files |\n|---|---|---|")
+          need = {"2B": "4 GB RAM (comes with the Windows zip)", "4B": "8 GB RAM and 6+ CPU threads", "9B": "16 GB RAM and 8+ CPU threads"}
+          for p in sorted(glob.glob("pack-model-*.json")):
+              d = json.load(open(p))
+              files = ", ".join("`%s` (%d MB)" % (f["name"], f["size"] >> 20) for f in d["files"])
+              print("| %s, from %s | %s | %s |" % (d["model"], d["source"], need.get(d["tier"], ""), files))
+          e = json.load(open("pack-engine.json"))
+          print("\nEngine: llama.cpp %s (MIT). Portable Python 3.11 (PSF). Models: Apache 2.0." % e["llama_cpp"])
+          print("\nSHA-256 of every file is in the `pack-*.json` files.")
+          EOF
+          cd .. && gh release edit ai-pack --notes-file notes.md
