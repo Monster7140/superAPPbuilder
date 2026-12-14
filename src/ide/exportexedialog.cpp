@@ -116,7 +116,7 @@ bool ExportExeDialog::copyAiPack(const QString &outDir, QStringList *log)
 bool ExportExeDialog::exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
                                 bool copyPython, QStringList *log, QString *error, bool singleFile, bool includeAi)
 {
-    if (includeAi && project.aiAssistant) copyAiPack(QFileInfo(outPath).absolutePath(), log);
+    if (includeAi && project.usesAi()) copyAiPack(QFileInfo(outPath).absolutePath(), log);
     QString player = playerPath();
     if (player.isEmpty()) {
         if (error) *error = QObject::tr("The runtime player (sgab_player%1) was not found next to the IDE in %2.")
@@ -275,11 +275,11 @@ ExportExeDialog::ExportExeDialog(const Project &project, const QString &database
     l->addWidget(m_python);
     const qint64 aiMB = aiPackSizeMB();
     m_ai = new QCheckBox(this);
-    if (!project.aiAssistant) m_ai->setText(tr("Offline AI assistant: turned off in Project settings"));
+    if (!project.usesAi()) m_ai->setText(tr("Offline AI assistant: not used (no AI Assistant widget on a form, and the AI menu is turned off in Project settings)"));
     else if (aiMB <= 0) m_ai->setText(tr("Offline AI assistant: no AI pack found next to the builder"));
     else m_ai->setText(tr("Include the offline AI data assistant (engine + model, %1 MB, in a hidden \"ai\" folder next to the program)").arg(aiMB));
-    m_ai->setEnabled(project.aiAssistant && aiMB > 0);
-    m_ai->setChecked(project.aiAssistant && aiMB > 0);
+    m_ai->setEnabled(project.usesAi() && aiMB > 0);
+    m_ai->setChecked(project.usesAi() && aiMB > 0);
     m_ai->setToolTip(tr("Users of the app can ask questions about its data in plain words, fully offline. PCs that are too weak are told so, "
                         "and the app works normally without it. Copy the \"ai\" folder together with the program."));
     l->addWidget(m_ai);

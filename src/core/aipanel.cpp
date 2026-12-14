@@ -40,7 +40,8 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
 
     QHBoxLayout *head = new QHBoxLayout;
     QLabel *title = new QLabel(tr("<b style='font-size:13pt'>AI data assistant</b>"), this);
-    QLabel *sub = new QLabel(tr("offline, answers only from your data"), this);
+    m_title = title;
+    QLabel *sub = new QLabel(tr("offline, works only with this app's data"), this);
     Theme::setRole(sub, QStringLiteral("muted"));
     head->addWidget(title);
     head->addSpacing(8);
@@ -60,8 +61,11 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
     l->addWidget(m_status);
 
     QSplitter *split = new QSplitter(Qt::Vertical, this);
+    m_split = split;
     m_chat = new QTextBrowser(split);
     m_chat->setOpenExternalLinks(false);
+    m_chat->setOpenLinks(false);
+    connect(m_chat, &QTextBrowser::anchorClicked, this, &AiPanel::onLink);
     connect(Theme::instance(), &Theme::changed, this, [this]() { updateStatus(); m_chat->setHtml(Theme::html(m_html)); });
     m_table = new QTableWidget(split);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -87,7 +91,7 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
 
     QHBoxLayout *in = new QHBoxLayout;
     m_input = new QLineEdit(this);
-    m_input->setPlaceholderText(tr("Ask about your data, e.g. \"total amount by region\" (spelling mistakes are fine)"));
+    m_input->setPlaceholderText(tr("Pick an action above, or ask about your data, e.g. \"total amount by region\""));
     m_input->setClearButtonEnabled(true);
     m_ask = new QPushButton(tr("Ask"), this);
     m_ask->setDefault(true);
@@ -108,23 +112,50 @@ AiPanel::AiPanel(Database *db, QWidget *parent) : QWidget(parent), m_db(db)
 void AiPanel::setDatabase(Database *db)
 {
     m_suggestions.clear();
+    m_actionsValid = false;
     if (m_db) disconnect(m_db, 0, this, 0);
     m_db = db;
     m_assistant->setDatabase(db);
     if (db) connect(db, SIGNAL(dataChanged(QString)), this, SLOT(onDataChanged()));
+    updateStatus();
     updateSuggestions();
+    clearChat();
+}
+
+void AiPanel::setScope(const QStringList &tables)
+{
+    m_assistant->setScope(tables);
+    m_suggestions.clear();
+    m_actionsValid = false;
+    updateSuggestions();
+    clearChat();
+}
+
+void AiPanel::setTitle(const QString &title)
+{
+    m_title->setText(QStringLiteral("<b style='font-size:13pt'>%1</b>").arg(esc(title.isEmpty() ? tr("AI data assistant") : title)));
+}
+
+void AiPanel::setResultTableVisible(bool on) { m_table->setVisible(on); }
+
+bool AiPanel::actionsAvailable() const
+{
+    // the actions are computed from SQL, so they work on weak PCs and without the AI pack too;
+    // only when the user turned the assistant off are they not offered
+    return m_db && m_db->isOpen() && m_assistant->setup().support != AiSetup::Disabled && !m_busy;
 }
 
 void AiPanel::resizeEvent(QResizeEvent *e)
 {
     QWidget::resizeEvent(e);
-    const int cols = width() >= 1100 ? 4 : 2;
+    const int cols = width() >= 1100 ? 4 : (width() >= 520 ? 3 : 2);
     if (isVisible() && cols != m_chipCols) updateSuggestions();
 }
 
 void AiPanel::onDataChanged()
 {
     m_suggestions.clear();
+    m_actionsValid = false;
     m_assistant->invalidateCatalog();
     if (isVisible()) updateSuggestions();
 }
@@ -143,14 +174,18 @@ void AiPanel::updateStatus()
     switch (s.support) {
     case AiSetup::Ready: role = QStringLiteral("banner-ok"); icon = QStringLiteral("&#10004;"); break;
     case AiSetup::Slow: role = QStringLiteral("banner-warn"); icon = QStringLiteral("&#9888;"); break;
-    default: role = QStringLiteral("banner-error"); icon = QStringLiteral("&#9888;"); break;
+    case AiSetup::Disabled: role = QStringLiteral("banner-error"); icon = QStringLiteral("&#9888;"); break;
+    default: role = QStringLiteral("banner-warn"); icon = QStringLiteral("&#9888;"); break;
     }
     Theme::setRole(m_status, role);
-    m_status->setText(QStringLiteral("%1 %2<br><span style='color:%4'>This PC: %3</span>").arg(icon, esc(s.message), esc(s.hw.describe()), Theme::hex(QStringLiteral("muted"))));
+    QString message = esc(s.message);
+    if (!s.usable() && s.support != AiSetup::Disabled)
+        message += QStringLiteral(" <b>%1</b>").arg(tr("The suggested actions below still work (they are computed from your data); typed questions need the AI model."));
+    m_status->setText(QStringLiteral("%1 %2<br><span style='color:%4'>This PC: %3</span>").arg(icon, message, esc(s.hw.describe()), Theme::hex(QStringLiteral("muted"))));
     const bool usable = s.usable();
     m_input->setEnabled(usable && !m_busy);
     m_ask->setEnabled(usable && !m_busy);
-    m_chips->setEnabled(usable && !m_busy);
+    m_chips->setEnabled(actionsAvailable());
 }
 
 void AiPanel::updateSuggestions()
@@ -160,24 +195,77 @@ void AiPanel::updateSuggestions()
         delete it->widget();
         delete it;
     }
-    QLabel *try_ = new QLabel(tr("Try:"), m_chips);
-    Theme::setRole(try_, QStringLiteral("muted"));
-    m_chipLayout->addWidget(try_, 0, 0);
-    int n = 0;
+    if (!m_actionsValid) {
+        m_actions = m_assistant->actions();
+        m_actionsValid = true;
+    }
     if (m_suggestions.isEmpty()) m_suggestions = m_assistant->suggestions();
-    const int cols = width() >= 1100 ? 4 : 2;
-    const int chipW = qMax(120, (width() - 80) / cols - 12);
-    foreach (const QString &q, m_suggestions) {
-        QPushButton *b = new QPushButton(fontMetrics().elidedText(q, Qt::ElideRight, chipW - 20), m_chips);
-        b->setToolTip(q);
+    QLabel *head = new QLabel(tr("Suggested actions:"), m_chips);
+    Theme::setRole(head, QStringLiteral("muted"));
+    const int cols = width() >= 1100 ? 4 : (width() >= 520 ? 3 : 2);
+    m_chipLayout->addWidget(head, 0, 0, 1, cols);
+    const int chipW = qMax(110, (width() - 40) / cols - 8);
+    const int shown = qMin(m_actions.size(), cols * 2 - 1);   // two rows, the last place is "More"
+    for (int n = 0; n < shown; ++n) {
+        const AiAction a = m_actions.at(n);
+        QPushButton *b = new QPushButton(fontMetrics().elidedText(a.label, Qt::ElideRight, chipW - 20), m_chips);
+        b->setToolTip(a.hint);
         b->setCursor(Qt::PointingHandCursor);
         Theme::setRole(b, QStringLiteral("chip"));
-        connect(b, &QPushButton::clicked, this, [this, q]() { m_input->setText(q); ask(); });
-        m_chipLayout->addWidget(b, n / cols, 1 + n % cols);   // fewer per row in a narrow panel
-        ++n;
+        connect(b, &QPushButton::clicked, this, [this, a]() { runActionNow(a); });
+        m_chipLayout->addWidget(b, 1 + n / cols, n % cols);
     }
-    m_chipLayout->setColumnStretch(cols + 1, 1);
+    QPushButton *more = new QPushButton(tr("More actions..."), m_chips);
+    more->setToolTip(tr("More actions and example questions"));
+    more->setCursor(Qt::PointingHandCursor);
+    Theme::setRole(more, QStringLiteral("chip"));
+    QMenu *menu = new QMenu(more);
+    for (int n = shown; n < m_actions.size(); ++n) {
+        const AiAction a = m_actions.at(n);
+        QAction *act = menu->addAction(a.label);
+        act->setToolTip(a.hint);
+        connect(act, &QAction::triggered, this, [this, a]() { runActionNow(a); });
+    }
+    if (!m_suggestions.isEmpty()) {
+        if (!menu->isEmpty()) menu->addSeparator();
+        QMenu *qs = menu->addMenu(tr("Example questions"));
+        qs->setEnabled(m_assistant->setup().usable());
+        foreach (const QString &q, m_suggestions) {
+            QAction *act = qs->addAction(q);
+            connect(act, &QAction::triggered, this, [this, q]() { if (!m_busy) askNow(q); });
+        }
+    }
+    more->setMenu(menu);
+    more->setEnabled(!menu->isEmpty());
+    m_chipLayout->addWidget(more, 1 + shown / cols, shown % cols);
+    for (int c = 0; c < cols; ++c) m_chipLayout->setColumnStretch(c, 1);
+    for (int c = cols; c < 5; ++c) m_chipLayout->setColumnStretch(c, 0);
+    m_chips->setEnabled(actionsAvailable());
     m_chipCols = cols;
+}
+
+QString AiPanel::actionLinks(const QList<AiAction> &actions) const
+{
+    QStringList links;
+    foreach (const AiAction &a, actions)
+        links << QStringLiteral("<a href='action:%1' style='color:@@accent@@; text-decoration:none'>&#9656;&nbsp;%2</a>")
+                     .arg(QString::fromLatin1(QUrl::toPercentEncoding(a.key())), esc(a.label).replace(QLatin1Char(' '), QStringLiteral("&nbsp;")));
+    return links.join(QStringLiteral(" &nbsp;&nbsp; "));
+}
+
+void AiPanel::onLink(const QUrl &url)
+{
+    const QString s = url.toString();
+    if (s.startsWith(QLatin1String("action:"))) {
+        if (m_busy || !actionsAvailable()) return;
+        AiAction a = AiAction::fromKey(QUrl::fromPercentEncoding(s.mid(7).toLatin1()));
+        foreach (const AiAction &x, m_actions) if (x.key() == a.key()) a = x;
+        if (a.label.isEmpty()) a.label = a.kind;
+        runActionNow(a);
+    } else if (s.startsWith(QLatin1String("report:"))) {
+        const AiAnswer a = m_reports.value(s.mid(7));
+        if (!a.html.isEmpty()) emit reportRequested(a.title, a.html);
+    }
 }
 
 void AiPanel::buildSettingsMenu()
@@ -254,10 +342,19 @@ void AiPanel::setBusy(bool busy)
 
 void AiPanel::clearChat()
 {
+    m_reports.clear();
     m_html = QStringLiteral("<div style='color:@@muted@@'>%1</div>")
-                 .arg(tr("Ask a question about the imported Excel data in your own words. The assistant runs on this PC without internet. "
-                         "It turns your question into a query, runs it on your data and explains the result; every number it shows comes "
-                         "from your data. It only answers questions about this data."));
+                 .arg(tr("I work on this PC without internet and only with the data of this app. Every number I show comes from your data."));
+    if (!m_actionsValid && m_db) { m_actions = m_assistant->actions(); m_actionsValid = true; }
+    if (!m_actions.isEmpty()) {
+        QStringList tables = m_assistant->catalog().tables;
+        m_html += QStringLiteral("<p style='margin-top:8px'>%1</p><p>%2</p><div style='color:@@muted@@'>%3</div>")
+                      .arg(tr("I looked at your data (%1). Pick what you need, no typing required:").arg(esc(tables.join(QStringLiteral(", ")))),
+                           actionLinks(m_actions.mid(0, 7)),
+                           tr("You can also type a question in your own words (spelling mistakes are fine)."));
+    } else {
+        m_html += QStringLiteral("<p style='margin-top:8px'>%1</p>").arg(tr("There is no data yet. Import an Excel or CSV file, then pick an action here."));
+    }
     m_chat->setHtml(Theme::html(m_html));
     m_table->clear();
     m_table->setRowCount(0);
@@ -279,12 +376,27 @@ void AiPanel::ask()
     askNow(q);
 }
 
-AiAnswer AiPanel::askNow(const QString &question)
+void AiPanel::addQuestionBubble(const QString &question)
 {
-    m_input->setText(question);
     appendHtml(QStringLiteral("<table width='100%' cellspacing='0' cellpadding='0' style='margin-top:12px'><tr><td width='30%'></td>"
                               "<td align='right'><table cellpadding='8' cellspacing='0' style='background:@@accent@@'><tr><td>"
                               "<span style='color:@@onAccent@@'><b>%1</b></span></td></tr></table></td></tr></table>").arg(esc(question)));
+}
+
+AiAnswer AiPanel::runActionNow(const AiAction &action)
+{
+    addQuestionBubble(action.label.isEmpty() ? action.kind : action.label);
+    setBusy(true);
+    AiAnswer a = m_assistant->runAction(action);
+    setBusy(false);
+    addAnswer(a);
+    return a;
+}
+
+AiAnswer AiPanel::askNow(const QString &question)
+{
+    m_input->setText(question);
+    addQuestionBubble(question);
     setBusy(true);
     AiAnswer a = m_assistant->ask(question);
     setBusy(false);
@@ -296,7 +408,9 @@ AiAnswer AiPanel::askNow(const QString &question)
 
 void AiPanel::addAnswer(const AiAnswer &a)
 {
-    QString h;
+    static int answers = 0;
+    const QString anchor = QStringLiteral("answer%1").arg(++answers);
+    QString h = QStringLiteral("<a name='%1'></a>").arg(anchor);
     if (!a.understood.isEmpty() && a.understood.compare(a.question, Qt::CaseInsensitive) != 0)
         h += QStringLiteral("<div style='color:@@muted@@; margin-top:6px'>%1 <i>%2</i></div>").arg(tr("Understood as:"), esc(a.understood));
     if (!a.corrections.isEmpty() && a.status != AiAnswer::OffTopic)
@@ -315,17 +429,27 @@ void AiPanel::addAnswer(const AiAnswer &a)
     }
     h += QStringLiteral("<table width='100%' cellpadding='10' cellspacing='0' style='margin-top:4px; background:%1; border-left: 4px solid %2'><tr><td>").arg(bg, border);
     if (!head.isEmpty()) h += QStringLiteral("<b style='color:%1'>&#9888; %2</b><br>").arg(border, esc(head));
-    h += esc(a.text).replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+    if (!a.html.isEmpty() && a.status == AiAnswer::Answered) h += a.html;
+    else h += esc(a.text).replace(QLatin1Char('\n'), QStringLiteral("<br>"));
     if (!a.note.isEmpty()) h += QStringLiteral("<br><span style='color:@@muted@@'>%1</span>").arg(esc(a.note));
     QStringList meta;
-    if (a.status == AiAnswer::Answered && a.verified) meta << tr("&#10004; numbers checked against your data");
+    if (a.status == AiAnswer::Answered && a.verified)
+        meta << (a.action.isEmpty() ? tr("&#10004; numbers checked against your data") : tr("&#10004; computed from your data"));
     if (a.status == AiAnswer::Answered && !a.result.rows.isEmpty()) meta << tr("%1 row(s) below").arg(a.result.rows.size());
     if (a.seconds > 0) meta << tr("%1 s").arg(QString::number(a.seconds, 'f', 1));
     if (!meta.isEmpty()) h += QStringLiteral("<br><span style='color:@@success@@; font-size:8pt'>%1</span>").arg(meta.join(QStringLiteral(" &middot; ")));
     if (!a.sql.isEmpty())
         h += QStringLiteral("<pre style='color:@@muted@@; font-size:8pt; margin-top:4px'>%1</pre>").arg(esc(a.sql));
+    if (!a.html.isEmpty() && a.status == AiAnswer::Answered) {
+        const QString id = QString::number(m_reports.size() + 1);
+        m_reports.insert(id, a);
+        h += QStringLiteral("<p style='margin-top:6px'><a href='report:%1' style='color:@@accent@@'>%2</a></p>").arg(id, tr("Open as a printable report"));
+    }
     h += QStringLiteral("</td></tr></table>");
+    if (!a.next.isEmpty())
+        h += QStringLiteral("<p style='margin-top:6px'><span style='color:@@muted@@'>%1</span> %2</p>").arg(tr("Next:"), actionLinks(a.next));
     appendHtml(h);
+    if (!a.html.isEmpty()) m_chat->scrollToAnchor(anchor);   // a long report is read from its top
     showResult(a.result);
     if (a.isAlert()) {
         QApplication::beep();

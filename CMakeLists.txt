@@ -45,6 +45,7 @@ set(CORE_SOURCES
   src/core/onefile.cpp
   src/core/codeconverter.cpp
   src/core/aiassistant.cpp
+  src/core/aiactions.cpp
   src/core/aipanel.cpp
   src/core/appspec.cpp
   src/core/appdesigner.cpp

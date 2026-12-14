@@ -10,6 +10,8 @@ class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QTextBrowser;
+class QSplitter;
+class QUrl;
 class QToolButton;
 
 // The AI data assistant: a chat about the app's data, used in the builder (its own tab) and in
@@ -24,9 +26,19 @@ public:
     void refreshSetup();
     // Asks a question as if typed (screenshots, tests). Returns the answer that was shown.
     AiAnswer askNow(const QString &question);
+    // Runs a suggested action as if its chip was clicked (screenshots, tests).
+    AiAnswer runActionNow(const AiAction &action);
+    // Limits the assistant to these tables (the AI Assistant widget passes the tables of its app).
+    void setScope(const QStringList &tables);
+    void setTitle(const QString &title);
+    void setResultTableVisible(bool on);
     void setAlertPopups(bool on) { m_popups = on; }   // off for screenshots / headless runs
     QTableWidget *resultTable() const { return m_table; }
     QTextBrowser *chat() const { return m_chat; }
+
+signals:
+    // "Open as report" was clicked under an action answer (the runtime shows it as a printable report).
+    void reportRequested(const QString &title, const QString &html);
 
 public slots:
     void ask();
@@ -39,9 +51,13 @@ protected:
 private slots:
     void onProgress(const QString &text);
     void onDataChanged();
+    void onLink(const QUrl &url);
 
 private:
     void addAnswer(const AiAnswer &a);
+    void addQuestionBubble(const QString &text);
+    QString actionLinks(const QList<AiAction> &actions) const;
+    bool actionsAvailable() const;
     void appendHtml(const QString &html);
     void showResult(const QueryResult &r);
     void updateStatus();
@@ -65,5 +81,10 @@ private:
     bool m_popups = true;
     bool m_warned = false;
     QStringList m_suggestions;
+    QList<AiAction> m_actions;
+    bool m_actionsValid = false;
+    QHash<QString, AiAnswer> m_reports;   // action answers by link id, for "Open as report"
+    QLabel *m_title;
+    QSplitter *m_split;
     int m_chipCols = 0;
 };

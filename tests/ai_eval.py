@@ -70,6 +70,20 @@ CASES = [
     ("what is the capital of france", lambda a: a["status"] == "off_topic"),
     ("what is the profit margin of each product", lambda a: a["status"] in ("unanswerable", "clarify")),
     ("total amount in region mars", lambda a: a["status"] in ("no_rows", "unanswerable")),
+    # off topic: news, social media, chit-chat, weather are refused
+    ("what's the latest news today", lambda a: a["status"] == "off_topic"),
+    ("show me trending posts on instagram", lambda a: a["status"] == "off_topic"),
+    ("tell me a joke", lambda a: a["status"] == "off_topic"),
+    ("how is the weather tomorrow", lambda a: a["status"] == "off_topic"),
+    # suggested actions (what the user picks instead of typing): computed from SQL, summary checked
+    ("action:report", lambda a: a["status"] == "answered" and a.get("action") == "report" and len(a.get("next", [])) > 0),
+    ("action:redflags", lambda a: a["status"] == "answered" and "Sales Rep" in a.get("answer", "")),
+    ("action:critical", lambda a: a["status"] == "answered" and a.get("action") == "critical"),
+    ("action:recommend", lambda a: a["status"] == "answered" and len(a.get("rows", [])) >= 3),
+    ("action:top", lambda a: a["status"] == "answered" and has_text(a, top_rep)),
+    ("action:trend", lambda a: a["status"] == "answered" and len(a.get("rows", [])) >= 6),
+    ("find red flags in the data", lambda a: a["status"] == "answered" and a.get("action") == "redflags"),
+    ("any critcal isues?", lambda a: a["status"] == "answered" and a.get("action") == "critical"),
 ]
 
 cmd = [program, "--ai-ask"] + ([] if player else [target]) + [q for q, _ in CASES]

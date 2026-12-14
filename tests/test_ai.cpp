@@ -11,6 +11,9 @@
 #include "aiassistant.h"
 #include "aipanel.h"
 #include "database.h"
+#include "appdesigner.h"
+#include "project.h"
+#include "runtime.h"
 
 static QString examplesDb() { return QStringLiteral(SGAB_SOURCE_DIR "/examples/sales_manager.db"); }
 static QString mockServer() { return QStringLiteral(SGAB_TEST_DATA "/mock_llama_server.py"); }
@@ -280,6 +283,196 @@ private slots:
         QCOMPARE(int(a.status), int(AiAnswer::OffTopic));
         QVERIFY(p.chat()->toPlainText().contains("Not a question about your data"));
         QVERIFY(!p.assistant()->suggestions().isEmpty());
+    }
+
+    void offLimitsSubjects()
+    {
+        Database db;
+        QVERIFY(db.open(m_db));
+        AiCatalog c = AiCatalog::build(db);
+        QCOMPARE(AiText::offLimitsSubject("what's the latest news", c.vocabulary), QStringLiteral("news"));
+        QCOMPARE(AiText::offLimitsSubject("show me bitcoin price trends", c.vocabulary), QStringLiteral("bitcoin"));
+        QCOMPARE(AiText::offLimitsSubject("post this on social media", c.vocabulary), QStringLiteral("social media"));
+        QCOMPARE(AiText::offLimitsSubject("who won the world cup", c.vocabulary), QStringLiteral("world cup"));
+        QVERIFY(AiText::offLimitsSubject("total amount by region", c.vocabulary).isEmpty());
+        QVERIFY(AiText::offLimitsSubject("who is the best sales rep", c.vocabulary).isEmpty());
+        QVERIFY(AiText::offLimitsSubject("find red flags", c.vocabulary).isEmpty());
+        // a word the data itself uses is allowed
+        QHash<QString, AiText::Correction> v = c.vocabulary;
+        AiText::Correction w;
+        w.to = "Weather"; w.kind = "column"; w.where = "Days.Weather";
+        v.insert("weather", w);
+        QVERIFY(AiText::offLimitsSubject("average sales by weather", v).isEmpty());
+    }
+
+    void suggestedActions()
+    {
+        Database db;
+        QVERIFY(db.open(m_db));
+        AiAssistant ai(&db);
+        AiSetup s = mockSetup();
+        s.support = AiSetup::NoEngine;   // the actions work without the model
+        ai.setSetup(s);
+        QList<AiAction> acts = ai.actions();
+        QStringList kinds;
+        foreach (const AiAction &a, acts) kinds << a.kind;
+        QVERIFY2(kinds.mid(0, 7) == (QStringList() << "report" << "redflags" << "critical" << "recommend" << "top" << "bottom" << "trend"), qPrintable(kinds.join(",")));
+        QCOMPARE(acts.first().table, QStringLiteral("Sales"));
+        QCOMPARE(acts.at(4).column, QStringLiteral("Sales_Rep"));   // people are the "performers"
+        QCOMPARE(acts.at(4).value, QStringLiteral("Amount"));
+        QCOMPARE(AiAction::fromKey(acts.at(4).key()).column, QStringLiteral("Sales_Rep"));
+
+        // every action answers from the data, without the model
+        foreach (const AiAction &a, acts) {
+            AiAnswer r = ai.runAction(a);
+            QVERIFY2(r.status == AiAnswer::Answered, qPrintable(a.label + ": " + r.text));
+            QVERIFY(!r.html.isEmpty());
+            QVERIFY(!r.title.isEmpty());
+            QVERIFY(r.verified);
+            QVERIFY2(!r.next.isEmpty(), qPrintable(a.label));
+        }
+
+        // red flags: the real problems of the example data, most serious first
+        AiAnswer r = ai.runAction(acts.at(1));
+        QVERIFY2(r.text.contains("no Sales Rep"), qPrintable(r.text));
+        QVERIFY2(r.text.contains("Region is written in different ways"), qPrintable(r.text));
+        QVERIFY2(r.text.contains("2024-12"), qPrintable(r.text));            // the drop in the last month
+        QCOMPARE(r.result.rows.first().first().toString(), QStringLiteral("Critical"));
+        const int missing = db.scalar("SELECT COUNT(*) FROM Sales WHERE Sales_Rep IS NULL OR TRIM(Sales_Rep) = ''").toInt();
+        QVERIFY(r.text.contains(QStringLiteral("%1 of 240 rows").arg(missing)));
+
+        // top performers: the numbers are the SQL result
+        r = ai.runAction(acts.at(4));
+        QCOMPARE(r.result.rows.first().first().toString(),
+                 db.scalar("SELECT Sales_Rep FROM Sales WHERE TRIM(Sales_Rep) <> '' GROUP BY LOWER(TRIM(Sales_Rep)) ORDER BY SUM(Amount) DESC LIMIT 1").toString());
+        QVERIFY(r.sql.contains("GROUP BY"));
+
+        // issues of one column list the rows behind them
+        AiAction iss;
+        iss.kind = "issues"; iss.table = "Sales"; iss.column = "Sales_Rep"; iss.label = "Issues in Sales Rep";
+        r = ai.runAction(iss);
+        QCOMPARE(r.result.rows.size(), missing);
+        iss.column = "Region";
+        r = ai.runAction(iss);
+        QVERIFY2(r.result.rows.size() >= 2, qPrintable(r.sql));   // 'east ' and 'south '
+
+        // typed requests that mean an action
+        QCOMPARE(ai.actionFor("find red flags").kind, QStringLiteral("redflags"));
+        QCOMPARE(ai.actionFor("any critical issues?").kind, QStringLiteral("critical"));
+        QCOMPARE(ai.actionFor("give me recomendations").kind, QStringLiteral("recommend"));
+        QCOMPARE(ai.actionFor("who are the top performers").kind, QStringLiteral("top"));
+        QCOMPARE(ai.actionFor("problems in regoin").column, QStringLiteral("Region"));
+        QCOMPARE(ai.actionFor("analysis report of customers").table, QStringLiteral("Customers"));
+        QVERIFY(!ai.actionFor("total amount by region").isValid());
+        r = ai.ask("find red flags");
+        QCOMPARE(int(r.status), int(AiAnswer::Answered));
+        QCOMPARE(r.action, QStringLiteral("redflags"));
+        r = ai.ask("what's the latest news about sales");
+        QCOMPARE(int(r.status), int(AiAnswer::OffTopic));
+    }
+
+    void actionSummaryWithMockEngine()
+    {
+        if (!hasPython()) QSKIP("python is needed for the mock AI engine");
+        Database db;
+        QVERIFY(db.open(m_db));
+        AiAssistant ai(&db);
+        ai.setSetup(mockSetup());
+        QList<AiAction> acts = ai.actions();
+        AiAnswer r = ai.runAction(acts.at(1));   // red flags: the model's summary is shown first
+        QVERIFY2(r.text.section('\n', 1, 1).startsWith("Main finding:"), qPrintable(r.text));
+        QVERIFY(r.html.contains("Main finding:"));
+        r = ai.runAction(acts.at(3));            // recommendations: the mock invents a number, so no summary
+        QVERIFY(!r.text.contains("999999999"));
+        QVERIFY(r.note.contains("999999999"));
+        QCOMPARE(int(r.status), int(AiAnswer::Answered));
+    }
+
+    void scopeToAppTables()
+    {
+        Database db;
+        QVERIFY(db.open(m_db));
+        AiAssistant ai(&db);
+        ai.setScope(QStringList() << "Customers");
+        QCOMPARE(ai.catalog().tables, QStringList() << "Customers");
+        foreach (const AiAction &a, ai.actions()) QCOMPARE(a.table, QStringLiteral("Customers"));
+        // the app's own tables: the ones its widgets and scripts use
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        WidgetItem g;
+        g.type = "DataGrid"; g.name = "grid"; g.props["bindTable"] = "Targets";
+        f.widgets << g;
+        WidgetItem k;
+        k.type = "KpiCard"; k.name = "kpi"; k.props["bindQuery"] = "SELECT SUM(Amount) FROM \"Sales\"";
+        f.widgets << k;
+        p.forms << f;
+        QCOMPARE(p.dataTables(db.tables()), QStringList() << "Sales" << "Targets");
+        QVERIFY(!p.hasWidget("AiAssistant"));
+    }
+
+    void assistantWidgetInRunningApp()
+    {
+        Project p;
+        p.forms.clear();
+        FormModel f;
+        f.name = "Main";
+        f.width = 900; f.height = 700;
+        WidgetItem g;
+        g.type = "DataGrid"; g.name = "grid"; g.props["bindTable"] = "Customers"; g.geometry = QRect(0, 0, 300, 200);
+        f.widgets << g;
+        WidgetItem a;
+        a.type = "AiAssistant"; a.name = "aiAssistant"; a.geometry = QRect(0, 210, 880, 480);
+        a.props["title"] = "Customer assistant";
+        f.widgets << a;
+        p.forms << f;
+        p.startForm = "Main";
+        QVERIFY(p.hasWidget("AiAssistant"));
+        QVERIFY(p.usesAi());
+        p.aiAssistant = false;
+        QVERIFY(p.usesAi());     // the widget alone brings the AI pack into the export
+        AppRuntime rt(p);
+        QString err;
+        QVERIFY2(rt.start(&err, m_db), qPrintable(err));
+        AiPanel *panel = qobject_cast<AiPanel *>(rt.form("Main")->findChild<AiPanel *>());
+        QVERIFY(panel);
+        QCOMPARE(panel->assistant()->scope(), QStringList() << "Customers");
+        panel->setAlertPopups(false);
+        QList<AiAction> acts = panel->assistant()->actions();
+        QVERIFY(!acts.isEmpty());
+        QCOMPARE(acts.first().table, QStringLiteral("Customers"));
+        QVERIFY(panel->chat()->toPlainText().contains("Customers"));
+        AiAnswer r = panel->runActionNow(acts.first());
+        QCOMPARE(int(r.status), int(AiAnswer::Answered));
+        QVERIFY(panel->chat()->toPlainText().contains("Analysis report: Customers"));
+        QVERIFY(panel->chat()->toPlainText().contains("Next:"));
+        rt.stop();
+    }
+
+    void designerRefusesOtherTopics()
+    {
+        Database db;
+        QVERIFY(db.open(m_db));
+        AiCatalog c = AiCatalog::build(db);
+        QVERIFY(!AppPlanner::offTopicReason("what's the latest news", c.vocabulary).isEmpty());
+        QVERIFY(!AppPlanner::offTopicReason("tell me a joke", c.vocabulary).isEmpty());
+        QVERIFY(!AppPlanner::offTopicReason("who won the world cup", c.vocabulary).isEmpty());
+        QVERIFY(!AppPlanner::offTopicReason("show today's weather in a label", c.vocabulary).isEmpty());
+        QVERIFY(!AppPlanner::offTopicReason("hello there", c.vocabulary).isEmpty());
+        QVERIFY(AppPlanner::offTopicReason("form to add new custmers with name and city", c.vocabulary).isEmpty());
+        QVERIFY(AppPlanner::offTopicReason("make it bigger", c.vocabulary).isEmpty());
+        QVERIFY(AppPlanner::offTopicReason("add a chrat by regoin", c.vocabulary).isEmpty());
+        QVERIFY(AppPlanner::offTopicReason("add an AI assistant", c.vocabulary).isEmpty());
+        AppDesigner d(&db);
+        d.setUseModel(false);
+        DesignResult r = d.request("write me a poem about sales");
+        QVERIFY(r.offTopic);
+        QVERIFY(!r.ok);
+        r = d.request("add an AI assistant");
+        QVERIFY2(r.ok, qPrintable(r.reply));
+        bool found = false;
+        foreach (const WidgetItem &w, r.compiled.form.widgets) if (w.type == "AiAssistant") found = true;
+        QVERIFY(found);
     }
 
     void tooWeakPcStillWorks()

@@ -1067,7 +1067,7 @@ void MainWindow::projectSettings()
     tabs->setChecked(m_project.showFormTabs);
     QCheckBox *console = new QCheckBox(tr("Show the output console at run time"), &d);
     console->setChecked(m_project.showConsole);
-    QCheckBox *ai = new QCheckBox(tr("Offer the offline AI data assistant in the app (when the AI pack is next to it)"), &d);
+    QCheckBox *ai = new QCheckBox(tr("Add an \"AI Assistant\" menu to the app (not needed when a form has an AI Assistant widget)"), &d);
     ai->setChecked(m_project.aiAssistant);
     QLabel *db = new QLabel(QDir::toNativeSeparators(m_db->path()), &d);
     db->setTextInteractionFlags(Qt::TextSelectableByMouse);

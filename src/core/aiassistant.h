@@ -9,6 +9,7 @@
 // Questions that are not about the data are refused, and questions the data cannot answer get a
 // clear alert. The assistant is optional: on PCs that are too weak, or when the AI pack (engine +
 // model) is missing, the rest of the app works as before.
+#include "analyzer.h"
 #include "database.h"
 
 #include <QHash>
@@ -117,6 +118,10 @@ QString applyCorrections(const QString &question, const QList<Correction> &fixes
 // ("write a poem", "who is the president"). The model makes the final call otherwise.
 bool clearlyOffTopic(const QString &question, const QHash<QString, Correction> &vocabulary);
 
+// The subject of a question that is outside the app's field ("news", "weather", "poem", "football"),
+// or empty. Words the data itself uses (a column or a value) never count.
+QString offLimitsSubject(const QString &text, const QHash<QString, Correction> &vocabulary);
+
 // Cleans the model's SQL: strips code fences and trailing ';'. Returns empty + error when it is not
 // exactly one read-only SELECT / WITH statement.
 QString safeSql(const QString &sql, QString *error);
@@ -134,7 +139,31 @@ struct AiCatalog {
     QHash<QString, AiText::Correction> vocabulary;  // lower-case word/name -> canonical name
     QStringList tables;
     QHash<QString, QStringList> textValues;         // "Table.Column" -> distinct values (small sets only)
-    static AiCatalog build(Database &db, int maxTables = 30);
+    static AiCatalog build(Database &db, int maxTables = 30, const QStringList &only = QStringList());
+};
+
+// A ready-made analysis the user can pick instead of typing a question ("Find red flags").
+// Every number in its result comes from SQL queries and the analyzer; the model only writes the summary.
+struct AiAction {
+    // report, redflags, critical, recommend, top, bottom, trend, issues
+    QString kind;
+    QString table;
+    QString column;   // issues: the column checked; top/bottom: the group column; trend: the date column
+    QString value;    // top/bottom/trend: the number column
+    QString label;    // chip text
+    QString hint;     // tooltip
+    bool isValid() const { return !kind.isEmpty(); }
+    QString key() const;                        // "redflags|Sales||" (for links in the chat)
+    static AiAction fromKey(const QString &key);
+};
+
+// One finding of the red-flag check: level 3 = critical, 2 = warning, 1 = worth knowing.
+struct AiFinding {
+    int level = 1;
+    QString area;      // "Data quality", "Performance", "Trend", "Targets"
+    QString column;
+    QString text;      // what was found, with the numbers from the data
+    QString action;    // what to do about it
 };
 
 struct AiAnswer {
@@ -150,6 +179,10 @@ struct AiAnswer {
     bool verified = false;   // every number in text was found in the result
     QString note;            // extra information (e.g. why the explanation was replaced)
     double seconds = 0;
+    QString action;          // the action kind when the answer came from an action
+    QString title;           // action answers: a title for the report
+    QString html;            // action answers: the report as HTML (the text holds the same as plain text)
+    QList<AiAction> next;    // actions worth doing next
     bool isAlert() const { return status != Answered; }
     QString statusName() const;
     QVariantMap toMap() const;
@@ -163,17 +196,28 @@ class AiAssistant : public QObject {
     Q_OBJECT
 public:
     explicit AiAssistant(Database *db, QObject *parent = 0);
-    void setDatabase(Database *db) { m_db = db; m_catalogValid = false; }
+    void setDatabase(Database *db) { m_db = db; m_catalogValid = false; m_analyses.clear(); m_findings.clear(); }
     void setSetup(const AiSetup &s) { m_setup = s; }
     const AiSetup &setup() const { return m_setup; }
     void setEngine(AiEngine *e) { m_engine = e; }
-    void invalidateCatalog() { m_catalogValid = false; }
+    // Limits the assistant to these tables (an AI Assistant widget uses the tables of its app); empty = all.
+    void setScope(const QStringList &tables) { m_scope = tables; invalidateCatalog(); }
+    QStringList scope() const { return m_scope; }
+    void invalidateCatalog() { m_catalogValid = false; m_analyses.clear(); m_findings.clear(); }
     const AiCatalog &catalog();
 
     // Answers one question (blocks with a local event loop, so the UI stays responsive).
     AiAnswer ask(const QString &question);
     // Questions suggested to the user, built from the data (no model needed).
     QStringList suggestions();
+
+    // Ready-made analyses for the loaded data, best first (no model needed).
+    QList<AiAction> actions(int max = 12);
+    // Runs an action: the findings come from SQL and the analyzer, so it works without the model;
+    // with the model, a short summary is added (its numbers checked against the findings).
+    AiAnswer runAction(const AiAction &action);
+    // A typed request that means an action ("find red flags", "critical issues in sales"), or none.
+    AiAction actionFor(const QString &question);
 
 signals:
     void progress(const QString &text);
@@ -185,10 +229,18 @@ private:
     QString explain(const QString &question, const QString &context, QString *error);
     QString fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown);
     QueryResult runSql(const QString &sql);
+    AiAnswer runActionInner(const AiAction &action);
+    const TableAnalysis &analysis(const QString &table);
+    QString summarize(const QString &what, const QStringList &facts, QString *error);
 
     QPointer<Database> m_db;
     AiSetup m_setup;
     AiEngine *m_engine = 0;
     AiCatalog m_catalog;
     bool m_catalogValid = false;
+    QStringList m_scope;
+    QHash<QString, TableAnalysis> m_analyses;
+    QHash<QString, QList<AiFinding> > m_findings;
+public:
+    const QList<AiFinding> &findings(const QString &table);   // the red-flag check of a table (cached)
 };

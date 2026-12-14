@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QUuid>
@@ -249,7 +250,7 @@ QString Project::uniqueWidgetName(const QString &type) const
         {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"RecordNavigator", "nav"},
         {"Chart", "chart"}, {"KpiCard", "kpi"}, {"SearchBox", "search"}, {"ExcelImport", "btnImport"},
         {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
-        {"Timer", "timer"}, {0, 0}};
+        {"Timer", "timer"}, {"AiAssistant", "aiAssistant"}, {0, 0}};
     QString prefix = QStringLiteral("w");
     for (int i = 0; prefixes[i][0]; ++i)
         if (type == QLatin1String(prefixes[i][0])) { prefix = QLatin1String(prefixes[i][1]); break; }
@@ -299,4 +300,31 @@ WidgetItem *FormModel::findByName(const QString &name)
     for (int i = 0; i < widgets.size(); ++i)
         if (widgets.at(i).name.compare(name, Qt::CaseInsensitive) == 0) return &widgets[i];
     return 0;
+}
+
+bool Project::hasWidget(const QString &type) const
+{
+    foreach (const FormModel &f, forms)
+        foreach (const WidgetItem &w, f.widgets)
+            if (w.type == type) return true;
+    return false;
+}
+
+QStringList Project::dataTables(const QStringList &all) const
+{
+    QStringList texts;
+    foreach (const FormModel &f, forms)
+        foreach (const WidgetItem &w, f.widgets) {
+            if (w.type == QLatin1String("AiAssistant")) continue;
+            for (QVariantMap::const_iterator it = w.props.constBegin(); it != w.props.constEnd(); ++it)
+                if (it.value().type() == QVariant::String) texts << it.value().toString();
+        }
+    foreach (const ScriptModule &m, scripts) texts << m.code;
+    const QString text = texts.join(QLatin1Char('\n'));
+    QStringList used;
+    foreach (const QString &t, all) {
+        QRegularExpression re(QStringLiteral("(^|[^\\w])%1($|[^\\w])").arg(QRegularExpression::escape(t)), QRegularExpression::CaseInsensitiveOption);
+        if (re.match(text).hasMatch()) used << t;
+    }
+    return used.isEmpty() ? all : used;
 }

@@ -802,7 +802,7 @@ static void addVocab(QHash<QString, AiText::Correction> &v, const QString &name,
     }
 }
 
-AiCatalog AiCatalog::build(Database &db, int maxTables)
+AiCatalog AiCatalog::build(Database &db, int maxTables, const QStringList &only)
 {
     AiCatalog c;
     QHash<QString, QVariantMap> src;
@@ -813,6 +813,13 @@ AiCatalog AiCatalog::build(Database &db, int maxTables)
     QStringList lines;
     QStringList tables = db.tables();
     tables.removeAll(QStringLiteral("sqlite_sequence"));
+    if (!only.isEmpty()) {
+        QStringList kept;
+        foreach (const QString &t, tables)
+            foreach (const QString &o, only)
+                if (t.compare(o.trimmed(), Qt::CaseInsensitive) == 0) kept << t;
+        if (!kept.isEmpty()) tables = kept;
+    }
     int n = 0;
     foreach (const QString &t, tables) {
         if (t.startsWith(QLatin1String("_")) || ++n > maxTables) continue;
@@ -905,6 +912,13 @@ QVariantMap AiAnswer::toMap() const
     m[QStringLiteral("verified")] = verified;
     m[QStringLiteral("note")] = note;
     m[QStringLiteral("seconds")] = seconds;
+    if (!action.isEmpty()) {
+        m[QStringLiteral("action")] = action;
+        m[QStringLiteral("title")] = title;
+        QStringList n;
+        foreach (const AiAction &x, next) n << x.label;
+        m[QStringLiteral("next")] = n;
+    }
     return m;
 }
 
@@ -915,7 +929,7 @@ AiAssistant::AiAssistant(Database *db, QObject *parent) : QObject(parent), m_db(
 const AiCatalog &AiAssistant::catalog()
 {
     if (!m_catalogValid && m_db) {
-        m_catalog = AiCatalog::build(*m_db);
+        m_catalog = AiCatalog::build(*m_db, 30, m_scope);
         m_catalogValid = true;
     }
     return m_catalog;
@@ -1219,6 +1233,26 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
     QList<AiText::Correction> fixes = AiText::corrections(a.question, cat.vocabulary);
     foreach (const AiText::Correction &c, fixes) a.corrections << QStringLiteral("%1 -> %2").arg(c.from, c.to);
     a.understood = AiText::applyCorrections(a.question, fixes);
+    const QString subject = AiText::offLimitsSubject(a.question, cat.vocabulary);
+    if (!subject.isEmpty()) {
+        a.status = AiAnswer::OffTopic;
+        a.text = tr("I only help with the data in this app (tables: %1), not with \"%2\" or other general topics. "
+                    "Pick one of the suggested actions, or ask about that data, for example \"%3\".")
+                     .arg(cat.tables.join(QStringLiteral(", ")), subject, suggestions().value(0));
+        return a;
+    }
+    // "find red flags", "critical issues", "recommendations": the ready-made action does it, from SQL
+    {
+        AiAction act = actionFor(a.question);
+        if (act.isValid()) {
+            const QString question = a.question;
+            const QStringList corr = a.corrections;
+            AiAnswer r = runActionInner(act);
+            r.question = question;
+            r.corrections = corr;
+            return r;
+        }
+    }
     if (AiText::clearlyOffTopic(a.question, cat.vocabulary)) {
         a.status = AiAnswer::OffTopic;
         a.text = tr("I can only answer questions about the data in this app (tables: %1). Please ask about that data, for example \"%2\".")
@@ -1494,7 +1528,25 @@ int aiCommandLine(Database &db, const QStringList &questions)
     ai.setSetup(setup);
     int failures = 0;
     foreach (const QString &q, questions) {
-        AiAnswer a = ai.ask(q);
+        AiAnswer a;
+        if (q == QLatin1String("--actions")) {
+            QJsonArray list;
+            foreach (const AiAction &x, ai.actions()) list << QStringLiteral("%1 [%2]").arg(x.label, x.key());
+            QJsonObject o;
+            o[QStringLiteral("actions")] = list;
+            out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
+            out.flush();
+            continue;
+        }
+        if (q.startsWith(QLatin1String("action:"))) {
+            // "action:redflags" or a full key "action:issues|Sales|Sales_Rep|"
+            AiAction act = AiAction::fromKey(q.mid(7));
+            foreach (const AiAction &x, ai.actions(50))
+                if (x.kind == act.kind && (act.table.isEmpty() || x.table == act.table) && (act.column.isEmpty() || x.column == act.column)) { act = x; break; }
+            a = ai.runAction(act);
+        } else {
+            a = ai.ask(q);
+        }
         QVariantMap m = a.toMap();
         QVariantList rows = m.value(QStringLiteral("rows")).toList();
         if (rows.size() > 20) m[QStringLiteral("rows")] = rows.mid(0, 20);

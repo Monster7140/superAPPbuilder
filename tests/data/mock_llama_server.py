@@ -58,6 +58,12 @@ def plan(user):
 
 
 def explain(user):
+    if user.startswith("Summarize:"):
+        # summary of an action's findings: the first finding, copied (numbers stay grounded)
+        lines = [l for l in user.splitlines() if l.startswith("- ")]
+        if "Recommendations" in user.splitlines()[0]:
+            return "Main point: the total is 999999999."   # an invented number: the app must drop it
+        return "Main finding: " + (lines[0][2:] if lines else "nothing special.")
     if "lie" in user.lower().split("question:", 1)[-1].splitlines()[0]:
         return "The total is 123456789."
     lines = user.splitlines()

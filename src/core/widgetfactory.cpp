@@ -1,4 +1,6 @@
 #include "widgetfactory.h"
+#include "aipanel.h"
+#include "theme.h"
 #include "chartwidget.h"
 #include "compat.h"
 #include "extrawidgets.h"
@@ -30,6 +32,9 @@
 #include <QTableView>
 #include <QTextBrowser>
 #include <QVBoxLayout>
+#include <QGridLayout>
+#include <QLabel>
+#include <QFrame>
 
 // ---------------------------------------------------------------- KpiCard
 KpiCard::KpiCard(QWidget *parent) : QFrame(parent)
@@ -197,6 +202,39 @@ QWidget *create(const WidgetItem &item, QWidget *parent, bool designMode)
     else if (t == QLatin1String("RecordNavigator")) w = new RecordNavigator(parent);
     else if (t == QLatin1String("Chart")) w = new ChartWidget(parent);
     else if (t == QLatin1String("KpiCard")) w = new KpiCard(parent);
+    else if (t == QLatin1String("AiAssistant")) {
+        if (designMode) {
+            // a still picture of the assistant: the real one starts in the running app, with its data
+            QFrame *f = new QFrame(parent);
+            f->setFrameShape(QFrame::StyledPanel);
+            QVBoxLayout *l = new QVBoxLayout(f);
+            QLabel *title = new QLabel(f);
+            title->setObjectName(QStringLiteral("aiTitle"));
+            l->addWidget(title);
+            QLabel *body = new QLabel(QObject::tr("Offline AI data assistant. In the running app it looks at this app's data and offers "
+                                                  "ready-made analyses, so users can pick one instead of typing:"), f);
+            body->setWordWrap(true);
+            Theme::setRole(body, QStringLiteral("muted"));
+            l->addWidget(body);
+            QGridLayout *g = new QGridLayout;
+            const char *chips[] = {"Analysis report", "Find red flags", "Critical issues", "Recommendations", "Top performers", "Trends"};
+            for (int i = 0; i < 6; ++i) {
+                QPushButton *b = new QPushButton(QObject::tr(chips[i]), f);
+                Theme::setRole(b, QStringLiteral("chip"));
+                b->setFocusPolicy(Qt::NoFocus);
+                g->addWidget(b, i / 2, i % 2);
+            }
+            l->addLayout(g);
+            l->addStretch(1);
+            QLineEdit *e = new QLineEdit(f);
+            e->setPlaceholderText(QObject::tr("...or ask about the data in your own words"));
+            e->setEnabled(false);
+            l->addWidget(e);
+            w = f;
+        } else {
+            w = new AiPanel(0, parent);
+        }
+    }
     else if (t == QLatin1String("ReportView")) w = new QTextBrowser(parent);
     else if (t == QLatin1String("Console")) {
         QPlainTextEdit *c = new QPlainTextEdit(parent);
@@ -365,6 +403,14 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
             for (int i = 0; i < 5; ++i) sample << QVariant(QVariantList() << QLatin1String(labels[i]) << values[i]);
             c->setRows(sample);
         }
+    } else if (t == QLatin1String("AiAssistant")) {
+        if (AiPanel *p = qobject_cast<AiPanel *>(w)) {
+            p->setTitle(PROP("title").toString());
+            p->setResultTableVisible(PROP("showResultTable").toBool());
+        } else if (QLabel *l = w->findChild<QLabel *>(QStringLiteral("aiTitle"))) {
+            l->setText(QStringLiteral("<b style='font-size:12pt'>&#10022; %1</b>").arg(PROP("title").toString().toHtmlEscaped()));
+        }
+        css.clear();
     } else if (t == QLatin1String("KpiCard")) {
         KpiCard *k = static_cast<KpiCard *>(w);
         k->setTitle(PROP("title").toString());
@@ -454,7 +500,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
     if (!css.isEmpty() || t != QLatin1String("KpiCard")) {
         // Keep factory default styles for special buttons unless the user overrides colors.
         bool special = t == QLatin1String("ExcelImport") || t == QLatin1String("ExcelExport") || t == QLatin1String("ReportButton");
-        if (!(special && css.isEmpty()) && t != QLatin1String("Timer") && t != QLatin1String("Console"))
+        if (!(special && css.isEmpty()) && t != QLatin1String("Timer") && t != QLatin1String("Console") && t != QLatin1String("AiAssistant"))
             w->setStyleSheet(css);
     }
 #undef PROP

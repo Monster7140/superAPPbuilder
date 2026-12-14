@@ -26,9 +26,13 @@ struct DesignResult {
     QString engine;                // "ai" (local model) or "builtin" (planner)
     QString note;                  // e.g. why the built-in planner was used instead of the model
     double seconds = 0;
+    bool offTopic = false;         // the request was not about designing the app, so it was refused
 };
 
 namespace AppPlanner {
+// The reason a request is not about designing this app's forms ("what's the news", "tell me a joke"),
+// or empty when it is. vocabulary: the data's names (see AiCatalog). Needs no model.
+QString offTopicReason(const QString &request, const QHash<QString, AiText::Correction> &vocabulary);
 // Builds a new spec from a request, or changes `current` when it is not empty.
 // reply: one friendly sentence; understood: spelling fixes. Needs no model.
 QJsonObject plan(const QString &request, const QJsonObject &current, Database *db, const Project &project,

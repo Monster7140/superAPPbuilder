@@ -170,6 +170,14 @@ WidgetRegistry::WidgetRegistry()
                               << E("aggregate", QStringList() << "sum" << "avg" << "count" << "min" << "max" << "none", "sum", "Data binding")
                               << P("limit", "int", 12, "Data binding") << P("showValues", "bool", true),
              QStringList() << "clicked")
+        << T("AiAssistant", "AI Assistant", data, "✦", "Offline AI data assistant for the app's users: suggests analyses of this app's data "
+             "(analysis report, red flags, critical issues, recommendations, top / bottom performers, trends) and answers questions about it; "
+             "refuses anything else", QSize(480, 560),
+             QList<PropDef>() << P("title", "string", QStringLiteral("AI data assistant"))
+                              << P("dataTables", "string", QString(), "Data binding",
+                                   "Comma-separated tables the assistant may use; empty = the tables this app's forms use")
+                              << P("showResultTable", "bool", true, "Properties", "Show the rows behind each answer under the chat"),
+             QStringList())
         << T("KpiCard", "KPI Card", data, "★", "Big number card (total, count, average...)", QSize(180, 90),
              QList<PropDef>() << P("title", "string", QStringLiteral("Total")) << P("value", "string", QStringLiteral("0"))
                               << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value")

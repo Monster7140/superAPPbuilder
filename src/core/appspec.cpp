@@ -112,7 +112,7 @@ QString prefixFor(const QString &type)
         {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
         {"Timer", "timer"}, {"Spreadsheet", "sheet"}, {"PivotTable", "pivot"}, {"TreeView", "tree"}, {"Gauge", "gauge"},
         {"LcdNumber", "lcd"}, {"Dial", "dial"}, {"TimeEdit", "tme"}, {"DateTimeEdit", "dtm"}, {"ToggleSwitch", "tgl"},
-        {"FilePicker", "file"}, {"Hyperlink", "link"}, {0, 0}};
+        {"FilePicker", "file"}, {"Hyperlink", "link"}, {"AiAssistant", "aiAssistant"}, {0, 0}};
     for (int i = 0; p[i][0]; ++i) if (type == QLatin1String(p[i][0])) return QLatin1String(p[i][1]);
     return QStringLiteral("w");
 }
@@ -272,6 +272,11 @@ QString Compiler::kindOf(const QJsonObject &it, QString *widgetType)
 {
     QString k = norm(str(it, "kind"));
     if (k.isEmpty()) k = norm(str(it, "type"));
+    if (k == QLatin1String("assistant") || k == QLatin1String("ai") || k == QLatin1String("aiassistant") || k == QLatin1String("chatbot")
+        || k == QLatin1String("aichat") || k == QLatin1String("assistent")) {
+        *widgetType = QStringLiteral("AiAssistant");
+        return QStringLiteral("widget");
+    }
     static const char *alias[][2] = {
         {"heading", "heading"}, {"header", "heading"}, {"title", "heading"}, {"h1", "heading"},
         {"text", "text"}, {"label", "text"}, {"note", "text"}, {"paragraph", "text"}, {"description", "text"}, {"hint", "text"},
@@ -1202,7 +1207,7 @@ Compiled Compiler::run()
             b.widgets << w;
             b.w = w.geometry.width();
             b.h = w.geometry.height();
-            if (b.w > 500) { b.group = GFull; b.stretch = -1; }
+            if (b.w > 500 || type == QLatin1String("AiAssistant")) { b.group = GFull; b.stretch = -1; }
             addBlock(b, it);
             clean[QStringLiteral("type")] = type;
             clean[QStringLiteral("name")] = name;
@@ -1210,7 +1215,11 @@ Compiled Compiler::run()
             if (cleanEvents.isEmpty()) clean.remove(QStringLiteral("events")); else clean[QStringLiteral("events")] = cleanEvents;
             clean.remove(QStringLiteral("code"));
             m_cleanItems << clean;
-            if (b.group != GFixed || !it.contains(QLatin1String("x"))) m_out.summary << QObject::tr("A %1 (%2).").arg(wt->displayName.toLower(), name);
+            if (type == QLatin1String("AiAssistant"))
+                m_out.summary << QObject::tr("The AI assistant (%1): the app's users pick an analysis of the app's data (report, red flags, critical issues, "
+                                             "recommendations, top and bottom performers, trends) or ask about it in their own words. It works offline "
+                                             "and refuses anything that is not about this data.").arg(name);
+            else if (b.group != GFixed || !it.contains(QLatin1String("x"))) m_out.summary << QObject::tr("A %1 (%2).").arg(wt->displayName.toLower(), name);
             continue;
         }
     }
@@ -1885,6 +1894,8 @@ QString guide()
         "- {\"kind\":\"gauge\", same as kpi}\n"
         "- {\"kind\":\"pivot\",\"labelColumn\":\"rows column\",\"columnField\":\"optional\",\"valueColumn\":\"...\",\"aggregate\":\"sum\"}\n"
         "- {\"kind\":\"tree\",\"columns\":[\"Region\",\"Sales_Rep\"]}\n"
+        "- {\"kind\":\"assistant\"}  the offline AI data assistant for the app's users: it suggests analyses of the data (report, red flags, "
+        "recommendations) and answers questions about it; add it when the user asks for AI, an assistant or a chatbot\n"
         "- {\"kind\":\"navigator\"}  first/previous/next/last/new/delete/save buttons for the main table\n"
         "- {\"kind\":\"calc\",\"label\":\"Total\",\"expression\":\"[Quantity] * [Unit_Price]\"}  a value worked out from boxes of this form\n"
         "- {\"kind\":\"button\",\"text\":\"Save\",\"action\":\"save|new|clear|delete|refresh|export|import|report|showForm|quit|message|runMacro|custom\","

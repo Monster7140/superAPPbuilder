@@ -308,11 +308,22 @@ sheets = {
     ],
 }
 
+insights = {
+    "name": "Insights", "title": "AI insights", "width": 1180, "height": 760, "background": "#F4F6FA",
+    "widgets": [
+        W("Panel", "pnlInsightsHeader", 0, 0, 1180, 64, background="#1F3A5F", frame="none"),
+        W("Label", "lblInsightsTitle", 24, 12, 600, 40, text="AI insights", fontSize=18, bold=True, textColor="#FFFFFF"),
+        W("Label", "lblInsightsHint", 24, 76, 1132, 24, textColor="#5B6575",
+          text="Pick an analysis of the sales data (report, red flags, critical issues, recommendations, top performers, trends) or ask in your own words. Offline, only this app's data."),
+        W("AiAssistant", "aiAssistant", 24, 108, 1132, 636, title="Sales AI assistant", dataTables="Sales, Targets, RegionSummary"),
+    ],
+}
+
 project = {
     "format": "sgab-project", "formatVersion": 1,
     "name": "Sales Manager", "version": "1.0", "author": "Super GUI App Builder example",
     "database": "sales_manager.db", "startForm": "Dashboard", "showFormTabs": True, "showConsole": False,
-    "forms": [dashboard, editor, reports, sheets],
+    "forms": [dashboard, editor, reports, sheets, insights],
     "scripts": [
         {"name": "Main", "language": "javascript", "code": js},
         {"name": "TopProducts", "language": "python", "code": py},

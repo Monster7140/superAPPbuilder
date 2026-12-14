@@ -758,6 +758,69 @@
           }
         }
       ]
+    },
+    {
+      "name": "Insights",
+      "title": "AI insights",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w9001",
+          "type": "Panel",
+          "name": "pnlInsightsHeader",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 64,
+          "props": {
+            "background": "#1F3A5F",
+            "frame": "none"
+          }
+        },
+        {
+          "id": "w9002",
+          "type": "Label",
+          "name": "lblInsightsTitle",
+          "x": 24,
+          "y": 12,
+          "w": 600,
+          "h": 40,
+          "props": {
+            "text": "AI insights",
+            "fontSize": 18,
+            "bold": true,
+            "textColor": "#FFFFFF"
+          }
+        },
+        {
+          "id": "w9003",
+          "type": "Label",
+          "name": "lblInsightsHint",
+          "x": 24,
+          "y": 76,
+          "w": 1132,
+          "h": 24,
+          "props": {
+            "textColor": "#5B6575",
+            "text": "Pick an analysis of the sales data (report, red flags, critical issues, recommendations, top performers, trends) or ask in your own words. Offline, only this app's data."
+          }
+        },
+        {
+          "id": "w9004",
+          "type": "AiAssistant",
+          "name": "aiAssistant",
+          "x": 24,
+          "y": 108,
+          "w": 1132,
+          "h": 636,
+          "props": {
+            "title": "Sales AI assistant",
+            "dataTables": "Sales, Targets, RegionSummary"
+          }
+        }
+      ]
     }
   ],
   "scripts": [

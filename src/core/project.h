@@ -69,6 +69,11 @@ public:
     FormModel *form(const QString &name);
     const WidgetItem *findWidgetByName(const QString &name, QString *formName = 0) const;
     QStringList widgetNames() const;
+    bool hasWidget(const QString &type) const;   // a widget of this type on any form
+    // The offline AI pack is needed: the AI setting is on, or a form has an AI Assistant widget.
+    bool usesAi() const { return aiAssistant || hasWidget(QStringLiteral("AiAssistant")); }
+    // The tables of `all` that the app's forms and scripts use (bindings, queries, code); all when none is named.
+    QStringList dataTables(const QStringList &all) const;
     QString uniqueWidgetName(const QString &type) const;
     QString uniqueFormName(const QString &base = QStringLiteral("Form")) const;
     static QString newId();

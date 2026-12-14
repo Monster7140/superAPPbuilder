@@ -265,6 +265,21 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
     if (!w) return;
     const QString name = item.name;
     const QString t = item.type;
+    if (AiPanel *ai = qobject_cast<AiPanel *>(w)) {
+        // the AI Assistant widget: this app's database, limited to the tables the app uses
+        QStringList scope;
+        foreach (const QString &s, item.prop("dataTables").toString().split(QLatin1Char(','))) if (!s.trimmed().isEmpty()) scope << s.trimmed();
+        if (scope.isEmpty()) scope = m_project.dataTables(m_db->tables());
+        ai->setDatabase(m_db);
+        ai->setScope(scope);
+        connect(ai, &AiPanel::reportRequested, this, [this](const QString &title, const QString &html) {
+            ReportBuilder rb(m_db);
+            rb.setTitle(title);
+            rb.html(Theme::html(html));
+            showReport(rb);
+        });
+        return;
+    }
     if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
         connect(b, &QPushButton::clicked, this, [this, w, item]() {
             runBuiltinAction(w, item);
@@ -629,8 +644,8 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     appMenu->addAction(QStringLiteral("E&xit"), this, SLOT(close()));
     QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
     view->addAction(m_consoleDock->toggleViewAction());
-    if (runtime->project().aiAssistant) {
-        // Offline AI data assistant: a dock on the right, opened from the menu bar (Ctrl+Shift+A).
+    if (runtime->project().aiAssistant && !runtime->project().hasWidget(QStringLiteral("AiAssistant"))) {
+        // Offline AI data assistant: a dock on the right (apps that place an AI Assistant widget on a form use that instead), opened from the menu bar (Ctrl+Shift+A).
         m_aiDock = new QDockWidget(QStringLiteral("AI Assistant"), this);
         m_aiDock->setObjectName(QStringLiteral("aiDock"));
         m_aiDock->setVisible(false);

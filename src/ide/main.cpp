@@ -183,6 +183,35 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
             save(rw->grab().toImage(), dir, QStringLiteral("macro_after.png"));
             rw->runtime()->showForm(QStringLiteral("Dashboard"));
         }
+        // AI Assistant widget placed on a form: suggested actions, then a report and the red flags
+        if (rw->runtime()->formNames().contains(QStringLiteral("Insights"))) {
+            rw->runtime()->showForm(QStringLiteral("Insights"));
+            QApplication::processEvents();
+            if (AiPanel *p = rw->findChild<AiPanel *>()) {
+                p->setAlertPopups(false);
+                if (g_skipAiModel) {
+                    AiSetup s = p->assistant()->setup();
+                    s.support = AiSetup::NoModel;   // the findings only, without the model's summary
+                    p->assistant()->setSetup(s);
+                }
+                QApplication::processEvents();
+                save(rw->grab().toImage(), dir, QStringLiteral("ai_widget.png"));
+                QList<AiAction> acts = p->assistant()->actions();
+                foreach (const AiAction &a, acts) if (a.kind == QLatin1String("report")) { p->runActionNow(a); break; }
+                QApplication::processEvents();
+                save(rw->grab().toImage(), dir, QStringLiteral("ai_widget_report.png"));
+                p->clearChat();
+                foreach (const AiAction &a, acts) if (a.kind == QLatin1String("redflags")) { p->runActionNow(a); break; }
+                QApplication::processEvents();
+                save(rw->grab().toImage(), dir, QStringLiteral("ai_widget_redflags.png"));
+                p->clearChat();
+                foreach (const AiAction &a, acts) if (a.kind == QLatin1String("top")) { p->runActionNow(a); break; }
+                p->askNow(QStringLiteral("what's the latest news?"));
+                QApplication::processEvents();
+                save(rw->grab().toImage(), dir, QStringLiteral("ai_widget_top.png"));
+            }
+            rw->runtime()->showForm(QStringLiteral("Dashboard"));
+        }
         ReportBuilder r(w.database());
         r.setTitle(QStringLiteral("Data analysis report"));
         r.fullAnalysis(QStringList() << QStringLiteral("Sales"), true);

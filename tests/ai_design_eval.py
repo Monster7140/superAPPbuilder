@@ -20,6 +20,10 @@ cases = [
     ("make the chart a pie chart", ["pie chart"]),
     ("--new", []),
     ("list of sales with a serch box and a filter by prodcut", ["SearchBox:", "ComboBox:", "DataGrid:"]),
+    ("add an AI assistant below the list", ["AiAssistant:"]),
+    # not about designing the app: refused, nothing built
+    ("what's the latest news?", ["OFFTOPIC"]),
+    ("tell me a joke about sales", ["OFFTOPIC"]),
 ]
 requests = [c[0] for c in cases]
 expect = [c[1] for c in cases if c[0] != "--new"]
@@ -34,12 +38,12 @@ if lines:
 ok = p.returncode == 0 and len(lines) == 1 + len([r for r in requests if r != "--new"])
 import re
 for idx, r in enumerate(lines[1:]):
-    text = " ".join(r.get("widgets", []) + r.get("summary", []))
+    text = " ".join(r.get("widgets", []) + r.get("summary", []) + (["OFFTOPIC"] if r.get("offTopic") else []))
     missing = [e for e in (expect[idx] if idx < len(expect) else []) if not re.search(e, text)]
     if missing:
         ok = False
     md += ["## %s" % r["request"], "",
-           "- engine: **%s**, valid: **%s**, %.1f s" % (r.get("engine"), r.get("valid"), r.get("seconds", 0)),
+           "- engine: **%s**, valid: **%s**, refused as off topic: **%s**, %.1f s" % (r.get("engine"), r.get("valid"), bool(r.get("offTopic")), r.get("seconds", 0)),
            "- reply: %s" % r.get("reply")]
     if r.get("note"):
         md.append("- note: %s" % r["note"])
@@ -51,7 +55,7 @@ for idx, r in enumerate(lines[1:]):
         md.append("  - %s" % s)
     md += ["- widgets: %s" % ", ".join(r.get("widgets", []))]
     md += ["- **MISSING: %s**" % ", ".join(missing) if missing else "- has everything asked for", ""]
-    if not r.get("valid") or r.get("engine") != "ai":
+    if not r.get("valid") or (r.get("engine") != "ai" and not r.get("offTopic")):
         ok = False
 md += ["", "stderr (last lines):", "```", "\n".join(p.stderr.decode("utf-8", "replace").splitlines()[-15:]), "```"]
 with open(report, "w", encoding="utf-8") as f:

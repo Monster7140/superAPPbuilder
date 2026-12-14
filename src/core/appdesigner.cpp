@@ -989,8 +989,102 @@ QJsonObject AppPlanner::plan(const QString &request, const QJsonObject &current,
     Planner p(db, project);
     QString r;
     QJsonObject spec = p.plan(request, current, &r, understood);
+    // "add an AI assistant": the offline AI data assistant widget for the app's users
+    static const QRegularExpression aiRe(QStringLiteral("\\b(ai|a\\.i\\.|assistant|assistent|asistant|asisstant|chatbot|copilot)\\b"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression removeRe(QStringLiteral("\\b(remove|delete|drop|without|no)\\b"), QRegularExpression::CaseInsensitiveOption);
+    QString unquoted = request;   // "call it 'Sales AI'" names the form, it does not ask for the assistant
+    unquoted.remove(QRegularExpression(QStringLiteral("'[^']*'|\"[^\"]*\"")));
+    if (aiRe.match(unquoted).hasMatch()) {
+        QJsonObject base = spec.isEmpty() ? current : spec;
+        QJsonArray items = base.value(QStringLiteral("items")).toArray();
+        int at = -1;
+        for (int i = 0; i < items.size(); ++i) {
+            const QJsonObject o = items.at(i).toObject();
+            if (o.value(QStringLiteral("kind")).toString() == QLatin1String("assistant")
+                || o.value(QStringLiteral("type")).toString() == QLatin1String("AiAssistant"))
+                at = i;
+        }
+        // only the assistant asked for on a new form: a heading and the assistant, nothing else
+        static const QRegularExpression otherParts(QStringLiteral("\\b(form|forms|field|fields|box|boxes|grid|list|table|chart|graph|kpi|card|cards|"
+                                                                  "total|totals|dashboard|search|filter|button|buttons|navigator|records?|edit|enter|input)\\b"),
+                                                   QRegularExpression::CaseInsensitiveOption);
+        if (current.isEmpty() && !otherParts.match(unquoted).hasMatch()) {
+            QJsonArray only;
+            QJsonObject h;
+            h[QStringLiteral("kind")] = QStringLiteral("heading");
+            h[QStringLiteral("text")] = QObject::tr("AI assistant");
+            only << h;
+            items = only;
+            at = -1;
+            base[QStringLiteral("title")] = QObject::tr("AI assistant");
+            base[QStringLiteral("mode")] = QStringLiteral("view");
+            spec = QJsonObject();
+        }
+        const bool remove = removeRe.match(request).hasMatch();
+        if (remove && at >= 0) {
+            items.removeAt(at);
+            base[QStringLiteral("items")] = items;
+            spec = base;
+            r = QObject::tr("I removed the AI assistant.");
+        } else if (!remove && at < 0) {
+            QJsonObject it;
+            it[QStringLiteral("kind")] = QStringLiteral("assistant");
+            items << it;
+            base[QStringLiteral("items")] = items;
+            if (base.value(QStringLiteral("title")).toString().isEmpty()) base[QStringLiteral("title")] = QObject::tr("AI assistant");
+            const bool plannerBuilt = !spec.isEmpty() && spec != current;
+            spec = base;
+            r = (plannerBuilt && !r.isEmpty() ? r + QLatin1Char(' ') : QString())
+                + QObject::tr("I added the AI assistant: the app's users can pick an analysis (report, red flags, recommendations) of the app's data "
+                              "or ask about it; it works offline and only on this app's data.");
+        }
+    }
     if (reply) *reply = r;
     return spec;
+}
+
+QString AppPlanner::offTopicReason(const QString &request, const QHash<QString, AiText::Correction> &vocabulary)
+{
+    static QSet<QString> structure, design;
+    if (structure.isEmpty()) {
+        const char *s[] = {"form", "forms", "app", "application", "window", "page", "screen", "dashboard", "button", "buttons", "list", "lists",
+                           "grid", "table", "tables", "chart", "charts", "graph", "graphs", "field", "fields", "box", "boxes", "input", "inputs",
+                           "filter", "filters", "search", "report", "layout", "label", "labels", "title", "column", "columns", "tab", "tabs", "menu",
+                           "kpi", "kpis", "card", "cards", "navigator", "pivot", "tree", "gauge", "calendar", "slider", "dropdown", "combo",
+                           "checkbox", "heading", "image", "picture", "widget", "widgets", "assistant", "ai", "chatbot", "record", "records",
+                           "total", "totals", "pie", "bar", "line", "panel", "section", "toolbar", 0};
+        for (int i = 0; s[i]; ++i) structure.insert(QLatin1String(s[i]));
+        const char *d[] = {"add", "remove", "delete", "change", "make", "show", "hide", "move", "rename", "call", "required", "require", "save",
+                           "edit", "view", "create", "build", "design", "need", "want", "use", "set", "include", "put", "undo", "new", "bigger",
+                           "smaller", "wider", "taller", "larger", "color", "colour", "font", "size", "style", "dark", "light", "top", "bottom",
+                           "left", "right", "above", "below", "under", "next", "sum", "average", "count", "group", "sort", "order", "enter",
+                           "type", "pick", "choose", "select", "display", "keep", "drop", "replace", "swap", "again", "start", "over", "only",
+                           "mandatory", "optional", "click", "open", "close", "export", "import", "print", "clear", "refresh", 0};
+        for (int i = 0; d[i]; ++i) design.insert(QLatin1String(d[i]));
+    }
+    const QStringList ws = AiText::words(request);
+    if (ws.isEmpty()) return QObject::tr("Tell me what the form should do.");
+    bool hasStructure = false, hasDesign = false, hasData = false;
+    foreach (const QString &w, ws) {
+        if (structure.contains(w) || (w.endsWith(QLatin1Char('s')) && structure.contains(w.left(w.size() - 1)))) hasStructure = true;
+        if (design.contains(w)) hasDesign = true;
+        if (vocabulary.contains(w) && vocabulary.value(w).kind != QLatin1String("word")) hasData = true;
+        if (w.size() >= 4 && !hasStructure) {   // "buton", "chrat"
+            foreach (const QString &s, structure)
+                if (s.size() >= 4 && s.at(0) == w.at(0) && AiText::editDistance(w, s) <= 1) { hasStructure = true; break; }
+        }
+    }
+    if (!hasData)
+        foreach (const AiText::Correction &c, AiText::corrections(request, vocabulary))
+            if (c.kind != QLatin1String("word")) hasData = true;
+    const QString subject = AiText::offLimitsSubject(request, vocabulary);
+    // "a label with today's weather": the app has no such data and the assistant has no internet, so it is refused too
+    if (!subject.isEmpty())
+        return QObject::tr("I only design the forms of this app for its own data, so I can't help with \"%1\" or other general topics.").arg(subject);
+    if (!hasStructure && !hasDesign && !hasData)
+        return QObject::tr("I only design the forms of this app (boxes, lists, charts, totals, buttons, the AI assistant) for its data.");
+    return QString();
 }
 
 QStringList AppPlanner::examples(Database *db)
@@ -1157,6 +1251,9 @@ QStringList AppDesigner::complete(QJsonObject &spec, const QJsonObject &draft, c
     auto keyOf = [](const QJsonObject &o) {
         QString k = o.value(QStringLiteral("kind")).toString().toLower();
         if (k == QLatin1String("fields")) k = QStringLiteral("field");
+        if (k == QLatin1String("assistant") || k == QLatin1String("ai") || k == QLatin1String("aiassistant") || k == QLatin1String("chatbot")
+            || o.value(QStringLiteral("type")).toString().compare(QLatin1String("AiAssistant"), Qt::CaseInsensitive) == 0)
+            return QStringLiteral("assistant");
         if (k == QLatin1String("button")) {
             QString a = o.value(QStringLiteral("action")).toString().toLower();
             if (a.isEmpty() || a == QLatin1String("custom") || a == QLatin1String("message")) {
@@ -1177,7 +1274,7 @@ QStringList AppDesigner::complete(QJsonObject &spec, const QJsonObject &draft, c
     QSet<QString> have;
     foreach (const QJsonValue &v, items) have.insert(keyOf(v.toObject()));
     static const char *wanted[] = {"field", "chart", "search", "filter", "kpi", "grid", "calc", "navigator",
-                                   "button:save", "button:delete", "button:export", "button:import", "button:report", 0};
+                                   "button:save", "button:delete", "button:export", "button:import", "button:report", "assistant", 0};
     QSet<QString> want;
     for (int i = 0; wanted[i]; ++i) want.insert(QLatin1String(wanted[i]));
     QSet<QString> missing;
@@ -1206,7 +1303,7 @@ QStringList AppDesigner::complete(QJsonObject &spec, const QJsonObject &draft, c
         items.insert(at, o);
         QString what = k == QLatin1String("field") ? tr("boxes for the columns") : k == QLatin1String("kpi") ? tr("a total card")
                      : k == QLatin1String("grid") ? tr("a list of the records") : k == QLatin1String("calc") ? tr("the calculation")
-                     : k == QLatin1String("navigator") ? tr("record buttons") : k.startsWith(QLatin1String("button:")) ? tr("a %1 button").arg(k.mid(7))
+                     : k == QLatin1String("navigator") ? tr("record buttons") : k == QLatin1String("assistant") ? tr("the AI assistant") : k.startsWith(QLatin1String("button:")) ? tr("a %1 button").arg(k.mid(7))
                      : tr("a %1").arg(k);
         if (!added.contains(what)) added << what;
     }
@@ -1286,6 +1383,17 @@ DesignResult AppDesigner::request(const QString &textIn)
     r.request = text;
     const Project &project = m_project ? *m_project : m_emptyProject;
     if (text.isEmpty()) { r.reply = tr("Tell me what the form should do."); return r; }
+    {
+        static const QHash<QString, AiText::Correction> none;
+        const QString why = AppPlanner::offTopicReason(text, m_db ? catalog().vocabulary : none);
+        if (!why.isEmpty()) {
+            r.offTopic = true;
+            r.engine = QStringLiteral("guard");
+            r.reply = why + QLatin1Char(' ') + tr("Describe a form, for example \"%1\".").arg(AppPlanner::examples(m_db).value(0));
+            r.seconds = timer.elapsed() / 1000.0;
+            return r;
+        }
+    }
 
     QString modelError;
     if (modelAvailable()) {
@@ -1348,6 +1456,14 @@ int aiDesignCommandLine(Database &db, const Project &project, const QStringList 
         o[QStringLiteral("engine")] = r.engine;
         o[QStringLiteral("reply")] = r.reply;
         o[QStringLiteral("seconds")] = r.seconds;
+        if (r.offTopic) {
+            // a refusal is the right answer to a request that is not about the app
+            o[QStringLiteral("offTopic")] = true;
+            o[QStringLiteral("valid")] = true;
+            out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
+            out.flush();
+            continue;
+        }
         if (!r.note.isEmpty()) o[QStringLiteral("note")] = r.note;
         o[QStringLiteral("understood")] = QJsonArray::fromStringList(r.understood);
         o[QStringLiteral("fixes")] = QJsonArray::fromStringList(r.compiled.fixes);
