@@ -145,15 +145,54 @@ qint64 AiSetup::neededRamMB(qint64 modelSizeMB)
     return qMax(modelSizeMB + 2200, qint64(modelSizeMB / 0.4));
 }
 
+int AiSetup::neededCores(qint64 modelSizeMB)
+{
+    // on the CPU every answer reads the whole model once per word: big models need many threads to stay usable
+    if (modelSizeMB > 4000) return 8;   // 7B-9B class
+    if (modelSizeMB > 2000) return 6;   // 3B-4B class
+    return 1;
+}
+
+bool AiSetup::fitsHardware(const AiModelInfo &m, const AiHardware &hw)
+{
+    const qint64 ram = hw.totalRamMB > 0 ? hw.totalRamMB : 8192;
+    return m.needRamMB <= ram && hw.cores >= m.needCores && (!m.needAvx2 || hw.avx2);
+}
+
+// "<name>-00001-of-00003.gguf": one model in several files (GitHub allows 2 GB per release file)
+static const QRegularExpression &splitPattern()
+{
+    static const QRegularExpression re(QStringLiteral("^(.*)-(\\d{5})-of-(\\d{5})\\.gguf$"), QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
 AiModelInfo AiSetup::modelInfo(const QString &ggufPath)
 {
     AiModelInfo m;
     QFileInfo fi(ggufPath);
     if (!fi.exists()) return m;
     m.path = fi.absoluteFilePath();
-    m.sizeMB = fi.size() / 1048576;
+    QString n = fi.fileName();
+    QRegularExpressionMatch split = splitPattern().match(n);
+    if (split.hasMatch()) {
+        const int count = split.captured(3).toInt();
+        for (int i = 1; i <= count; ++i) {
+            QFileInfo part(fi.dir().filePath(QStringLiteral("%1-%2-of-%3.gguf").arg(split.captured(1)).arg(i, 5, 10, QLatin1Char('0'))
+                                                .arg(split.captured(3))));
+            if (!part.isFile()) continue;
+            m.files << part.absoluteFilePath();
+            m.sizeMB += part.size();
+        }
+        m.sizeMB /= 1048576;
+        n = split.captured(1);
+    } else {
+        m.files << m.path;
+        m.sizeMB = fi.size() / 1048576;
+        n = fi.completeBaseName();
+    }
     m.needRamMB = neededRamMB(m.sizeMB);
-    QString n = fi.completeBaseName();
+    m.needCores = neededCores(m.sizeMB);
+    m.needAvx2 = m.sizeMB > 2000;
     n.replace(QRegularExpression(QStringLiteral("[-_.](Q\\d[\\w]*|IQ\\d[\\w]*|F16|BF16|F32)$"), QRegularExpression::CaseInsensitiveOption), QString());
     n.replace(QLatin1Char('_'), QLatin1Char(' '));
     m.name = n;
@@ -186,8 +225,15 @@ AiSetup AiSetup::detect()
         foreach (const QString &f, files) {
             QString base = QFileInfo(f).fileName().toLower();
             if (base.startsWith(QLatin1String("mmproj")) || base.contains(QLatin1String("embed")) || seen.contains(base)) continue;
+            QRegularExpressionMatch split = splitPattern().match(base);
+            if (split.hasMatch() && split.captured(2).toInt() != 1) continue;   // later parts belong to part 1
             seen.insert(base);
-            s.models << modelInfo(f);
+            AiModelInfo m = modelInfo(f);
+            if (split.hasMatch() && m.files.size() != split.captured(3).toInt()) {
+                s.incomplete << QObject::tr("%1 (%2 of %3 parts found)").arg(m.name).arg(m.files.size()).arg(split.captured(3).toInt());
+                continue;
+            }
+            s.models << m;
         }
     }
     std::sort(s.models.begin(), s.models.end(), modelSmaller);
@@ -223,13 +269,19 @@ void AiSetup::choose(AiSetup &s)
     s.model = AiModelInfo();
     const QString pref = preferredModel();
     if (!pref.isEmpty()) {
+        // the user's own pick only needs the memory: they may accept slower answers
         foreach (const AiModelInfo &m, s.models)
             if (QFileInfo(m.path) == QFileInfo(pref) && m.needRamMB <= ram) s.model = m;
     }
     if (!s.model.isValid()) {
-        // the biggest (= smartest) model that fits this PC comfortably
+        // the biggest (= smartest) model this PC runs comfortably: enough memory, and for 4B/9B models enough CPU threads
         foreach (const AiModelInfo &m, s.models)
-            if (m.needRamMB <= ram) s.model = m;
+            if (fitsHardware(m, s.hw)) s.model = m;
+    }
+    if (!s.model.isValid()) {
+        // nothing fits every rule: the smallest one that fits the memory still works, slowly
+        foreach (const AiModelInfo &m, s.models)
+            if (m.needRamMB <= ram) { s.model = m; break; }
     }
     if (!s.model.isValid()) {
         s.support = TooWeak;
@@ -242,6 +294,7 @@ void AiSetup::choose(AiSetup &s)
     if (!s.hw.avx2) slow << QObject::tr("the CPU has no AVX2");
     if (s.hw.cores < 4) slow << QObject::tr("only %1 CPU threads").arg(s.hw.cores);
     if (ram < 6000) slow << QObject::tr("only %1 GB RAM").arg(gb);
+    if (s.hw.cores < s.model.needCores) slow << QObject::tr("%1 wants %2 CPU threads").arg(s.model.name).arg(s.model.needCores);
     if (!slow.isEmpty()) {
         s.support = Slow;
         s.message = QObject::tr("AI assistant available with %1, but answers may be slow on this PC (%2).").arg(s.model.name, slow.join(QStringLiteral(", ")));
@@ -249,6 +302,8 @@ void AiSetup::choose(AiSetup &s)
         s.support = Ready;
         s.message = QObject::tr("AI assistant ready: %1, running offline on this PC.").arg(s.model.name);
     }
+    if (!s.incomplete.isEmpty())
+        s.message += QLatin1Char(' ') + QObject::tr("Not used because parts are missing in the models folder: %1.").arg(s.incomplete.join(QStringLiteral(", ")));
 }
 
 // ---------------------------------------------------------------- engine

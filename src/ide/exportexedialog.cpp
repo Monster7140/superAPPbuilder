@@ -84,26 +84,59 @@ static bool copyRecursively(const QString &src, const QString &dst, QStringList 
     return true;
 }
 
+// What an exported app gets: the engine, the smallest model (runs on any PC that can run AI at all) and the model
+// this PC uses, if bigger. Other big models stay out, so an export is not many gigabytes bigger than needed.
+static QStringList aiPackFiles(QString *srcDir)
+{
+    QStringList out;
+    const QString src = AiSetup::aiPackDir();
+    if (srcDir) *srcDir = src;
+    if (src.isEmpty()) return out;
+    QDirIterator it(src, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString f = it.next();
+        if (!f.endsWith(QLatin1String(".gguf"), Qt::CaseInsensitive)) out << f;
+    }
+    AiSetup s = AiSetup::detect();
+    QList<AiModelInfo> take;
+    if (!s.models.isEmpty()) take << s.models.first();
+    if (s.model.isValid() && s.model.path != s.models.value(0).path) take << s.model;
+    foreach (const AiModelInfo &m, take) out << m.files;
+    return out;
+}
+
 qint64 ExportExeDialog::aiPackSizeMB()
 {
-    const QString dir = AiSetup::aiPackDir();
-    if (dir.isEmpty()) return 0;
     qint64 total = 0;
-    QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) { it.next(); total += it.fileInfo().size(); }
+    foreach (const QString &f, aiPackFiles(0)) total += QFileInfo(f).size();
     return total / 1048576;
 }
 
 bool ExportExeDialog::copyAiPack(const QString &outDir, QStringList *log)
 {
-    const QString src = AiSetup::aiPackDir();
+    QString src;
+    const QStringList files = aiPackFiles(&src);
     if (src.isEmpty()) {
         if (log) *log << QObject::tr("AI assistant not included: no AI pack (ai\\llama-server and ai\\models\\*.gguf) next to the builder.");
         return false;
     }
     const QString dst = QDir(outDir).filePath(QStringLiteral("ai"));
     if (QDir(src) == QDir(dst)) return true;
-    copyRecursively(src, dst, log);
+    int n = 0;
+    QStringList models;
+    foreach (const QString &f, files) {
+        const bool model = f.endsWith(QLatin1String(".gguf"), Qt::CaseInsensitive);
+        // models always go to ai/models (the chosen one may come from the shared folder of this PC)
+        const QString target = model ? QDir(dst).filePath(QStringLiteral("models/") + QFileInfo(f).fileName()) : QDir(dst).filePath(QDir(src).relativeFilePath(f));
+        QDir().mkpath(QFileInfo(target).absolutePath());
+        if (QFileInfo(target).size() != QFileInfo(f).size() || !QFileInfo::exists(target)) {
+            QFile::remove(target);
+            if (!QFile::copy(f, target)) continue;
+        }
+        ++n;
+        if (model) models << QFileInfo(f).fileName();
+    }
+    if (log) *log << QObject::tr("Copied %1 file(s) from %2 (models: %3)").arg(n).arg(QDir::toNativeSeparators(src), models.join(QStringLiteral(", ")));
 #ifdef Q_OS_WIN
     // kept out of sight: users see just the program, the AI files sit in a hidden folder beside it
     SetFileAttributesW(reinterpret_cast<const wchar_t *>(QDir::toNativeSeparators(dst).utf16()), FILE_ATTRIBUTE_HIDDEN);

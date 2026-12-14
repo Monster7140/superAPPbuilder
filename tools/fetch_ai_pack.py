@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
-"""Downloads the offline AI pack: llama.cpp's llama-server and a small GGUF model.
+"""Puts the offline AI pack together from this repository's "ai-pack" GitHub release (or a local copy of it).
 
-    python tools/fetch_ai_pack.py --platform win|linux --out dist/ai
+    python tools/fetch_ai_pack.py --platform win --out dist/ai                     # engine + the 2B model
+    python tools/fetch_ai_pack.py --platform win --out dist/ai --models 2B,4B,9B   # stronger models too
+    python tools/fetch_ai_pack.py --platform win --out dist/ai --python dist/python
+    python tools/fetch_ai_pack.py --platform win --out dist/ai --files D:/ai-pack --offline   # no internet at all
+
+The release files are kept in --files (default: ai-pack-files). Files already there are checked
+(SHA-256) and reused, so after one run, or after copying the release files there by hand (USB stick),
+everything works with no internet; --offline makes sure nothing is downloaded. Only github.com is
+ever contacted: the release itself is filled once by tools/mirror_ai_pack.py.
 
 Layout written to --out (the app finds it as the "ai" folder next to the program):
     llama-server(.exe) + its libraries
-    models/<model>.gguf
+    models/<model>.gguf   (big models as <model>-00001-of-0000N.gguf parts; the app joins them)
     AI-PACK.txt (versions and licenses)
 
-Run once on a PC with internet (or in CI); after that everything works offline.
-Environment: GITHUB_TOKEN (optional, avoids API rate limits), AI_MODEL_REPOS (comma-separated
-Hugging Face repos to try first), AI_MODEL_QUANT (default Q4_K_M), LLAMA_CPP_TAG (default: latest).
+Environment: AI_PACK_REPO (default: GITHUB_REPOSITORY, else monster7140/superappbuilder),
+AI_PACK_TAG (default ai-pack).
 """
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -25,43 +33,17 @@ import time
 import urllib.request
 import zipfile
 
-# Smallest models that still write correct SQL, best first (all Apache 2.0).
-DEFAULT_MODELS = [
-    "unsloth/Qwen3.5-2B-GGUF",
-    "Qwen/Qwen3.5-2B-GGUF",
-    "lmstudio-community/Qwen3.5-2B-GGUF",
-    "bartowski/Qwen_Qwen3.5-2B-GGUF",
-    "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
-    "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-]
 
-
-def request(url, accept=None):
-    headers = {"User-Agent": "sgab-ai-pack"}
-    if accept:
-        headers["Accept"] = accept
-    tok = os.environ.get("GITHUB_TOKEN")
-    if tok and "api.github.com" in url:
-        headers["Authorization"] = "Bearer " + tok
-    return urllib.request.Request(url, headers=headers)
-
-
-def get_json(url):
-    for attempt in range(4):
-        try:
-            with urllib.request.urlopen(request(url, "application/json"), timeout=60) as r:
-                return json.load(r)
-        except Exception as e:  # noqa: BLE001
-            if attempt == 3:
-                raise
-            print("retry", url, e)
-            time.sleep(3 * (attempt + 1))
+def release_url(name):
+    repo = os.environ.get("AI_PACK_REPO") or os.environ.get("GITHUB_REPOSITORY") or "monster7140/superappbuilder"
+    return "https://github.com/%s/releases/download/%s/%s" % (repo, os.environ.get("AI_PACK_TAG", "ai-pack"), name)
 
 
 def download(url, path):
-    for attempt in range(4):
+    for attempt in range(5):
         try:
-            with urllib.request.urlopen(request(url), timeout=120) as r, open(path + ".part", "wb") as f:
+            req = urllib.request.Request(url, headers={"User-Agent": "sgab-ai-pack"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(path + ".part", "wb") as f:
                 total = int(r.headers.get("Content-Length") or 0)
                 done, last = 0, 0
                 while True:
@@ -70,58 +52,80 @@ def download(url, path):
                         break
                     f.write(chunk)
                     done += len(chunk)
-                    if done - last > 100 << 20:
+                    if done - last > 500 << 20:
                         last = done
                         print("  %d / %d MB" % (done >> 20, total >> 20), flush=True)
             os.replace(path + ".part", path)
             return
         except Exception as e:  # noqa: BLE001
-            if attempt == 3:
+            if attempt == 4:
                 raise
-            print("retry", url, e)
+            print("retry", url, e, flush=True)
             time.sleep(5 * (attempt + 1))
 
 
-def fetch_engine(platform, out):
-    tag = os.environ.get("LLAMA_CPP_TAG")
-    if platform == "win":
-        wanted = ["-bin-win-vulkan-x64.zip", "-bin-win-cpu-x64.zip"]
-    else:
-        wanted = ["-bin-ubuntu-x64.tar.gz", "-bin-ubuntu-x64.zip", "-bin-ubuntu-vulkan-x64.tar.gz", "-bin-ubuntu-vulkan-x64.zip"]
-    if tag:
-        releases = [get_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/" + tag)]
-    else:
-        # newest release that carries prebuilt binaries for this platform
-        releases = get_json("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=40")
-    rel, asset = None, None
-    for r in releases:
-        for w in wanted:
-            asset = next((a for a in r.get("assets", []) if a["name"].endswith(w) and a["name"].startswith("llama-")), None)
-            if asset:
-                break
-        if asset:
-            rel = r
-            break
-    if not asset:
-        sys.exit("no llama.cpp asset for %s; newest releases: %s" % (
-            platform, [(r["tag_name"], [a["name"] for a in r.get("assets", [])][:6]) for r in releases[:5]]))
-    print("llama.cpp", rel["tag_name"], asset["name"], asset["size"] >> 20, "MB")
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class Files:
+    """The release files in a local folder; missing ones come from GitHub unless offline."""
+
+    def __init__(self, folder, offline):
+        self.folder = folder
+        self.offline = offline
+        os.makedirs(folder, exist_ok=True)
+
+    def get(self, name, expect=None):
+        path = os.path.join(self.folder, name)
+        if os.path.exists(path) and expect:
+            if os.path.getsize(path) == expect["size"] and sha256(path) == expect["sha256"]:
+                return path
+            print("damaged or old copy, fetching again:", name)
+            os.remove(path)
+        elif os.path.exists(path):
+            return path
+        if self.offline:
+            sys.exit("%s is missing in %s (offline: nothing is downloaded). Copy it from %s" % (name, self.folder, release_url(name)))
+        print("download", name, flush=True)
+        download(release_url(name), path)
+        if expect and (os.path.getsize(path) != expect["size"] or sha256(path) != expect["sha256"]):
+            os.remove(path)
+            sys.exit("%s does not match its SHA-256 in the pack list" % name)
+        return path
+
+    def pack(self, item):
+        name = "pack-%s.json" % item
+        if not self.offline and os.path.exists(os.path.join(self.folder, name)):
+            # the list is tiny: refresh it, so a re-mirrored release is picked up
+            try:
+                download(release_url(name), os.path.join(self.folder, name))
+            except Exception as e:  # noqa: BLE001
+                print("keeping the local", name, "(", e, ")")
+        with io.open(self.get(name), encoding="utf-8") as f:
+            return json.load(f)
+
+
+def install_engine(files, platform, out):
+    pack = files.pack("engine")
+    entry = next((f for f in pack["files"] if f.get("kind") == "engine" and f.get("platform") == platform), None)
+    if not entry:
+        sys.exit("the AI pack has no engine for " + platform)
+    arc = files.get(entry["name"], entry)
     tmp = tempfile.mkdtemp()
-    arc = os.path.join(tmp, asset["name"])
-    download(asset["browser_download_url"], arc)
     ex = os.path.join(tmp, "x")
     if arc.endswith(".zip"):
         zipfile.ZipFile(arc).extractall(ex)
     else:
         tarfile.open(arc).extractall(ex)
     exe = "llama-server.exe" if platform == "win" else "llama-server"
-    server_dir = None
-    for root, _, files in os.walk(ex):
-        if exe in files:
-            server_dir = root
-            break
+    server_dir = next((root for root, _, names in os.walk(ex) if exe in names), None)
     if not server_dir:
-        sys.exit("llama-server not found in " + asset["name"])
+        sys.exit("llama-server not found in " + entry["name"])
     os.makedirs(out, exist_ok=True)
     keep = 0
     for f in os.listdir(server_dir):
@@ -131,67 +135,77 @@ def fetch_engine(platform, out):
         lib = f.endswith(".dll") or ".so" in f or f.endswith(".dylib")
         if f == exe or lib or f.upper().startswith("LICENSE"):
             dst = os.path.join(out, f)
+            if os.path.lexists(dst):
+                os.remove(dst)
             if os.path.islink(p):
-                if os.path.lexists(dst):
-                    os.remove(dst)
                 os.symlink(os.readlink(p), dst)
             else:
                 shutil.copy2(p, dst)
             keep += 1
     os.chmod(os.path.join(out, exe), os.stat(os.path.join(out, exe)).st_mode | stat.S_IEXEC)
-    for root, _, files in os.walk(ex):
-        for f in files:
+    for root, _, names in os.walk(ex):
+        for f in names:
             if f.upper().startswith("LICENSE") and not os.path.exists(os.path.join(out, "LICENSE-llama.cpp.txt")):
                 shutil.copy2(os.path.join(root, f), os.path.join(out, "LICENSE-llama.cpp.txt"))
     shutil.rmtree(tmp, ignore_errors=True)
-    print("engine: %d files in %s" % (keep, out))
-    return rel["tag_name"]
+    print("engine: llama.cpp %s, %d files in %s" % (pack["llama_cpp"], keep, out))
+    return pack
 
 
-def fetch_model(out):
-    quant = os.environ.get("AI_MODEL_QUANT", "Q4_K_M").lower()
-    repos = [r.strip() for r in os.environ.get("AI_MODEL_REPOS", "").split(",") if r.strip()] + DEFAULT_MODELS
+def install_python(files, dst):
+    pack = files.pack("engine")
+    entry = next((f for f in pack["files"] if f.get("kind") == "python"), None)
+    if not entry:
+        sys.exit("the AI pack has no portable Python")
+    zipfile.ZipFile(files.get(entry["name"], entry)).extractall(dst)
+    print("python:", entry["name"], "->", dst)
+
+
+def place(src, dst):
+    if os.path.exists(dst) and os.path.getsize(dst) == os.path.getsize(src):
+        return
+    if os.path.exists(dst):
+        os.remove(dst)
+    try:
+        os.link(src, dst)   # same disk: no second copy of gigabytes
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def install_model(files, tier, out):
+    pack = files.pack("model-" + tier)
     models = os.path.join(out, "models")
     os.makedirs(models, exist_ok=True)
-    for repo in repos:
-        try:
-            info = get_json("https://huggingface.co/api/models/" + repo)
-        except Exception as e:  # noqa: BLE001
-            print("skip", repo, e)
-            continue
-        files = [s["rfilename"] for s in info.get("siblings", [])]
-        ggufs = [f for f in files if f.lower().endswith(".gguf") and "mmproj" not in f.lower() and "/" not in f]
-        pick = next((f for f in ggufs if quant in f.lower()), None)
-        if not pick:
-            print("skip", repo, "no", quant, "file among", ggufs[:8])
-            continue
-        dst = os.path.join(models, pick)
-        if not os.path.exists(dst):
-            print("model", repo, pick)
-            download("https://huggingface.co/%s/resolve/main/%s" % (repo, pick), dst)
-        else:
-            print("model already there:", dst)
-        return repo, pick
-    sys.exit("no model could be downloaded from: " + ", ".join(repos))
+    for entry in pack["files"]:
+        place(files.get(entry["name"], entry), os.path.join(models, entry["name"]))
+    mb = sum(f["size"] for f in pack["files"]) >> 20
+    print("model %s: %s, %d MB in %d file(s)" % (tier, pack["model"], mb, len(pack["files"])))
+    return pack
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", choices=["win", "linux"], required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--skip-engine", action="store_true")
+    ap.add_argument("--out", required=True, help="the ai folder to fill")
+    ap.add_argument("--models", default="2B", help="comma-separated tiers: 2B, 4B, 9B (default 2B)")
+    ap.add_argument("--files", default="ai-pack-files", help="local copy of the release files (reused, filled when missing)")
+    ap.add_argument("--offline", action="store_true", help="never download; every file must already be in --files")
+    ap.add_argument("--python", help="also unpack the portable Windows Python into this folder")
     a = ap.parse_args()
-    tag = "existing"
-    exe = "llama-server.exe" if a.platform == "win" else "llama-server"
-    if not a.skip_engine or not os.path.exists(os.path.join(a.out, exe)):
-        tag = fetch_engine(a.platform, a.out)
-    repo, model = fetch_model(a.out)
+    files = Files(a.files, a.offline)
+    engine = install_engine(files, a.platform, a.out)
+    if a.python:
+        install_python(files, a.python)
+    lines = []
+    for tier in [t.strip().upper() for t in a.models.split(",") if t.strip()]:
+        p = install_model(files, tier, a.out)
+        lines.append("Model %s: %s from %s (%s)" % (tier, p["model"], p["source"], p["license"]))
     with io.open(os.path.join(a.out, "AI-PACK.txt"), "w", encoding="utf-8") as f:
         f.write("Offline AI pack for Super GUI App Builder\n\n"
-                "Engine: llama.cpp llama-server %s (MIT license, https://github.com/ggml-org/llama.cpp)\n"
-                "Model: %s from https://huggingface.co/%s (Apache 2.0 license)\n\n"
-                "Put more .gguf models in the models folder; the app uses the biggest one that fits the PC's memory.\n"
-                % (tag, model, repo))
+                "Engine: llama.cpp llama-server %s (MIT license, https://github.com/ggml-org/llama.cpp)\n%s\n\n"
+                "More models: %s\n"
+                "Put every file of a model in the models folder; the app uses the best one this PC can run.\n"
+                % (engine["llama_cpp"], "\n".join(lines), release_url("").rsplit("/download/", 1)[0] + "/tag/" + os.environ.get("AI_PACK_TAG", "ai-pack")))
     print("AI pack ready in", a.out)
 
 
