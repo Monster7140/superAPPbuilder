@@ -227,6 +227,8 @@ jobs:
           if (!(Test-Path $aiShot)) { throw "no screenshot of the exported app with the AI assistant" }
           if (!(Test-Path $aiWidgetShot)) { throw "no screenshot of the exported app's AI Assistant widget" }
           Copy-Item out/SalesManager.exe SalesManager-example-single-file.exe
+          # the full example app (dashboard, team, record editor, reports, sheets and VBA macros, AI insights) as one .exe
+          Copy-Item out/SalesManager.exe SalesManager-LLM-edition-full-example.exe
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
           # where users put models they download from the ai-pack release
           Set-Content -Path dist/ai/models/PUT-MODELS-HERE.txt -Value "Put .gguf model files here (all parts of a split model). Download them from https://github.com/$env:GITHUB_REPOSITORY/releases/tag/ai-pack (2B: any PC with 4 GB RAM, 4B: 8 GB RAM, 9B: 16 GB RAM and 8+ CPU threads). The app picks the best model this PC can run."
@@ -250,6 +252,7 @@ jobs:
           path: |
             SuperGUIAppBuilder-Qt5.9-windows-x64.zip
             SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip
+            SalesManager-LLM-edition-full-example.exe
             SalesManager-example-windows-x64.zip
             SalesManager-example-single-file.exe
 
@@ -367,6 +370,8 @@ jobs:
           $env:LOCALAPPDATA = $saved.LOCALAPPDATA
           if ($ok -ne 0) { throw "the exported app's built-in AI assistant missed a question on the clean PC" }
           if (!(Test-Path $shot)) { throw "no screenshot of the exported app" }
+          # the full example app built with this edition, as one .exe (its AI assistant is the built-in engine)
+          Copy-Item out/SalesManager.exe SalesManager-NoLLM-edition-full-example.exe
           7z a -tzip -mx=5 SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip ./dist/* | Select-Object -Last 3
           Get-Item SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip | Format-Table Name, Length | Out-Host
       - uses: actions/upload-artifact@v4
@@ -378,7 +383,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-nollm-zip
-          path: SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip
+          path: |
+            SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip
+            SalesManager-NoLLM-edition-full-example.exe
 
   release:
     name: Publish Windows download
@@ -399,6 +406,6 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full LLM edition with the 2B model included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
-            art/windows-zips/*.zip art/windows-zips/*.exe art/windows-nollm-zip/*.zip \
+            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full example app as one .exe per edition: SalesManager-LLM-edition-full-example.exe and SalesManager-NoLLM-edition-full-example.exe (copy anywhere and start). Full LLM edition with the 2B model included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
+            art/windows-zips/*.zip art/windows-zips/*.exe art/windows-nollm-zip/*.zip art/windows-nollm-zip/*.exe \
             art/screenshots-windows/*.png art/screenshots-windows/*.md art/screenshots-windows-nollm/*.png art/screenshots-windows-nollm/*.md
