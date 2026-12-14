@@ -6,6 +6,7 @@
 // When the model is available it only writes a short summary of the findings, and every number in
 // that summary is checked against the findings before it is shown.
 #include "aiassistant.h"
+#include "compat.h"
 #include "theme.h"
 
 #include <QElapsedTimer>
@@ -35,6 +36,13 @@ QString pct(double part, double whole)
     const double p = 100.0 * part / whole;
     if (p != 0 && std::fabs(p) < 1) return QString::number(p, 'f', 1) + QLatin1Char('%');
     return QString::number(qRound(p)) + QLatin1Char('%');
+}
+// "down 73%" / "up 12%": a change said plainly, so a summary cannot turn "27% of" into "a 27% drop"
+QString change(double from, double to)
+{
+    if (from == 0) return QString();
+    const int p = qRound(100.0 * (to - from) / std::fabs(from));
+    return p < 0 ? QObject::tr("down %1%").arg(-p) : p > 0 ? QObject::tr("up %1%").arg(p) : QObject::tr("unchanged");
 }
 QString esc(const QString &s) { return s.toHtmlEscaped(); }
 
@@ -368,8 +376,8 @@ const QList<AiFinding> &AiAssistant::findings(const QString &table)
                 const int lastDay = db.scalar(QStringLiteral("SELECT CAST(strftime('%d', MAX(date(%1))) AS INTEGER) FROM %2").arg(q(p.date), t)).toInt();
                 const bool partial = lastDay > 0 && lastDay < 20;
                 add(partial ? 1 : (b < 0.5 * a ? 3 : 2), tr("Trend"), p.measure,
-                    tr("%1 fell from %2 in %3 to %4 in %5 (%6 of the month before)%7.")
-                        .arg(pretty(p.measure), num(a), prev.value(0).toString(), num(b), last.value(0).toString(), pct(b, a),
+                    tr("%1 dropped %2 in %3: from %4 in %5 to %6%7.")
+                        .arg(pretty(p.measure), change(a, b).replace(QObject::tr("down "), QString()), last.value(0).toString(), num(a), prev.value(0).toString(), num(b),
                              partial ? tr("; the data of %1 may not be complete yet").arg(last.value(0).toString()) : QString()),
                     tr("Check what changed in %1.").arg(last.value(0).toString()));
             }
@@ -504,7 +512,28 @@ AiAction AiAssistant::actionFor(const QString &questionIn)
     AiAction none;
     if (!m_db || !m_db->isOpen()) return none;
     const AiCatalog &cat = catalog();
-    const QString question = AiText::applyCorrections(questionIn, AiText::corrections(questionIn, cat.vocabulary)).toLower();
+    QString question = AiText::applyCorrections(questionIn, AiText::corrections(questionIn, cat.vocabulary)).toLower();
+    {
+        // misspelled action words: "critcal isues", "reccomendations", "trnds"
+        static const char *kw[] = {"critical", "issues", "issue", "problems", "problem", "errors", "mistakes", "recommendations", "recommend",
+                                   "suggestions", "report", "overview", "summary", "summarize", "flags", "trends", "trend", "performers",
+                                   "performer", "underperforming", "urgent", "serious", "risks", 0};
+        QStringList out;
+        foreach (const QString &w, AiText::words(question)) {
+            QString best = w;
+            if (w.size() >= 4 && !cat.vocabulary.contains(w)) {
+                int bestD = w.size() <= 5 ? 2 : 3;
+                for (int i = 0; kw[i]; ++i) {
+                    const QString k = QLatin1String(kw[i]);
+                    if (k.at(0) != w.at(0)) continue;
+                    const int d = AiText::editDistance(w, k);
+                    if (d < bestD && d <= qMax(1, k.size() / 4)) { bestD = d; best = k; }
+                }
+            }
+            out << best;
+        }
+        question = out.join(QLatin1Char(' '));
+    }
     struct Rule { const char *re; const char *kind; };
     static const Rule rules[] = {
         {"red.?flags?|warning signs?|\\brisks?\\b|anything (wrong|odd|strange|suspicious)", "redflags"},
@@ -766,7 +795,7 @@ AiAnswer AiAssistant::runActionInner(const AiAction &actionIn)
         items << tr("Weakest month: %1 with %2 %3.").arg(r.rows.at(worst).value(0).toString(), num(r.rows.at(worst).value(1).toDouble()), m);
         const double fv = first.value(1).toDouble(), lv = last.value(1).toDouble();
         if (r.rows.size() >= 2 && fv > 0)
-            items << tr("%1 went from %2 in %3 to %4 in %5 (%6 of the first month).").arg(m, num(fv), first.value(0).toString(), num(lv), last.value(0).toString(), pct(lv, fv));
+            items << tr("From the first to the last month %1 went %2: from %3 in %4 to %5 in %6.").arg(m, change(fv, lv), num(fv), first.value(0).toString(), num(lv), last.value(0).toString());
         if (r.rows.size() >= 6) {
             const int h = r.rows.size() / 2;
             double a1 = 0, a2 = 0;
@@ -774,8 +803,8 @@ AiAnswer AiAssistant::runActionInner(const AiAction &actionIn)
             for (int i = r.rows.size() - h; i < r.rows.size(); ++i) a2 += r.rows.at(i).value(1).toDouble();
             a1 = QString::number(a1, 'f', 2).toDouble();
             a2 = QString::number(a2, 'f', 2).toDouble();
-            items << tr("The last %1 months brought %2, the first %1 months %3: %4.")
-                         .arg(h).arg(num(a2), num(a1), a2 >= a1 ? tr("growing") : tr("shrinking"));
+            items << tr("The last %1 months brought %2 and the first %1 months %3, so the second half is %4 on the first.")
+                         .arg(h).arg(num(a2), num(a1), change(a1, a2));
         }
         rep.bullets(items);
         foreach (const AiFinding &f, fs) if (f.area == tr("Trend")) shown << f;
@@ -849,8 +878,8 @@ AiAnswer AiAssistant::runActionInner(const AiAction &actionIn)
             foreach (const QVariantList &row, r.rows) total += row.value(1).toDouble();
             if (gi == 0) rep.heading(tr("Best and worst"));
             const QString g = pretty(p.groups.at(gi)), m = pretty(p.measure);
-            rep.bullets(QStringList() << tr("Highest %1 per %2: '%3' with %4 (%5 of the total).").arg(m, g, r.rows.first().value(0).toString(), num(r.rows.first().value(1).toDouble()), pct(r.rows.first().value(1).toDouble(), total))
-                                      << tr("Lowest %1 per %2: '%3' with %4 (%5 of the total).").arg(m, g, r.rows.last().value(0).toString(), num(r.rows.last().value(1).toDouble()), pct(r.rows.last().value(1).toDouble(), total)));
+            rep.bullets(QStringList() << tr("Highest total %1 per %2: '%3' with %4 (%5 of the total).").arg(m, g, r.rows.first().value(0).toString(), num(r.rows.first().value(1).toDouble()), pct(r.rows.first().value(1).toDouble(), total))
+                                      << tr("Lowest total %1 per %2: '%3' with %4 (%5 of the total).").arg(m, g, r.rows.last().value(0).toString(), num(r.rows.last().value(1).toDouble()), pct(r.rows.last().value(1).toDouble(), total)));
             kpis.rows << (QVariantList() << tr("Best %1").arg(g) << QStringLiteral("%1 (%2)").arg(r.rows.first().value(0).toString(), num(r.rows.first().value(1).toDouble())));
             kpis.rows << (QVariantList() << tr("Weakest %1").arg(g) << QStringLiteral("%1 (%2)").arg(r.rows.last().value(0).toString(), num(r.rows.last().value(1).toDouble())));
         }
@@ -901,8 +930,14 @@ AiAnswer AiAssistant::runActionInner(const AiAction &actionIn)
         }
     QStringList bad;
     QString head;
-    if (!summary.trimmed().isEmpty() && AiText::numbersGrounded(summary, allowed, &bad)) {
-        head = summary.trimmed();
+    QString shortSummary = summary.simplified();
+    {
+        // at most three sentences: the findings below carry the details
+        const QStringList parts = shortSummary.split(QRegularExpression(QStringLiteral("(?<=[.!?])\\s+(?=[A-Z'\"(])")), SGAB_SKIP_EMPTY);
+        if (parts.size() > 3) shortSummary = QStringList(parts.mid(0, 3)).join(QLatin1Char(' '));
+    }
+    if (!shortSummary.isEmpty() && AiText::numbersGrounded(summary, allowed, &bad)) {
+        head = shortSummary;
     } else if (!bad.isEmpty()) {
         a.note = tr("The AI summary used numbers that are not in the findings (%1), so only the findings are shown.").arg(bad.join(QStringLiteral(", ")));
     }

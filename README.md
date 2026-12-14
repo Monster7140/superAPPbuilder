@@ -80,9 +80,35 @@ Nothing in the builder or in exported apps uses the network:
 
 ## Offline AI data assistant
 
-Ask questions about the imported Excel data in plain words, spelling mistakes included: *"totl amout by regoin"*, *"whcih prodcut sold the most units in the est?"*, *"analyse the sales tabel and give recomendations"*. The assistant is in the builder (**AI Assistant** tab, Ctrl+3) and in every exported app (**AI Assistant** in the menu bar, Ctrl+Shift+A).
+Ask questions about the imported Excel data in plain words, spelling mistakes included: *"totl amout by regoin"*, *"whcih prodcut sold the most units in the est?"*, *"analyse the sales tabel and give recomendations"*. The assistant is in the builder (**AI Assistant** tab, Ctrl+3) and in exported apps, as the **AI Assistant widget** placed on a form (see below) or in the menu bar (Ctrl+Shift+A).
 
 ![AI assistant](docs/screenshots/ai_assistant.png)
+
+### Suggested actions: no typing needed
+
+Users of an app often do not know what to ask. The assistant looks at the data first and offers **ready-made analyses as buttons** (and as links in the chat), so the user just picks one:
+
+| Action | What it gives |
+|---|---|
+| **Analysis report** | Overview (rows, date range, totals), best and worst per group, best and weakest month, red flags and the top recommendations. *Open as a printable report* turns it into a report window (print, PDF, HTML). |
+| **Find red flags** | Everything that looks wrong or risky, most serious first: rows below target, bad statuses, a drop in the last month, a group far below the average, one group carrying most of the total, duplicates, missing values, names written in different ways ('East' / 'east '), numbers stored as text, negative values, unusual values, dates in the future or not valid. Each one is marked **Critical**, **Warning** or **Info** with what to do about it. |
+| **Critical issues** | Only the critical red flags (or, when there are none, the warnings worth checking). |
+| **Recommendations** | What to do next, most important first, from the red flags plus the best and weakest performer and the best month. |
+| **Top / Bottom performers** | Ranking of the people (sales reps, employees), customers or products by the main number column, with share of total, rows and average. |
+| **Trends** | The main number per month: best and weakest month, first vs last month, first half vs second half, and any sudden drop. |
+| **Issues in &lt;column&gt;** | The problems of one column and the rows behind them (offered for the columns that have problems). |
+
+Every finding is **computed with SQL queries and the analyzer**, so the actions also work on PCs without the AI pack. When the model is available it adds a two- or three-sentence summary at the top, and every number in that summary is checked against the findings (a summary with an invented number is dropped). After each result the assistant suggests what to look at next. Typed requests that mean an action (*"find red flags"*, *"any critcal isues?"*, *"who are the top performers"*, *"problems in regoin"*) run the same action.
+
+![AI Assistant widget](docs/screenshots/ai_widget_report.png)
+
+### The AI Assistant widget: you decide which apps have it
+
+**AI Assistant** is a widget in the designer's *Data* palette. Drop it on any form (or ask the AI designer: *"add an AI assistant"*) and the exported app gets the assistant there, as a normal part of the app's design. Its settings: `title`, `dataTables` (the tables it may use; empty = the tables the app's forms and scripts use) and `showResultTable`. It only sees the app's own data range, so an app about customers is never answered from other tables of the database. Exporting a project that has the widget includes the AI pack automatically. Apps without the widget can still offer the assistant from the menu bar (*Project settings > Add an "AI Assistant" menu*). The example app has it on its *AI insights* tab.
+
+### Only its own field
+
+Both AIs refuse anything outside their job, before the model is even asked: news, weather, politics, sports, celebrities, social media, jokes, poems, recipes, crypto prices, translation, homework, chit-chat. The data assistant answers only about the app's data; the AI designer only designs the app's forms. A word that the data itself uses (a "Weather" column) is allowed.
 
 How it works:
 
@@ -127,7 +153,7 @@ The folder is also found in `SGAB_AI_DIR` and in `%LOCALAPPDATA%\SuperGUIAppBuil
 4. **Run** (F5), then **Check** (Ctrl+Shift+B) if something is wrong.
 5. **Export** (Ctrl+E) to get a stand-alone program.
 
-Open **File → Open example → sales_manager.sgab** to explore a complete app. It has four forms (dashboard, record editor, reports, and sheets and macros) and modules in all six languages. The buttons are named by what they do; hover over one to see which module and language runs it.
+Open **File → Open example → sales_manager.sgab** to explore a complete app. It has five forms (dashboard, record editor, reports, sheets and macros, and AI insights with the AI Assistant widget) and modules in all six languages. The buttons are named by what they do; hover over one to see which module and language runs it.
 
 ### The same handler in each language
 

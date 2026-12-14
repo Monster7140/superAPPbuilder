@@ -1562,7 +1562,7 @@ QStringList AiAssistant::suggestions()
     return out.mid(0, 4);
 }
 
-int aiCommandLine(Database &db, const QStringList &questions)
+int aiCommandLine(Database &db, const QStringList &questions, const QStringList &scope)
 {
     QTextStream out(stdout);
     AiSetup setup = AiSetup::detect();
@@ -1581,6 +1581,7 @@ int aiCommandLine(Database &db, const QStringList &questions)
     if (questions.isEmpty()) return setup.usable() ? 0 : 1;
     AiAssistant ai(&db);
     ai.setSetup(setup);
+    ai.setScope(scope);
     int failures = 0;
     foreach (const QString &q, questions) {
         AiAnswer a;

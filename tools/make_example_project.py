@@ -309,7 +309,7 @@ sheets = {
 }
 
 insights = {
-    "name": "Insights", "title": "AI insights", "width": 1180, "height": 760, "background": "#F4F6FA",
+    "name": "AiInsights", "title": "AI insights", "width": 1180, "height": 760, "background": "#F4F6FA",
     "widgets": [
         W("Panel", "pnlInsightsHeader", 0, 0, 1180, 64, background="#1F3A5F", frame="none"),
         W("Label", "lblInsightsTitle", 24, 12, 600, 40, text="AI insights", fontSize=18, bold=True, textColor="#FFFFFF"),

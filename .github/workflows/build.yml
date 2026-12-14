@@ -62,6 +62,8 @@ jobs:
           ls -la outai outai/ai
           QT_QPA_PLATFORM=offscreen outai/SalesManager --ai-ask "totl amout by regoin" "write a poem"
           QT_QPA_PLATFORM=offscreen outai/SalesManager --screenshot shots/exported_app_ai.png --ai-question "totl amout by regoin" --ai-question "how mny orders in nort?"
+          QT_QPA_PLATFORM=offscreen outai/SalesManager --ai-ask "action:redflags" "what is trending on tiktok"
+          QT_QPA_PLATFORM=offscreen outai/SalesManager --screenshot shots/exported_app_ai_widget.png --form AiInsights --ai-action report
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots-linux
@@ -216,10 +218,14 @@ jobs:
           & $py $evalScript "$cleanAi\SalesManager.exe" app $evalDb $aiReport --player
           $aiOk = $LASTEXITCODE
           $p = Start-Process -Wait -PassThru -WorkingDirectory $cleanAi -FilePath "$cleanAi\SalesManager.exe" -ArgumentList "--screenshot", $aiShot, "--ai-question", "totl amout by regoin", "--ai-question", "write me a poem"
+          # the AI Assistant widget on the app's "AI insights" form: a picked action (no typing)
+          $aiWidgetShot = (Resolve-Path shots).Path + "\exported_app_ai_widget.png"
+          $p = Start-Process -Wait -PassThru -WorkingDirectory $cleanAi -FilePath "$cleanAi\SalesManager.exe" -ArgumentList "--screenshot", $aiWidgetShot, "--form", "AiInsights", "--ai-action", "report"
           $env:PATH = $saved.PATH
           $env:LOCALAPPDATA = $saved.LOCALAPPDATA
           if ($aiOk -ne 0) { throw "the exported app's AI assistant did not work on the clean PC" }
           if (!(Test-Path $aiShot)) { throw "no screenshot of the exported app with the AI assistant" }
+          if (!(Test-Path $aiWidgetShot)) { throw "no screenshot of the exported app's AI Assistant widget" }
           Copy-Item out/SalesManager.exe SalesManager-example-single-file.exe
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
           # the builder zip carries the AI pack (over 1 GB): 7-Zip handles big files faster than Compress-Archive

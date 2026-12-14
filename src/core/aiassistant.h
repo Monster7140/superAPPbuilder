@@ -196,7 +196,7 @@ struct AiAnswer {
 
 // Command line: prints the AI setup of this PC and the answers to questions as JSON (one per line).
 // Used by "--ai-ask" in the builder and in exported apps (CI tests on clean PCs). Returns the exit code.
-int aiCommandLine(Database &db, const QStringList &questions);
+int aiCommandLine(Database &db, const QStringList &questions, const QStringList &scope = QStringList());
 
 class AiAssistant : public QObject {
     Q_OBJECT

@@ -1027,7 +1027,7 @@ private:
         rt->setHeadless(true);
         QVERIFY2(rt->start(&err, db), qPrintable(err));
         QVERIFY(rt->scripts()->waitForPython(20000));
-        QCOMPARE(rt->formNames().size(), 4);
+        QCOMPARE(rt->formNames().size(), 5);
         // the sample data has dirty region names ("east ", "south ") that the VBA check fixes
         QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 7);
         // filter by region (JavaScript)

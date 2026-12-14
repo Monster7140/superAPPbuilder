@@ -490,8 +490,12 @@ private slots:
         MainWindow w;
         w.show();
         QVERIFY(w.openProject(tmp.filePath("s.sgab")));
-        QCOMPARE(w.project().forms.size(), 4);
+        QCOMPARE(w.project().forms.size(), 5);
         QVERIFY(w.checkScripts());
+        // the AI Assistant widget shows a preview in the designer
+        DesignerCanvas *ai = w.canvas("AiInsights");
+        QVERIFY(ai);
+        QVERIFY(!ai->grabForm().isNull());
         // the designer previews real data
         DesignerCanvas *c = w.canvas("Dashboard");
         QVERIFY(c);

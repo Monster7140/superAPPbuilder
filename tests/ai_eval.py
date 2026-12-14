@@ -60,7 +60,10 @@ CASES = [
     ("whcih prodcut sold the most units?", lambda a: a["status"] == "answered" and has_text(a, top_product)),
     ("averge unit pirce of eletronics", lambda a: a["status"] == "answered" and has_number(a, avg_elec, 0.6)),
     ("total amout in the est regoin", lambda a: a["status"] == "answered" and has_number(a, east)),
-    ("how many custmers are in chicgo", lambda a: a["status"] == "answered" and has_number(a, chicago, 0)),
+    # the exported example app's AI Assistant widget only uses the app's own tables (Sales, Targets,
+    # RegionSummary), so there the Customers table is out of its range and must not be answered from
+    ("how many custmers are in chicgo", (lambda a: a["status"] != "answered") if player else
+     (lambda a: a["status"] == "answered" and has_number(a, chicago, 0))),
     ("which sales rep sold the most", lambda a: a["status"] == "answered" and has_text(a, top_rep)),
     ("quantty sold in nort", lambda a: a["status"] == "answered" and has_number(a, north_q, 0)),
     ("monthly totl sales", lambda a: a["status"] == "answered" and len(a.get("rows", [])) >= 6),

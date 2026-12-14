@@ -184,8 +184,8 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
             rw->runtime()->showForm(QStringLiteral("Dashboard"));
         }
         // AI Assistant widget placed on a form: suggested actions, then a report and the red flags
-        if (rw->runtime()->formNames().contains(QStringLiteral("Insights"))) {
-            rw->runtime()->showForm(QStringLiteral("Insights"));
+        if (rw->runtime()->formNames().contains(QStringLiteral("AiInsights"))) {
+            rw->runtime()->showForm(QStringLiteral("AiInsights"));
             QApplication::processEvents();
             if (AiPanel *p = rw->findChild<AiPanel *>()) {
                 p->setAlertPopups(false);

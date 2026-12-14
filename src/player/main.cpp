@@ -83,7 +83,16 @@ int main(int argc, char *argv[])
     if (ai >= 0) {
         Database db;
         if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
-        return aiCommandLine(db, args.mid(ai + 1));
+        // an app with an AI Assistant widget answers only from the tables the widget may use
+        QStringList scope;
+        foreach (const FormModel &f, content.project.forms)
+            foreach (const WidgetItem &w, f.widgets)
+                if (w.type == QLatin1String("AiAssistant") && scope.isEmpty()) {
+                    foreach (const QString &t, w.props.value(QStringLiteral("dataTables")).toString().split(QLatin1Char(',')))
+                        if (!t.trimmed().isEmpty()) scope << t.trimmed();
+                    if (scope.isEmpty()) scope = content.project.dataTables(db.tables());
+                }
+        return aiCommandLine(db, args.mid(ai + 1), scope);
     }
     AppRuntime *rt = new AppRuntime(content.project);
     if (!rt->start(&err, dbPath)) {
@@ -96,15 +105,31 @@ int main(int argc, char *argv[])
     int si = args.indexOf(QStringLiteral("--screenshot"));
     if (si >= 0 && si + 1 < args.size()) {
         w->resize(1240, 860);
-        // --ai-question "..." (repeatable): open the AI assistant and ask before the screenshot
+        // --form name: show that form first
+        int fi = args.indexOf(QStringLiteral("--form"));
+        if (fi >= 0 && fi + 1 < args.size()) rt->showForm(args.at(fi + 1));
+        // the AI assistant: the AI Assistant widget of the shown form, else of another form (shown), else the dock
+        auto assistant = [&]() -> AiPanel * {
+            if (QWidget *f = rt->form(rt->currentForm())) if (AiPanel *p = f->findChild<AiPanel *>()) return p;
+            foreach (const QString &name, rt->formNames())
+                if (QWidget *f = rt->form(name)) if (AiPanel *p = f->findChild<AiPanel *>()) { rt->showForm(name); return p; }
+            w->resize(1500, 900);
+            return w->aiPanel(true);
+        };
+        // --ai-action kind: run a suggested action (report, redflags, critical, recommend, top, bottom, trend)
+        int ai2 = args.indexOf(QStringLiteral("--ai-action"));
+        // --ai-question "..." (repeatable): ask before the screenshot
         QStringList qs;
         for (int k = 0; k + 1 < args.size(); ++k)
             if (args.at(k) == QLatin1String("--ai-question")) qs << args.at(k + 1);
-        if (!qs.isEmpty()) {
-            w->resize(1500, 900);
-            if (AiPanel *p = w->aiPanel(true)) {
+        if ((ai2 >= 0 && ai2 + 1 < args.size()) || !qs.isEmpty()) {
+            QApplication::processEvents();
+            if (AiPanel *p = assistant()) {
                 p->setAlertPopups(false);
                 QApplication::processEvents();
+                if (ai2 >= 0 && ai2 + 1 < args.size())
+                    foreach (const AiAction &a, p->assistant()->actions(50))
+                        if (a.kind == args.at(ai2 + 1)) { p->runActionNow(a); break; }
                 foreach (const QString &q, qs) p->askNow(q);
             }
         }
