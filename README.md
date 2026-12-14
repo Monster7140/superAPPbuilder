@@ -4,6 +4,15 @@
 
 Built with Qt 5 (Qt 5.7 or newer, C++11). The builder reads and writes `.xlsx` files itself, so Excel does not need to be installed. All data lives in a local SQLite database.
 
+## Downloads (Windows, one zip each, rebuilt after every build of `main`)
+
+| Edition | Download | AI data assistant |
+|---|---|---|
+| **LLM edition, without model files** | [SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip](https://github.com/monster7140/superappbuilder/releases/download/windows-latest/SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip) | Local language model (llama.cpp). Put the `.gguf` files of a model from the [ai-pack release](https://github.com/monster7140/superappbuilder/releases/tag/ai-pack) into `ai\models`; the app picks the best model the PC can run. |
+| **No-LLM edition** ([folder `no-llm-edition`](no-llm-edition/README.md)) | [SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip](https://github.com/monster7140/superappbuilder/releases/download/windows-latest/SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip) | Built-in analysis engine (statistics, rules, fuzzy matching, trend lines, correlation, outlier detection). No model and nothing to download. *Design with AI* is not included. |
+
+The [windows-latest release](https://github.com/monster7140/superappbuilder/releases/tag/windows-latest) also has the LLM edition with the 2B model included, and the [full-offline release](https://github.com/monster7140/superappbuilder/releases/tag/full-offline) has every model.
+
 ![Designer](docs/screenshots/designer.png)
 
 ![Designer in dark mode](docs/screenshots/designer_dark.png)

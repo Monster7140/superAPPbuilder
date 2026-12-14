@@ -187,7 +187,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", choices=["win", "linux"], required=True)
     ap.add_argument("--out", required=True, help="the ai folder to fill")
-    ap.add_argument("--models", default="2B", help="comma-separated tiers: 2B, 4B, 9B (default 2B)")
+    ap.add_argument("--models", default="2B", help="comma-separated tiers: 2B, 4B, 9B, or none (default 2B)")
     ap.add_argument("--files", default="ai-pack-files", help="local copy of the release files (reused, filled when missing)")
     ap.add_argument("--offline", action="store_true", help="never download; every file must already be in --files")
     ap.add_argument("--python", help="also unpack the portable Windows Python into this folder")
@@ -197,7 +197,7 @@ def main():
     if a.python:
         install_python(files, a.python)
     lines = []
-    for tier in [t.strip().upper() for t in a.models.split(",") if t.strip()]:
+    for tier in [t.strip().upper() for t in a.models.split(",") if t.strip() and t.strip().lower() != "none"]:
         p = install_model(files, tier, a.out)
         lines.append("Model %s: %s from %s (%s)" % (tier, p["model"], p["source"], p["license"]))
     with io.open(os.path.join(a.out, "AI-PACK.txt"), "w", encoding="utf-8") as f:

@@ -29,6 +29,13 @@
 #include <algorithm>
 #include <cmath>
 
+// helpers of the language-model path, unused in the no-LLM edition
+#if defined(SGAB_NO_LLM) && defined(__GNUC__)
+#define SGAB_LLM_ONLY __attribute__((unused))
+#else
+#define SGAB_LLM_ONLY
+#endif
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <intrin.h>
@@ -199,12 +206,23 @@ AiModelInfo AiSetup::modelInfo(const QString &ggufPath)
     return m;
 }
 
-static bool modelSmaller(const AiModelInfo &a, const AiModelInfo &b) { return a.sizeMB < b.sizeMB; }
+SGAB_LLM_ONLY static bool modelSmaller(const AiModelInfo &a, const AiModelInfo &b) { return a.sizeMB < b.sizeMB; }
 
 AiSetup AiSetup::detect()
 {
     AiSetup s;
     s.hw = AiHardware::detect();
+#ifdef SGAB_NO_LLM
+    // no model, no engine program: the built-in analysis engine runs on every PC
+    s.support = Ready;
+    s.message = QObject::tr("Built-in analysis engine: statistics, rules and pattern matching on your data. No language model and nothing to "
+                            "download; answers are instant and every number comes from your data.");
+    if (!userEnabled()) {
+        s.support = Disabled;
+        s.message = QObject::tr("The AI assistant is turned off. Turn it on in the AI menu; the rest of the app works without it.");
+    }
+    return s;
+#else
     const QString envServer = QString::fromLocal8Bit(qgetenv("SGAB_AI_SERVER"));
     if (!envServer.isEmpty() && QFileInfo::exists(envServer)) s.serverProgram = envServer;
     QSet<QString> seen;
@@ -243,6 +261,7 @@ AiSetup AiSetup::detect()
         s.message = QObject::tr("The AI assistant is turned off. Turn it on in the AI menu; the rest of the app works without it.");
     }
     return s;
+#endif
 }
 
 void AiSetup::choose(AiSetup &s)
@@ -338,6 +357,7 @@ void AiEngine::stop()
     m_model.clear();
 }
 
+#ifndef SGAB_NO_LLM
 static int freePort()
 {
     QTcpServer s;
@@ -531,6 +551,24 @@ QString AiEngine::chat(const QJsonArray &messages, const QJsonObject &schema, in
     if (content.isEmpty() && error) *error = tr("The AI engine returned an empty answer.");
     return content;
 }
+
+#else
+// The no-LLM edition has no language model and starts no engine: the built-in analysis engine answers.
+bool AiEngine::ensureStarted(const AiSetup &, QString *error, int)
+{
+    if (error) *error = tr("This edition has no language model; the built-in analysis engine answers instead.");
+    return false;
+}
+
+QString AiEngine::chat(const QJsonArray &, const QJsonObject &, int, QString *error, int)
+{
+    if (error) *error = tr("This edition has no language model.");
+    return QString();
+}
+
+QByteArray AiEngine::httpGet(const QString &, int *code, int) { if (code) *code = 0; return QByteArray(); }
+QByteArray AiEngine::httpPost(const QString &, const QByteArray &, int *code, int, QString *) { if (code) *code = 0; return QByteArray(); }
+#endif
 
 // ---------------------------------------------------------------- text helpers
 
@@ -1202,7 +1240,7 @@ QueryResult AiAssistant::runSql(const QString &sql)
     return m_db->query(QStringLiteral("SELECT * FROM (\n%1\n) LIMIT 1000").arg(sql));
 }
 
-static QString resultText(const QueryResult &r, int maxRows)
+SGAB_LLM_ONLY static QString resultText(const QueryResult &r, int maxRows)
 {
     QStringList lines;
     lines << r.columns.join(QStringLiteral(" | "));
@@ -1231,7 +1269,7 @@ static void collectNumbers(const QVariant &v, QList<double> &out)
     else out << AiText::numbersIn(s);
 }
 
-static QString plainSummary(const QueryResult &r)
+SGAB_LLM_ONLY static QString plainSummary(const QueryResult &r)
 {
     if (r.rows.size() == 1) {
         QStringList parts;
@@ -1251,7 +1289,7 @@ static QString plainSummary(const QueryResult &r)
     return s;
 }
 
-static QString matchTable(const QStringList &tables, const QString &name)
+SGAB_LLM_ONLY static QString matchTable(const QStringList &tables, const QString &name)
 {
     foreach (const QString &t, tables)
         if (t.compare(name.trimmed(), Qt::CaseInsensitive) == 0) return t;
@@ -1357,6 +1395,9 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
             }
         }
     }
+#ifdef SGAB_NO_LLM
+    return askBuiltIn(a);
+#else
     if (!m_engine) m_engine = AiEngine::shared();
     QString err;
     emit progress(tr("Preparing the AI engine..."));
@@ -1518,6 +1559,7 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
         else if (!err.isEmpty()) a.note = err;
     }
     return a;
+#endif
 }
 
 QStringList AiAssistant::suggestions()

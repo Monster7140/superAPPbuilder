@@ -228,8 +228,15 @@ jobs:
           if (!(Test-Path $aiWidgetShot)) { throw "no screenshot of the exported app's AI Assistant widget" }
           Copy-Item out/SalesManager.exe SalesManager-example-single-file.exe
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
+          # where users put models they download from the ai-pack release
+          Set-Content -Path dist/ai/models/PUT-MODELS-HERE.txt -Value "Put .gguf model files here (all parts of a split model). Download them from https://github.com/$env:GITHUB_REPOSITORY/releases/tag/ai-pack (2B: any PC with 4 GB RAM, 4B: 8 GB RAM, 9B: 16 GB RAM and 8+ CPU threads). The app picks the best model this PC can run."
           # the builder zip carries the AI pack (over 1 GB): 7-Zip handles big files faster than Compress-Archive
           7z a -tzip -mx=5 SuperGUIAppBuilder-Qt5.9-windows-x64.zip ./dist/* | Select-Object -Last 3
+          # the LLM edition WITHOUT model files (engine included; models come from the ai-pack release)
+          7z a -tzip -mx=5 SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip ./dist/* "-xr!*.gguf" | Select-Object -Last 3
+          $gguf = (7z l SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip | Select-String "\.gguf").Count
+          if ($gguf -ne 0) { throw "the no-models zip must not contain .gguf files" }
+          Get-Item SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip | Format-Table Name, Length | Out-Host
           Compress-Archive -Path out/* -DestinationPath SalesManager-example-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -242,12 +249,140 @@ jobs:
           name: windows-zips
           path: |
             SuperGUIAppBuilder-Qt5.9-windows-x64.zip
+            SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip
             SalesManager-example-windows-x64.zip
             SalesManager-example-single-file.exe
 
+  linux-nollm:
+    name: Linux (no-LLM edition, built-in analysis engine)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 5
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qtbase5-dev qtdeclarative5-dev libqt5sql5-sqlite cmake g++ python3 fonts-dejavu-core
+      - name: Build the no-LLM edition from its folder
+        run: |
+          cmake -S no-llm-edition -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+      - name: Unit tests
+        run: cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
+      - name: Built-in analysis engine against ground truth (every question must pass)
+        run: |
+          mkdir -p shots/work && cp examples/* shots/work/
+          export QT_QPA_PLATFORM=offscreen
+          python3 no-llm-edition/tests/smart_eval.py build/sgab/SuperGUIAppBuilder shots/work/sales_manager.sgab examples/sales_manager.db shots/smart_eval_linux.md
+          python3 tests/ai_eval.py build/sgab/SuperGUIAppBuilder shots/work/sales_manager.sgab examples/sales_manager.db shots/ai_eval_nollm_linux.md
+          build/sgab/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab out/SalesManager
+          cp examples/sales_data.xlsx out/
+          python3 no-llm-edition/tests/smart_eval.py out/SalesManager app examples/sales_manager.db shots/smart_eval_exported_linux.md --player
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nollm-linux-reports
+          path: shots/*.md
+
+  windows-nollm:
+    name: Windows (Qt 5.9 MSVC, no-LLM edition)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.9.9'
+          host: windows
+          target: desktop
+          arch: win64_msvc2017_64
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure (the no-llm-edition folder)
+        run: cmake -S no-llm-edition -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Tests
+        run: |
+          cd build
+          $env:QT_QPA_PLATFORM = "offscreen"
+          ctest --output-on-failure
+      - name: Package (Qt runtime, MSVC runtime and portable Python included; no AI pack needed)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/sgab/SuperGUIAppBuilder.exe dist/
+          Copy-Item build/sgab/sgab_player.exe dist/
+          Copy-Item build/sgab/sgab_launcher.exe dist/
+          windeployqt --release --no-translations --no-system-d3d-compiler dist/SuperGUIAppBuilder.exe
+          windeployqt --release --no-translations --no-system-d3d-compiler dist/sgab_player.exe
+          Get-ChildItem -Recurse "$env:VCToolsRedistDir\x64" -Filter *.dll | Where-Object { $_.Directory.Name -like "Microsoft.VC*.CRT" } | Copy-Item -Destination dist/
+          # the portable Python for Python modules (the same as the main edition); no engine, no model
+          python tools/fetch_ai_pack.py --platform win --out pytmp --python dist/python --models none --files aipack-files
+          Remove-Item -Recurse -Force pytmp
+          Copy-Item -Recurse examples dist/examples
+          Copy-Item README.md dist/
+          Copy-Item no-llm-edition/README.md dist/README-no-LLM-edition.md
+          if (Test-Path dist/ai) { throw "the no-LLM edition must not carry an ai folder" }
+          Get-ChildItem dist | Out-Host
+      - name: Built-in analysis engine against ground truth (every question must pass)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots/work | Out-Null
+          Copy-Item examples/* shots/work/
+          python no-llm-edition/tests/smart_eval.py dist/SuperGUIAppBuilder.exe shots/work/sales_manager.sgab dist/examples/sales_manager.db shots/smart_eval_windows.md
+          if ($LASTEXITCODE -ne 0) { throw "the built-in analysis engine missed a question" }
+          python tests/ai_eval.py dist/SuperGUIAppBuilder.exe shots/work/sales_manager.sgab dist/examples/sales_manager.db shots/ai_eval_nollm_windows.md
+          if ($LASTEXITCODE -ne 0) { throw "the main question set failed" }
+      - name: Screenshots, exported app on a clean PC, zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots/light, shots/darkwork, out | Out-Null
+          Copy-Item examples/* shots/darkwork/
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots/light", "shots/work/sales_manager.sgab", "--theme", "light"
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots/dark", "shots/darkwork/sales_manager.sgab", "--theme", "dark"
+          foreach ($n in "designer", "ai_assistant", "ai_analysis", "ai_alerts", "ai_widget", "ai_widget_report", "ai_widget_redflags", "ai_widget_top", "running_app", "data") {
+            if (Test-Path "shots/light/$n.png") { Copy-Item "shots/light/$n.png" "shots/nollm_$n.png" }
+            if (Test-Path "shots/dark/$n.png") { Copy-Item "shots/dark/$n.png" "shots/nollm_${n}_dark.png" }
+          }
+          if (!(Test-Path shots/nollm_ai_assistant.png)) { throw "screenshots missing" }
+          # an app exported by this edition: ONE .exe, its AI assistant works with nothing next to it
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "out/SalesManager.exe"
+          $made = Get-ChildItem -Force out
+          if ($made.Count -ne 1) { throw "export must produce only SalesManager.exe" }
+          $clean = "C:\cleanpc_nollm"
+          New-Item -ItemType Directory -Force $clean, "$clean\localappdata" | Out-Null
+          Copy-Item out/SalesManager.exe $clean/
+          Copy-Item examples/sales_data.xlsx $clean/
+          $py = (Get-Command python).Source
+          $evalScript = (Resolve-Path no-llm-edition/tests/smart_eval.py).Path
+          $evalDb = (Resolve-Path dist/examples/sales_manager.db).Path
+          $report = (Resolve-Path shots).Path + "\smart_eval_exported_windows.md"
+          $shot = (Resolve-Path shots).Path + "\nollm_exported_app_ai_widget.png"
+          $saved = @{ PATH = $env:PATH; LOCALAPPDATA = $env:LOCALAPPDATA }
+          $env:PATH = "C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem"
+          $env:LOCALAPPDATA = "$clean\localappdata"
+          foreach ($v in "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "Qt5_DIR", "Qt5_Dir", "QT_ROOT_DIR", "QTDIR") { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          & $py $evalScript "$clean\SalesManager.exe" app $evalDb $report --player
+          $ok = $LASTEXITCODE
+          $p = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", $shot, "--form", "AiInsights", "--ai-action", "report"
+          $env:PATH = $saved.PATH
+          $env:LOCALAPPDATA = $saved.LOCALAPPDATA
+          if ($ok -ne 0) { throw "the exported app's built-in AI assistant missed a question on the clean PC" }
+          if (!(Test-Path $shot)) { throw "no screenshot of the exported app" }
+          7z a -tzip -mx=5 SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip ./dist/* | Select-Object -Last 3
+          Get-Item SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip | Format-Table Name, Length | Out-Host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-windows-nollm
+          path: |
+            shots/*.png
+            shots/*.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-nollm-zip
+          path: SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip
+
   release:
     name: Publish Windows download
-    needs: [windows]
+    needs: [windows, windows-nollm]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     permissions:
@@ -264,5 +399,6 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
-            art/windows-zips/*.zip art/windows-zips/*.exe art/screenshots-windows/*.png art/screenshots-windows/*.md
+            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full LLM edition with the 2B model included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
+            art/windows-zips/*.zip art/windows-zips/*.exe art/windows-nollm-zip/*.zip \
+            art/screenshots-windows/*.png art/screenshots-windows/*.md art/screenshots-windows-nollm/*.png art/screenshots-windows-nollm/*.md

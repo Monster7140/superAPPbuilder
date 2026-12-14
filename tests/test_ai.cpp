@@ -213,6 +213,9 @@ private slots:
 
     void splitModelIsOneModel()
     {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model (its engine is tested in no-llm-edition/tests)");
+#endif
         QTemporaryDir dir;
         QDir d(dir.path());
         d.mkpath("models");
@@ -245,6 +248,9 @@ private slots:
 
     void pipelineWithMockEngine()
     {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model (its engine is tested in no-llm-edition/tests)");
+#endif
         if (!hasPython()) QSKIP("python is needed for the mock AI engine");
         Database db;
         QVERIFY(db.open(m_db));
@@ -439,6 +445,9 @@ private slots:
 
     void actionSummaryWithMockEngine()
     {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model (its engine is tested in no-llm-edition/tests)");
+#endif
         if (!hasPython()) QSKIP("python is needed for the mock AI engine");
         Database db;
         QVERIFY(db.open(m_db));
@@ -543,6 +552,9 @@ private slots:
 
     void tooWeakPcStillWorks()
     {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model (its engine is tested in no-llm-edition/tests)");
+#endif
         Database db;
         QVERIFY(db.open(m_db));
         AiAssistant ai(&db);

@@ -294,6 +294,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         w.discardChanges();   // the conversion was only for the screenshots
     }
 
+#ifndef SGAB_NO_LLM   // the no-LLM edition has no "Design with AI"
     // AI app designer: a form described in plain words (with typos), refined by chat, tried and applied
     {
         AiDesignerDialog *d = w.aiDesigner();
@@ -346,6 +347,8 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         d->close();
         w.discardChanges();
     }
+
+#endif
 
     // Offline AI data assistant: real answers when the AI pack is next to the builder
     if (AiPanel *ai = w.aiPanel()) {

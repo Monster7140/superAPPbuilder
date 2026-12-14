@@ -6,6 +6,9 @@
 // When the model is available it only writes a short summary of the findings, and every number in
 // that summary is checked against the findings before it is shown.
 #include "aiassistant.h"
+#ifdef SGAB_NO_LLM
+#include "smartengine.h"
+#endif
 #include "compat.h"
 #include "theme.h"
 
@@ -173,6 +176,9 @@ QString levelHtml(int level)
     return QStringLiteral("<b style='color:%1'>%2</b>").arg(Theme::c(token), esc(levelName(level).toUpper()));
 }
 
+#if defined(SGAB_NO_LLM) && defined(__GNUC__)
+__attribute__((unused))
+#endif
 QJsonObject msg(const QString &role, const QString &content)
 {
     QJsonObject o;
@@ -271,6 +277,9 @@ QString AiText::offLimitsSubject(const QString &text, const QHash<QString, Corre
     const QString low = QLatin1Char(' ') + AiText::words(text).join(QLatin1Char(' ')) + QLatin1Char(' ');
     foreach (const QString &w, AiText::words(text)) {
         if (!words.contains(w)) continue;
+#ifdef SGAB_NO_LLM
+        if (w == QLatin1String("forecast")) continue;   // this edition forecasts the user's numbers (a weather forecast still says "weather")
+#endif
         if (vocabulary.contains(w) || (w.endsWith(QLatin1Char('s')) && vocabulary.contains(w.left(w.size() - 1)))) continue;
         return w;
     }
@@ -534,6 +543,15 @@ AiAction AiAssistant::actionFor(const QString &questionIn)
         }
         question = out.join(QLatin1Char(' '));
     }
+    // words of a table's name are not requests: "the RegionSummary table" is no "summary"
+    foreach (const QString &t, cat.tables) {
+        QString spaced = t;
+        spaced.replace(QRegularExpression(QStringLiteral("([a-z])([A-Z])")), QStringLiteral("\\1 \\2"));
+        spaced.replace(QLatin1Char('_'), QLatin1Char(' '));
+        spaced = spaced.toLower().simplified();
+        if (spaced.contains(QLatin1Char(' ')))
+            question.replace(QRegularExpression(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(spaced))), t.toLower());
+    }
     struct Rule { const char *re; const char *kind; };
     static const Rule rules[] = {
         {"red.?flags?|warning signs?|\\brisks?\\b|anything (wrong|odd|strange|suspicious)", "redflags"},
@@ -595,6 +613,10 @@ AiAnswer AiAssistant::runAction(const AiAction &action)
 
 QString AiAssistant::summarize(const QString &what, const QStringList &facts, QString *error)
 {
+#ifdef SGAB_NO_LLM
+    Q_UNUSED(error);
+    return m_setup.support == AiSetup::Disabled ? QString() : SmartEngine::summarize(what, facts);
+#else
     if (!m_setup.usable()) return QString();
     if (!m_engine) m_engine = AiEngine::shared();
     emit progress(tr("Preparing the AI engine..."));
@@ -608,6 +630,7 @@ QString AiAssistant::summarize(const QString &what, const QStringList &facts, QS
     messages << msg(QStringLiteral("system"), system)
              << msg(QStringLiteral("user"), QStringLiteral("Summarize: %1\n\nFindings:\n- %2").arg(what, facts.mid(0, 40).join(QStringLiteral("\n- "))));
     return m_engine->chat(messages, QJsonObject(), 260, error);
+#endif
 }
 
 AiAnswer AiAssistant::runActionInner(const AiAction &actionIn)

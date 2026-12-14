@@ -46,6 +46,8 @@ def has_text(ans, text):
 
 
 east = one("SELECT ROUND(SUM(Amount),2) FROM Sales WHERE Region='East'")
+# "east " (a stray space) is the same region: an answer that counts it in is right too
+east_all = one("SELECT ROUND(SUM(Amount),2) FROM Sales WHERE LOWER(TRIM(Region))='east'")
 top_region_total = one("SELECT ROUND(SUM(Amount),2) s FROM Sales GROUP BY Region ORDER BY s DESC LIMIT 1")
 orders = one("SELECT COUNT(*) FROM Sales")
 top_product = one("SELECT Product FROM Sales GROUP BY Product ORDER BY SUM(Quantity) DESC LIMIT 1")
@@ -59,7 +61,7 @@ CASES = [
     ("how mny orders are ther?", lambda a: a["status"] == "answered" and has_number(a, orders)),
     ("whcih prodcut sold the most units?", lambda a: a["status"] == "answered" and has_text(a, top_product)),
     ("averge unit pirce of eletronics", lambda a: a["status"] == "answered" and has_number(a, avg_elec, 0.6)),
-    ("total amout in the est regoin", lambda a: a["status"] == "answered" and has_number(a, east)),
+    ("total amout in the est regoin", lambda a: a["status"] == "answered" and (has_number(a, east) or has_number(a, east_all))),
     # the exported example app's AI Assistant widget only uses the app's own tables (Sales, Targets,
     # RegionSummary), so there the Customers table is out of its range and must not be answered from
     ("how many custmers are in chicgo", (lambda a: a["status"] != "answered") if player else

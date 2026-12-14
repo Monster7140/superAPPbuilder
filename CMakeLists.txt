@@ -10,6 +10,9 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
 option(SGAB_BUILD_TESTS "Build unit tests" ON)
 option(SGAB_BUILD_IDE "Build the IDE and the runtime player" ON)
+# The no-LLM edition (folder no-llm-edition): the same app without the language model. Its AI data
+# assistant is the built-in analysis engine in no-llm-edition/src, and "Design with AI" is left out.
+option(SGAB_NO_LLM "Build the no-LLM edition" OFF)
 
 find_package(Qt5 5.7 REQUIRED COMPONENTS Core Gui Widgets Sql Qml PrintSupport Network)
 
@@ -56,8 +59,16 @@ set(CORE_SOURCES
   src/resources/resources.qrc
 )
 
+if(SGAB_NO_LLM)
+  add_definitions(-DSGAB_NO_LLM)
+  list(APPEND CORE_SOURCES no-llm-edition/src/smartengine.cpp)
+endif()
+
 add_library(sgab_core STATIC ${CORE_SOURCES})
 target_include_directories(sgab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+if(SGAB_NO_LLM)
+  target_include_directories(sgab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/no-llm-edition/src)
+endif()
 target_link_libraries(sgab_core PUBLIC Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql Qt5::Qml Qt5::PrintSupport Qt5::Network)
 
 set(IDE_SOURCES
@@ -112,6 +123,13 @@ if(SGAB_BUILD_TESTS)
                                                    SGAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME sgab_ai_tests COMMAND sgab_ai_tests)
   set_tests_properties(sgab_ai_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  if(SGAB_NO_LLM)
+    add_executable(sgab_smartengine_tests no-llm-edition/tests/test_smartengine.cpp)
+    target_link_libraries(sgab_smartengine_tests PRIVATE sgab_core Qt5::Test)
+    target_compile_definitions(sgab_smartengine_tests PRIVATE SGAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME sgab_smartengine_tests COMMAND sgab_smartengine_tests)
+    set_tests_properties(sgab_smartengine_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  endif()
   if(SGAB_BUILD_IDE)
     add_executable(sgab_ide_tests tests/test_ide.cpp)
     target_link_libraries(sgab_ide_tests PRIVATE sgab_ide Qt5::Test)

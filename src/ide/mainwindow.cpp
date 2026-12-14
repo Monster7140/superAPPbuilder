@@ -329,7 +329,16 @@ void MainWindow::createActions()
                                          QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_D)), "ai");
     aAiDesign->setIconText(tr("Design with AI"));
     aAiDesign->setToolTip(tr("Design with AI (Ctrl+Shift+D): describe a form in your own words and get it built, connected to your data, with working code"));
-    form->addAction(tr("Undo last AI design"), this, [this]() { undoAiDesign(); });
+    QAction *aAiUndo = form->addAction(tr("Undo last AI design"), this, [this]() { undoAiDesign(); });
+#ifdef SGAB_NO_LLM
+    // the no-LLM edition has no "Design with AI" (the AI data assistant is built in)
+    aAiDesign->setShortcut(QKeySequence());
+    aAiDesign->setVisible(false);
+    aAiDesign->setEnabled(false);
+    aAiUndo->setVisible(false);
+#else
+    Q_UNUSED(aAiUndo);
+#endif
     form->addSeparator();
     m_selectionActions << form->addAction(tr("Bring to &front"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->bringToFront(); });
     m_selectionActions << form->addAction(tr("Send to &back"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->sendToBack(); });
@@ -455,8 +464,10 @@ void MainWindow::createActions()
     tbAi->setToolTip(aAiDesign->toolTip());
     tbAi->setProperty("sgabWhiteIcon", QStringLiteral("ai"));
     connect(tbAi, &QAction::triggered, aAiDesign, &QAction::trigger);
+#ifndef SGAB_NO_LLM
     tb->addAction(tbAi);
     labelled(tbAi, "aiAction");
+#endif
     tb->addAction(aExe);
     labelled(aExe, "softAction");
     QAction *tbRun = new QAction(Icons::get(QStringLiteral("run"), Qt::white), tr("Run"), this);
@@ -759,8 +770,13 @@ void MainWindow::setDirty(bool d)
 {
     m_dirty = d;
     setWindowModified(d);
-    setWindowTitle(QStringLiteral("%1%2 - Super GUI App Builder[*]").arg(m_project.name,
-                   m_project.filePath.isEmpty() ? tr(" (unsaved)") : QStringLiteral(" - ") + QFileInfo(m_project.filePath).fileName()));
+#ifdef SGAB_NO_LLM
+    static const QString product = QStringLiteral("Super GUI App Builder (no-LLM edition)");
+#else
+    static const QString product = QStringLiteral("Super GUI App Builder");
+#endif
+    setWindowTitle(QStringLiteral("%1%2 - %3[*]").arg(m_project.name,
+                   m_project.filePath.isEmpty() ? tr(" (unsaved)") : QStringLiteral(" - ") + QFileInfo(m_project.filePath).fileName(), product));
     setWindowModified(d);
     if (m_projectChip) m_projectChip->setText((d ? QStringLiteral("\u25CF  ") : QString()) + m_project.name);
 }
@@ -1509,6 +1525,10 @@ void MainWindow::about()
     QMessageBox::about(this, tr("About Super GUI App Builder"),
                        tr("<h3>Super GUI App Builder %1</h3><p>Design apps that manage Excel data through SQLite, script them in "
                           "JavaScript, Python, VBA, C#, Java or C++, analyze and report, and export stand-alone executables. Works fully offline.</p>"
+#ifdef SGAB_NO_LLM
+                          "<p><b>No-LLM edition:</b> the AI data assistant is a built-in analysis engine (statistics, rules, pattern matching); "
+                          "no language model is used or needed.</p>"
+#endif
                           "<p>Qt %2</p>").arg(QStringLiteral(SGAB_VERSION), QString::fromLatin1(qVersion())));
 }
 
@@ -1641,6 +1661,9 @@ AiDesignerDialog *MainWindow::aiDesigner()
 
 void MainWindow::showAiDesigner()
 {
+#ifdef SGAB_NO_LLM
+    return;   // not part of the no-LLM edition
+#endif
     if (!applyPendingLayout()) return;
     m_code->commit();
     AiDesignerDialog *d = aiDesigner();

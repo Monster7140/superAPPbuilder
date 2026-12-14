@@ -107,6 +107,9 @@ static QStringList aiPackFiles(QString *srcDir)
 
 qint64 ExportExeDialog::aiPackSizeMB()
 {
+#ifdef SGAB_NO_LLM
+    return 0;
+#endif
     qint64 total = 0;
     foreach (const QString &f, aiPackFiles(0)) total += QFileInfo(f).size();
     return total / 1048576;
@@ -114,6 +117,12 @@ qint64 ExportExeDialog::aiPackSizeMB()
 
 bool ExportExeDialog::copyAiPack(const QString &outDir, QStringList *log)
 {
+#ifdef SGAB_NO_LLM
+    // the built-in analysis engine is part of the program: nothing to copy
+    Q_UNUSED(outDir);
+    if (log) *log << QObject::tr("The AI data assistant is built into the program (no-LLM edition): no extra files.");
+    return true;
+#endif
     QString src;
     const QStringList files = aiPackFiles(&src);
     if (src.isEmpty()) {
@@ -308,6 +317,14 @@ ExportExeDialog::ExportExeDialog(const Project &project, const QString &database
     l->addWidget(m_python);
     const qint64 aiMB = aiPackSizeMB();
     m_ai = new QCheckBox(this);
+#ifdef SGAB_NO_LLM
+    m_ai->setText(project.usesAi() ? tr("AI data assistant: built into the program (no language model, no extra files)")
+                                   : tr("AI data assistant: not used (no AI Assistant widget on a form, and the AI menu is turned off in Project settings)"));
+    m_ai->setChecked(false);
+    m_ai->setEnabled(false);
+    l->addWidget(m_ai);
+    Q_UNUSED(aiMB);
+#else
     if (!project.usesAi()) m_ai->setText(tr("Offline AI assistant: not used (no AI Assistant widget on a form, and the AI menu is turned off in Project settings)"));
     else if (aiMB <= 0) m_ai->setText(tr("Offline AI assistant: no AI pack found next to the builder"));
     else m_ai->setText(tr("Include the offline AI data assistant (engine + model, %1 MB, in a hidden \"ai\" folder next to the program)").arg(aiMB));
@@ -316,6 +333,7 @@ ExportExeDialog::ExportExeDialog(const Project &project, const QString &database
     m_ai->setToolTip(tr("Users of the app can ask questions about its data in plain words, fully offline. PCs that are too weak are told so, "
                         "and the app works normally without it. Copy the \"ai\" folder together with the program."));
     l->addWidget(m_ai);
+#endif
 
     m_log = new QPlainTextEdit(this);
     m_log->setReadOnly(true);

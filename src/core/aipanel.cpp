@@ -284,6 +284,21 @@ void AiPanel::buildSettingsMenu()
     on->setCheckable(true);
     on->setChecked(AiSetup::userEnabled());
     connect(on, &QAction::toggled, this, [this](bool v) { AiSetup::setUserEnabled(v); if (!v) AiEngine::shared()->stop(); refreshSetup(); });
+#ifdef SGAB_NO_LLM
+    m->addSeparator();
+    m->addAction(tr("About the built-in analysis engine..."), this, [this]() {
+        QMessageBox::information(this, tr("Built-in analysis engine"),
+                                 tr("This edition answers without a language model. Your question is matched to the tables, columns and values "
+                                    "of your data (spelling mistakes are fixed), turned into one read-only SQL query and answered from the "
+                                    "result, so every number comes from your data.\n\n"
+                                    "It understands totals, averages, medians, counts, rankings (top 5, which ... the most), groups (by region, "
+                                    "per month, per quarter, by weekday), filters (in the east, over 500, in March 2024, last quarter, not north), "
+                                    "comparisons, shares, follow-up questions (\"and in the west?\"), forecasts (trend line with a likely range), "
+                                    "correlations, unusual values (IQR rule) and statistics. The suggested actions give full reports, red flags "
+                                    "and recommendations. Nothing is downloaded and nothing leaves this PC."));
+    });
+    return;
+#endif
     QMenu *models = m->addMenu(tr("Model"));
     QActionGroup *g = new QActionGroup(models);
     const QString pref = AiSetup::preferredModel();

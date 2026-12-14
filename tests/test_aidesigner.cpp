@@ -474,6 +474,9 @@ private slots:
 
     void modelPathWithMockServer()
     {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model (its engine is tested in no-llm-edition/tests)");
+#endif
         QString python = QStandardPaths::findExecutable("python3");
         if (python.isEmpty()) python = QStandardPaths::findExecutable("python");
         if (python.isEmpty()) QSKIP("no Python for the mock AI server");

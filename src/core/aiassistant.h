@@ -198,6 +198,11 @@ struct AiAnswer {
 // Used by "--ai-ask" in the builder and in exported apps (CI tests on clean PCs). Returns the exit code.
 int aiCommandLine(Database &db, const QStringList &questions, const QStringList &scope = QStringList());
 
+#ifdef SGAB_NO_LLM
+#include <QSharedPointer>
+struct SmPlan;   // no-llm-edition/src/smartengine.h
+#endif
+
 class AiAssistant : public QObject {
     Q_OBJECT
 public:
@@ -238,6 +243,11 @@ private:
     AiAnswer runActionInner(const AiAction &action);
     const TableAnalysis &analysis(const QString &table);
     QString summarize(const QString &what, const QStringList &facts, QString *error);
+#ifdef SGAB_NO_LLM
+    // the no-LLM edition: questions are answered by the built-in analysis engine (no model)
+    AiAnswer askBuiltIn(AiAnswer a);
+    QSharedPointer<SmPlan> m_lastPlan;   // for follow-up questions ("and in the west?")
+#endif
 
     QPointer<Database> m_db;
     AiSetup m_setup;
