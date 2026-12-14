@@ -1,0 +1,197 @@
+name: full-offline
+
+# Builds the "full-offline" release: ONE archive (in parts, because GitHub allows at most 2 GB per file)
+# with the latest Windows build, ALL offline AI models (2B, 4B, 9B) already in ai\models, and the
+# source code. Extract-Everything.cmd (with 7zr.exe next to it) unpacks it into a ready-to-run folder.
+# Runs by itself after every successful build of main (it reuses the "windows-latest" release that
+# build published) and can be started by hand: Actions > full-offline > Run workflow.
+on:
+  workflow_run:
+    workflows: ["build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: full-offline
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  NAME: SuperGUIAppBuilder-full-offline
+  SEVENZR_URL: https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe
+
+jobs:
+  bundle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Which commit the Windows build is from
+        id: pick
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/windows-latest" --jq .target_commitish)
+          want="${{ github.event.workflow_run.head_sha }}"
+          echo "windows-latest is from $sha"
+          if [ -n "$want" ] && [ "$sha" != "$want" ]; then
+            echo "::error::windows-latest ($sha) is not from this build ($want)"; exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pick.outputs.sha }}
+      - name: Free disk space (about 20 GB is needed)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / /mnt
+      - name: Windows build
+        run: |
+          mkdir -p "$NAME"
+          gh release download windows-latest --pattern 'SuperGUIAppBuilder-Qt5.9-windows-x64.zip' --dir dl
+          7z x -y -o"$NAME" dl/SuperGUIAppBuilder-Qt5.9-windows-x64.zip | tail -2
+          rm -rf dl
+          test -f "$NAME/SuperGUIAppBuilder.exe"
+          ls "$NAME" "$NAME/ai/models"
+      - name: The 4B and 9B models next to the 2B one (checked against their SHA-256)
+        run: |
+          python3 tools/fetch_ai_pack.py --platform win --out extra/ai --models 4B,9B --files aipack-files
+          mv extra/ai/models/*.gguf "$NAME/ai/models/"
+          rm -rf extra aipack-files
+          ls -la "$NAME/ai/models"
+          for m in 2B 4B 9B; do ls "$NAME/ai/models" | grep -q -- "-$m-" || { echo "::error::model $m missing"; exit 1; }; done
+      - name: Source code
+        run: |
+          git archive --format=tar --prefix=source/ HEAD | tar -x -C "$NAME"
+          sha=${{ steps.pick.outputs.sha }}
+          cat > "$NAME/READ-ME-FIRST.txt" <<EOF
+          SuperGUIAppBuilder - everything for offline use
+          Built from commit $sha ($(date -u +%Y-%m-%d)).
+
+          Start: double-click SuperGUIAppBuilder.exe in this folder. No installation and no internet needed.
+
+          ai\\models      the offline AI models: 2B (any PC), 4B (8 GB RAM, 6+ CPU threads),
+                         9B (16 GB RAM, 8+ CPU threads). The app picks the best one this PC can run
+                         (AI settings > Model shows or changes the choice).
+          examples       the Sales Manager example project.
+          source         the source code of this exact build (build it with CMake and Qt 5.9 or newer).
+          EOF
+          sed -i 's/$/\r/' "$NAME/READ-ME-FIRST.txt"
+          du -sh "$NAME" "$NAME"/*
+      - name: One archive in parts under 2 GB
+        run: |
+          mkdir out
+          7z a -t7z -mx=1 -mmt=on -v1900m "out/$NAME.7z" "$NAME" | tail -3
+          rm -rf "$NAME"
+          n=$(ls out/$NAME.7z.* | wc -l)
+          curl -fsSL -o out/7zr.exe "$SEVENZR_URL"
+          {
+            echo '@echo off'
+            echo 'setlocal'
+            echo 'cd /d "%~dp0"'
+            echo 'title Unpacking SuperGUIAppBuilder (all files)'
+            echo "set PARTS=$n"
+            echo 'set MISSING='
+            echo 'for /L %%i in (1,1,%PARTS%) do ('
+            echo "  if %%i LSS 10 (if not exist \"$NAME.7z.00%%i\" set MISSING=1 & echo Missing: $NAME.7z.00%%i)"
+            echo "  if %%i GEQ 10 (if not exist \"$NAME.7z.0%%i\" set MISSING=1 & echo Missing: $NAME.7z.0%%i)"
+            echo ')'
+            echo 'if defined MISSING ('
+            echo '  echo.'
+            echo "  echo Please download all %PARTS% parts into this folder, then run this file again."
+            echo '  goto end'
+            echo ')'
+            echo 'set SEVENZIP='
+            echo 'if exist "%~dp07zr.exe" set SEVENZIP=%~dp07zr.exe'
+            echo 'if not defined SEVENZIP if exist "%ProgramFiles%\7-Zip\7z.exe" set SEVENZIP=%ProgramFiles%\7-Zip\7z.exe'
+            echo 'if not defined SEVENZIP ('
+            echo '  echo 7zr.exe is missing: download it from the same page into this folder.'
+            echo '  goto end'
+            echo ')'
+            echo "echo Unpacking $NAME (about 10 GB, a few minutes) ..."
+            echo "\"%SEVENZIP%\" x -y \"$NAME.7z.001\""
+            echo 'if errorlevel 1 ('
+            echo '  echo.'
+            echo '  echo Unpacking failed: a part may be damaged or incomplete. Download that part again.'
+            echo '  goto end'
+            echo ')'
+            echo 'echo.'
+            echo "echo Done. Start $NAME\\SuperGUIAppBuilder.exe"
+            echo "if /I not \"%~1\"==\"/quiet\" start \"\" explorer \"%~dp0$NAME\""
+            echo ':end'
+            echo 'if /I not "%~1"=="/quiet" pause'
+          } | sed 's/$/\r/' > out/Extract-Everything.cmd
+          cat out/Extract-Everything.cmd
+          ls -la out
+          echo "$n" > out/parts.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-offline
+          path: out/*
+          compression-level: 0
+          retention-days: 2
+
+  check-on-windows:
+    name: Unpack on Windows like a user would
+    needs: bundle
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-offline
+          path: C:\fo
+      - name: Extract-Everything.cmd gives a ready-to-run folder with all models and the source
+        shell: pwsh
+        run: |
+          Get-PSDrive C | Out-Host
+          cd C:\fo
+          Remove-Item parts.txt
+          cmd /c Extract-Everything.cmd /quiet
+          if ($LASTEXITCODE -ne 0) { throw "Extract-Everything.cmd failed" }
+          $d = "C:\fo\$env:NAME"
+          Get-ChildItem $d | Out-Host
+          Get-ChildItem "$d\ai\models" | Format-Table Name, Length | Out-Host
+          foreach ($f in "SuperGUIAppBuilder.exe", "READ-ME-FIRST.txt", "source\CMakeLists.txt", "examples\sales_manager.sgab") {
+            if (!(Test-Path "$d\$f")) { throw "missing $f" }
+          }
+          foreach ($m in "2B", "4B", "9B") {
+            if (!(Get-ChildItem "$d\ai\models" -Filter "*-$m-*")) { throw "model $m missing" }
+          }
+
+  release:
+    needs: [bundle, check-on-windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-offline
+          path: out
+      - name: Update the "full-offline" release
+        run: |
+          n=$(cat out/parts.txt); rm out/parts.txt
+          sha=${{ needs.bundle.outputs.sha }}
+          total=$(du -cb out/$NAME.7z.* | tail -1 | awk '{printf "%.1f", $1/1e9}')
+          cat > notes.md <<EOF
+          **Everything in one go:** the latest Windows build, all offline AI models (2B, 4B and 9B, already in \`ai\\models\`) and the source code. About $total GB.
+
+          GitHub allows at most 2 GB per file, so the archive comes in $n parts. It is still one archive:
+
+          1. Download **all $n parts** (\`$NAME.7z.001\` ... \`.00$n\`), **Extract-Everything.cmd** and **7zr.exe** into the same folder.
+          2. Double-click **Extract-Everything.cmd**. (If Windows says "Windows protected your PC", click *More info* > *Run anyway*.)
+          3. Open the new \`$NAME\` folder and start **SuperGUIAppBuilder.exe**. No installation and no internet needed.
+
+          Have 7-Zip installed? Then you can also just right-click \`$NAME.7z.001\` > 7-Zip > Extract here (all parts must be in the same folder).
+
+          Built from $sha. This release is rebuilt automatically after every successful build of main.
+          7zr.exe is the official 7-Zip extractor (7-zip.org, LGPL).
+          EOF
+          gh release delete full-offline --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create full-offline --repo "$GITHUB_REPOSITORY" --target "$sha" --latest=false \
+            --title "Everything in one download (Windows build + all AI models + source)" --notes-file notes.md \
+            out/Extract-Everything.cmd out/7zr.exe out/$NAME.7z.*
+          gh release view full-offline --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
