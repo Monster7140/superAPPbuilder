@@ -171,15 +171,22 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
     else plot = QRect(area.left() + axisSpace, area.top() + 4, area.width() - axisSpace - 4, area.height() - labelSpace - 4);
     if (plot.width() < 10 || plot.height() < 10) { p.restore(); return; }
 
-    // grid
+    // grid; on narrow horizontal charts only every 2nd (3rd...) axis number, so they never overlap
     p.setFont(f);
-    for (double v = minV; v <= maxV + step / 2; v += step) {
+    int labelEvery = 1;
+    if (horizontal) {
+        const int ticks = qMax(1, int(qRound(range / step)));
+        const int need = sgabTextWidth(fm, shortNumber(maxV)) + 8;
+        while (labelEvery < ticks && plot.width() * labelEvery / ticks < need) ++labelEvery;
+    }
+    int tick = 0;
+    for (double v = minV; v <= maxV + step / 2; v += step, ++tick) {
         p.setPen(QColor("#ecf0f1"));
         if (horizontal) {
             int x = plot.left() + int((v - minV) / range * plot.width());
             p.drawLine(x, plot.top(), x, plot.bottom());
             p.setPen(QColor("#7f8c8d"));
-            p.drawText(QRect(x - 30, plot.bottom() + 2, 60, fm.height()), Qt::AlignCenter, shortNumber(v));
+            if (tick % labelEvery == 0) p.drawText(QRect(x - 30, plot.bottom() + 2, 60, fm.height()), Qt::AlignCenter, shortNumber(v));
         } else {
             int y = plot.bottom() - int((v - minV) / range * plot.height());
             p.drawLine(plot.left(), y, plot.right(), y);

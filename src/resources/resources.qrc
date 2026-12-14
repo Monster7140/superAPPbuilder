@@ -5,6 +5,12 @@
         <file>acorn.js</file>
         <file>convert.js</file>
         <file>icons/lucide.txt</file>
+        <file>fonts/Inter-Regular.ttf</file>
+        <file>fonts/Inter-Medium.ttf</file>
+        <file>fonts/Inter-SemiBold.ttf</file>
+        <file>fonts/Inter-Bold.ttf</file>
+        <file>theme/check.png</file>
+        <file>theme/check@2x.png</file>
         <file>theme/chevron-down-dark.png</file>
         <file>theme/chevron-down-dark@2x.png</file>
         <file>theme/chevron-down-light.png</file>

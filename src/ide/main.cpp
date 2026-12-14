@@ -480,7 +480,7 @@ int main(int argc, char *argv[])
     }
 
     i = args.indexOf(QStringLiteral("--screenshots"));
-    if (i >= 0 && QFontDatabase().families().contains(QStringLiteral("DejaVu Sans"))
+    if (i >= 0 && QApplication::font().family() != QLatin1String("Inter") && QFontDatabase().families().contains(QStringLiteral("DejaVu Sans"))
         && !QFontDatabase().families().contains(QStringLiteral("Segoe UI"))) {
         // same font everywhere in documentation shots taken on Linux (set before any window exists)
         QFont f(QStringLiteral("DejaVu Sans"));

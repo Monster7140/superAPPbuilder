@@ -124,7 +124,7 @@ protected:
                 p.drawRect(it.geometry.adjusted(0, 0, -1, -1));
             }
         }
-        const QColor accent(0x2F, 0x6B, 0xED);
+        const QColor accent = Theme::color(QStringLiteral("accent"));
         p.setRenderHint(QPainter::Antialiasing);
         for (int i = 0; i < m_c->m_selection.size(); ++i) {
             int idx = f->indexOf(m_c->m_selection.at(i));
