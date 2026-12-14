@@ -357,6 +357,8 @@ void PropertyEditor::refresh()
         addRow(g, tr("width"), makeEditor(QStringLiteral("width"), QStringLiteral("int"), f->width, QStringList(), true));
         addRow(g, tr("height"), makeEditor(QStringLiteral("height"), QStringLiteral("int"), f->height, QStringList(), true));
         addRow(g, tr("background"), makeEditor(QStringLiteral("background"), QStringLiteral("color"), f->background, QStringList(), true));
+        addRow(g, tr("roles"), makeEditor(QStringLiteral("roles"), QStringLiteral("string"), f->roles, QStringList(), true),
+               tr("Sign-in: comma-separated roles that may open this form, e.g. admin, manager. Empty = every signed-in user."));
         QTreeWidgetItem *ev = group(tr("Events"));
         QPushButton *b = new QPushButton(f->name + QStringLiteral("_load"), m_tree);
         QString fname = f->name;

@@ -1,4 +1,9 @@
 #include "mainwindow.h"
+#include "auth.h"
+#include "loginwidgets.h"
+#include <QLineEdit>
+#include <QPushButton>
+#include <QScrollBar>
 #include "aidesignerdialog.h"
 #include "appdesigner.h"
 #include "scripthost.h"
@@ -55,6 +60,8 @@ static void usage()
                         << "  SuperGUIAppBuilder --export-exe project.sgab out[.exe] [--folder]\n"
                         << "                       export a stand-alone app as one file (or a folder with --folder)\n"
                         << "                       --with-ai adds the offline AI assistant in a hidden \"ai\" folder next to it\n"
+                        << "  SuperGUIAppBuilder --add-user app.sgab|data.db user password [role] [full name]\n"
+                        << "                       add a sign-in account (password stored as a salted PBKDF2 hash)\n"
                         << "  SuperGUIAppBuilder --screenshots dir [project.sgab] [--theme light|dark] [--no-ai-model]\n"
                         << "                       save documentation screenshots\n"
                         << "  --theme light|dark|system   start in this theme (default: the last choice, View > Theme)\n"
@@ -73,6 +80,58 @@ static void save(const QImage &img, const QString &dir, const QString &name)
 
 // Produces the screenshots used in the README (also a smoke test of the whole UI).
 static bool g_skipAiModel = false;   // --no-ai-model: screenshots without asking the real AI model
+
+// Sign-in: the secure example next to the project (sales_manager_secure.sgab): the login form in the
+// designer, the locked app, a refused password, the signed-in app with the user menu, the Users form.
+static void loginScreenshots(MainWindow &w, const QString &dir, const QString &projectPath)
+{
+    if (projectPath.isEmpty()) return;
+    const QString secure = QFileInfo(projectPath).absoluteDir().filePath(QStringLiteral("sales_manager_secure.sgab"));
+    if (!QFileInfo::exists(secure)) return;
+    w.discardChanges();
+    if (!w.openProject(secure)) return;
+    w.mainTabs()->setCurrentIndex(0);
+    w.showFormTab(QStringLiteral("Login"));
+    if (DesignerCanvas *c = w.currentCanvas()) {
+        FormModel *f = c->form();
+        for (int i = 0; f && i < f->widgets.size(); ++i)
+            if (f->widgets.at(i).type == QLatin1String("LoginPanel")) { c->setSelection(QStringList() << f->widgets.at(i).id); break; }
+        c->verticalScrollBar()->setValue(0);
+    }
+    QApplication::processEvents();
+    save(w.grab().toImage(), dir, QStringLiteral("designer_login.png"));
+    RuntimeWindow *rw = w.runApp();
+    if (!rw) return;
+    rw->resize(1240, 860);
+    AppRuntime *rt = rw->runtime();
+    QApplication::processEvents();
+    save(rw->grab().toImage(), dir, QStringLiteral("login_screen.png"));
+    if (LoginPanel *lp = rw->findChild<LoginPanel *>()) {
+        QLineEdit *u = lp->findChild<QLineEdit *>(QStringLiteral("loginUser"));
+        QLineEdit *p = lp->findChild<QLineEdit *>(QStringLiteral("loginPassword"));
+        QPushButton *b = lp->findChild<QPushButton *>(QStringLiteral("loginButton"));
+        if (u && p && b) {
+            u->setText(QStringLiteral("demo"));
+            p->setText(QStringLiteral("not-my-password"));
+            b->click();
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("login_failed.png"));
+            p->setText(QStringLiteral("Demo-2024!"));
+            b->click();
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("signed_in.png"));
+        }
+    }
+    QString err;
+    if (rt->login(QStringLiteral("admin"), QStringLiteral("Admin-2024!"), &err)) {
+        rt->showForm(QStringLiteral("Users"));
+        QApplication::processEvents();
+        save(rw->grab().toImage(), dir, QStringLiteral("users_admin.png"));
+        rt->logout();
+    }
+    rw->close();
+    w.discardChanges();
+}
 
 static int screenshots(MainWindow &w, const QString &dir, const QString &projectPath)
 {
@@ -380,6 +439,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         }
         w.mainTabs()->setCurrentIndex(0);
     }
+    loginScreenshots(w, dir, projectPath);
     return 0;
 }
 
@@ -454,6 +514,31 @@ int main(int argc, char *argv[])
         Database db;
         if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
         return aiCommandLine(db, args.mid(i + 2));
+    }
+    i = args.indexOf(QStringLiteral("--add-user"));
+    if (i >= 0) {
+        // --add-user app.sgab|data.db user password [role] [full name]: an account for sign-in (Data > Users and sign-in)
+        if (i + 3 >= args.size()) { usage(); return 1; }
+        QString dbPath = args.at(i + 1);
+        int minLen = 8;
+        if (dbPath.endsWith(QLatin1String(".sgab"), Qt::CaseInsensitive)) {
+            Project p;
+            QString err;
+            if (!Project::load(dbPath, p, &err)) { QTextStream(stderr) << err << "\n"; return 2; }
+            dbPath = p.databasePath();
+            minLen = p.minPasswordLength;
+        }
+        Database db;
+        if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        Auth::UserStore store(&db);
+        QString err;
+        if (!store.addUser(args.at(i + 2), args.at(i + 3), i + 4 < args.size() ? args.at(i + 4) : QStringLiteral("user"),
+                           i + 5 < args.size() ? args.at(i + 5) : QString(), minLen, &err)) {
+            QTextStream(stderr) << err << "\n";
+            return 3;
+        }
+        QTextStream(stdout) << "Added user " << args.at(i + 2).trimmed() << " (" << store.user(args.at(i + 2)).role << ")\n";
+        return 0;
     }
     i = args.indexOf(QStringLiteral("--ai-design"));
     if (i >= 0) {

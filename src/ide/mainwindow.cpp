@@ -20,6 +20,10 @@
 #include "widgetfactory.h"
 #include "widgetpalette.h"
 #include "widgetregistry.h"
+#include "auth.h"
+#include "loginwidgets.h"
+#include <QGroupBox>
+#include <QSpinBox>
 
 #include <QAction>
 #include <QApplication>
@@ -311,6 +315,7 @@ void MainWindow::createActions()
     QMenu *form = menuBar()->addMenu(tr("F&orm"));
     QAction *aAddForm = iconed(form->addAction(tr("&Add form"), this, SLOT(addForm())), "addform");
     form->addAction(tr("&Remove form"), this, SLOT(removeForm()));
+    iconed(form->addAction(tr("Add &login screen (sign-in)"), this, SLOT(addLoginScreenAction())), "lock");
     form->addSeparator();
     QMenu *align = form->addMenu(tr("Al&ign"));
     struct { const char *text; DesignerCanvas::AlignMode mode; const char *key; } al[] = {
@@ -378,6 +383,7 @@ void MainWindow::createActions()
         foreach (const QString &e, errors) appendOutput(e, true);
         onDataChanged();
     });
+    data->addAction(tr("&Users and sign-in..."), this, SLOT(manageUsers()));
     data->addAction(tr("&Analysis report"), m_data, SLOT(fullReport()));
     data->addAction(tr("Export to &Excel..."), m_data, SLOT(exportTables()));
 
@@ -1170,6 +1176,7 @@ void MainWindow::onFormPropertyChanged(const QString &key, const QVariant &value
         QString old = f->name;
         f->name = n;
         if (m_project.startForm == old) m_project.startForm = n;
+        if (m_project.loginForm == old) m_project.loginForm = n;
         c->setFormName(n);
         m_formTabs->setTabText(m_formTabs->currentIndex(), n);
         renameInCode(old, n);
@@ -1178,6 +1185,11 @@ void MainWindow::onFormPropertyChanged(const QString &key, const QVariant &value
     else if (key == QLatin1String("width")) f->width = qMax(100, value.toInt());
     else if (key == QLatin1String("height")) f->height = qMax(100, value.toInt());
     else if (key == QLatin1String("background")) f->background = value.toString();
+    else if (key == QLatin1String("roles")) {
+        QStringList r;
+        foreach (const QString &x, value.toString().split(QLatin1Char(','))) if (!x.trimmed().isEmpty()) r << x.trimmed().toLower();
+        f->roles = r.join(QStringLiteral(", "));
+    }
     c->syncGeometry();
     pushUndo();
     updateObjectTree();
@@ -1234,6 +1246,36 @@ void MainWindow::projectSettings()
     console->setChecked(m_project.showConsole);
     QCheckBox *ai = new QCheckBox(tr("Add an \"AI Assistant\" menu to the app (not needed when a form has an AI Assistant widget)"), &d);
     ai->setChecked(m_project.aiAssistant);
+    // sign-in
+    QGroupBox *login = new QGroupBox(tr("Sign-in"), &d);
+    QFormLayout *lf = new QFormLayout(login);
+    QCheckBox *loginReq = new QCheckBox(tr("Require sign-in: only the login form can be seen until someone signs in"), login);
+    loginReq->setChecked(m_project.loginRequired);
+    QComboBox *loginForm = new QComboBox(login);
+    loginForm->addItem(tr("(built-in sign-in screen)"), QString());
+    foreach (const FormModel &fm, m_project.forms) loginForm->addItem(fm.name, fm.name);
+    loginForm->setCurrentIndex(qMax(0, loginForm->findData(m_project.loginForm)));
+    QSpinBox *minLen = new QSpinBox(login);
+    minLen->setRange(4, 64);
+    minLen->setValue(m_project.minPasswordLength);
+    minLen->setSuffix(tr(" characters"));
+    QCheckBox *signUp = new QCheckBox(tr("People may create their own account on the login screen"), login);
+    signUp->setChecked(m_project.allowSignUp);
+    QLineEdit *signUpRole = new QLineEdit(m_project.signUpRole, login);
+    QSpinBox *idle = new QSpinBox(login);
+    idle->setRange(0, 1440);
+    idle->setValue(m_project.autoSignOutMinutes);
+    idle->setSpecialValueText(tr("never"));
+    idle->setSuffix(tr(" minutes without activity"));
+    QPushButton *usersBtn = new QPushButton(tr("Users..."), login);
+    connect(usersBtn, &QPushButton::clicked, this, &MainWindow::manageUsers);
+    lf->addRow(QString(), loginReq);
+    lf->addRow(tr("Login form"), loginForm);
+    lf->addRow(tr("Minimum password length"), minLen);
+    lf->addRow(QString(), signUp);
+    lf->addRow(tr("Role of new sign-ups"), signUpRole);
+    lf->addRow(tr("Sign out after"), idle);
+    lf->addRow(tr("Accounts"), usersBtn);
     QLabel *db = new QLabel(QDir::toNativeSeparators(m_db->path()), &d);
     db->setTextInteractionFlags(Qt::TextSelectableByMouse);
     db->setWordWrap(true);
@@ -1244,6 +1286,7 @@ void MainWindow::projectSettings()
     f->addRow(QString(), tabs);
     f->addRow(QString(), console);
     f->addRow(QString(), ai);
+    f->addRow(login);
     f->addRow(tr("Database"), db);
     QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
     connect(bb, SIGNAL(accepted()), &d, SLOT(accept()));
@@ -1258,8 +1301,139 @@ void MainWindow::projectSettings()
     m_project.showFormTabs = tabs->isChecked();
     m_project.showConsole = console->isChecked();
     m_project.aiAssistant = ai->isChecked();
+    m_project.loginRequired = loginReq->isChecked();
+    m_project.loginForm = loginForm->currentData().toString();
+    m_project.minPasswordLength = minLen->value();
+    m_project.allowSignUp = signUp->isChecked();
+    m_project.signUpRole = signUpRole->text().trimmed().toLower() == QLatin1String("admin") ? QStringLiteral("user")
+                         : (signUpRole->text().trimmed().isEmpty() ? QStringLiteral("user") : signUpRole->text().trimmed().toLower());
+    m_project.autoSignOutMinutes = idle->value();
     pushUndo();
     setDirty(true);
+}
+
+void MainWindow::manageUsers()
+{
+    if (!m_db || !m_db->isOpen()) return;
+    QDialog d(this);
+    d.setWindowTitle(tr("Users and sign-in"));
+    QVBoxLayout *l = new QVBoxLayout(&d);
+    QLabel *info = new QLabel(tr("These accounts are stored in the app's database and go into the exported program. "
+                                 "Passwords are kept only as salted PBKDF2-SHA256 hashes. %1")
+                                  .arg(m_project.loginRequired ? tr("Sign-in is required (Project settings).")
+                                                               : tr("Sign-in is off: turn it on in Project settings or with Form > Add login screen.")), &d);
+    info->setWordWrap(true);
+    l->addWidget(info);
+    UserManagerWidget *um = new UserManagerWidget(&d);
+    um->setRoles(m_project.roles());
+    Auth::User designer;
+    designer.name = QStringLiteral("(designer)");
+    designer.role = QStringLiteral("admin");
+    um->setContext(m_db, [designer]() { return designer; }, m_project.minPasswordLength);
+    l->addWidget(um, 1);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Close, &d);
+    connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    l->addWidget(bb);
+    d.resize(780, 480);
+    d.exec();
+}
+
+QString MainWindow::addLoginScreen(bool askForAdmin, const QString &adminUser, const QString &adminPassword)
+{
+    if (!applyPendingLayout()) return QString();
+    // an app that already has a login form: turn sign-in on and show it
+    foreach (const FormModel &f, m_project.forms)
+        foreach (const WidgetItem &w, f.widgets)
+            if (w.type == QLatin1String("LoginPanel")) {
+                m_project.loginRequired = true;
+                m_project.loginForm = f.name;
+                showFormTab(f.name);
+                pushUndo();
+                setDirty(true);
+                appendOutput(tr("Sign-in is required; the login form is %1.").arg(f.name), false);
+                return f.name;
+            }
+    FormModel f;
+    f.name = m_project.form(QStringLiteral("Login")) || m_project.findWidgetByName(QStringLiteral("Login"))
+                 ? m_project.uniqueFormName(QStringLiteral("Login")) : QStringLiteral("Login");
+    f.title = tr("Sign in");
+    const FormModel *start = 0;
+    for (int i = 0; i < m_project.forms.size(); ++i) if (m_project.forms.at(i).name == m_project.startForm) start = &m_project.forms.at(i);
+    if (!start && !m_project.forms.isEmpty()) start = &m_project.forms.first();
+    if (start) { f.width = start->width; f.height = start->height; }
+    f.background = QStringLiteral("#EEF2F7");
+    const WidgetType *wt = WidgetRegistry::instance().type(QStringLiteral("LoginPanel"));
+    WidgetItem panel;
+    panel.id = Project::newId();
+    panel.type = QStringLiteral("LoginPanel");
+    panel.name = m_project.uniqueWidgetName(QStringLiteral("LoginPanel"));
+    panel.props = wt ? wt->defaults() : QVariantMap();
+    panel.props[QStringLiteral("title")] = m_project.name;
+    panel.props[QStringLiteral("subtitle")] = tr("Sign in to continue.");
+    const QSize sz = wt ? wt->defaultSize : QSize(380, 430);
+    panel.geometry = QRect(qMax(8, (f.width - sz.width()) / 2), qMax(8, (f.height - sz.height()) / 2 - 10), sz.width(), sz.height());
+    f.widgets << panel;
+    WidgetItem foot;
+    foot.id = Project::newId();
+    foot.type = QStringLiteral("Label");
+    foot.name = m_project.uniqueWidgetName(QStringLiteral("Label"));
+    if (const WidgetType *lt = WidgetRegistry::instance().type(foot.type)) foot.props = lt->defaults();
+    foot.props[QStringLiteral("text")] = tr("Protected app: your password is never stored, only a salted hash of it.");
+    foot.props[QStringLiteral("alignment")] = QStringLiteral("center");
+    foot.props[QStringLiteral("textColor")] = QStringLiteral("#64748B");
+    foot.geometry = QRect(panel.geometry.x() - 40, panel.geometry.bottom() + 14, sz.width() + 80, 22);
+    f.widgets << foot;
+    m_project.forms << f;
+    m_project.loginRequired = true;
+    m_project.loginForm = f.name;
+    rebuildFormTabs();
+    showFormTab(f.name);
+    pushUndo();
+    setDirty(true);
+    updateObjectTree();
+    appendOutput(tr("Added the login form %1 and turned on \"Require sign-in\". Roles per form: the form's \"roles\" property. "
+                    "Add a User Menu widget to a form so people can sign out.").arg(f.name), false);
+
+    // the first administrator
+    Auth::UserStore store(m_db);
+    store.ensure();
+    if (store.count() == 0) {
+        QString err;
+        if (!adminUser.isEmpty()) {
+            if (!store.addUser(adminUser, adminPassword, QStringLiteral("admin"), QString(), m_project.minPasswordLength, &err)) appendOutput(err, true);
+        } else if (askForAdmin) {
+            QDialog d(this);
+            d.setWindowTitle(tr("Create the administrator account"));
+            QFormLayout *fl = new QFormLayout(&d);
+            QLabel *why = new QLabel(tr("The administrator signs in first and can add the other users (Data > Users and sign-in, or a User Manager widget). "
+                                        "If you skip this, the first person who starts the app creates it."), &d);
+            why->setWordWrap(true);
+            fl->addRow(why);
+            QLineEdit *u = new QLineEdit(QStringLiteral("admin"), &d), *full = new QLineEdit(&d), *p1 = new QLineEdit(&d), *p2 = new QLineEdit(&d);
+            p1->setEchoMode(QLineEdit::Password);
+            p2->setEchoMode(QLineEdit::Password);
+            fl->addRow(tr("User name"), u);
+            fl->addRow(tr("Full name"), full);
+            fl->addRow(tr("Password"), p1);
+            fl->addRow(tr("Repeat password"), p2);
+            QLabel *e = new QLabel(&d);
+            e->setStyleSheet(QStringLiteral("color:#B91C1C"));
+            e->setWordWrap(true);
+            fl->addRow(e);
+            QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+            bb->button(QDialogButtonBox::Cancel)->setText(tr("Skip"));
+            fl->addRow(bb);
+            connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+            connect(bb, &QDialogButtonBox::accepted, &d, [&]() {
+                if (p1->text() != p2->text()) { e->setText(tr("The two passwords are not the same.")); return; }
+                QString er;
+                if (!store.addUser(u->text(), p1->text(), QStringLiteral("admin"), full->text(), m_project.minPasswordLength, &er)) { e->setText(er); return; }
+                d.accept();
+            });
+            if (d.exec() == QDialog::Accepted) appendOutput(tr("Created the administrator account %1.").arg(u->text().trimmed()), false);
+        }
+    }
+    return f.name;
 }
 
 void MainWindow::editHandler(const QString &widget, const QString &event)
@@ -1722,6 +1896,14 @@ bool MainWindow::applyAiDesign(const AppSpec::Compiled &design, const QString &l
     m.language = lang;
     m.code = code;
     m_project.scripts << m;
+    bool loginScreen = false;
+    foreach (const WidgetItem &w, f.widgets) if (w.type == QLatin1String("LoginPanel")) loginScreen = true;
+    if (loginScreen) {
+        m_project.loginRequired = true;
+        m_project.loginForm = f.name;
+        appendOutput(tr("Sign-in is now required: %1 is the login form. Create the first account in Data > Users and sign-in "
+                        "(or the first person who starts the app creates the administrator).").arg(f.name), false);
+    }
 
     m_restoring = true;
     rebuildFormTabs();

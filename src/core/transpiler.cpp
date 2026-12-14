@@ -1452,8 +1452,8 @@ Result fromVba(const QString &code, const QStringList &knownNames)
     if (!st.blocks.isEmpty())
         r.errors << QStringLiteral("Unclosed block(s) at end of module: %1").arg(st.blocks.join(QStringLiteral(", ")));
     QString js = outLines.join('\n');
-    js = vbaCanonicalize(js, st, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report"));
-    js = fixKnownMembers(js, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report"));
+    js = vbaCanonicalize(js, st, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
+    js = fixKnownMembers(js, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
     js = vbaRangeDefaultAssign(js);
     r.js = mk.restore(js);
     r.errors << st.errors;
@@ -1465,7 +1465,7 @@ Result toJavaScript(const QString &code, const QString &language, const QStringL
 {
     if (language == QLatin1String("vba")) return fromVba(code, knownNames);
     if (language == QLatin1String("csharp") || language == QLatin1String("java") || language == QLatin1String("cpp"))
-        return fromCFamily(code, language, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report"));
+        return fromCFamily(code, language, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
     Result r;
     r.js = code;
     return r;

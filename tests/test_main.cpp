@@ -423,7 +423,7 @@ private slots:
             QCOMPARE(WidgetFactory::typeOf(w), t.id);
             QVERIFY(!WidgetRegistry::icon(t).isNull());
         }
-        QCOMPARE(WidgetRegistry::instance().types().size(), 58);   // 41 classic + 17 modern
+        QCOMPARE(WidgetRegistry::instance().types().size(), 61);   // 41 classic + 17 modern + 3 sign-in
     }
 
     // ------------------------------------------------------------ binding

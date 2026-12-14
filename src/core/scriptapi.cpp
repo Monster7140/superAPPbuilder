@@ -232,6 +232,98 @@ QVariant AppApi::dataDir()
 QVariant AppApi::name() { return m_rt->project().name; }
 void AppApi::processEvents() { QCoreApplication::processEvents(); }
 
+QVariant AppApi::currentUser() { return m_rt->currentUser().name; }
+QVariant AppApi::currentRole() { return m_rt->currentUser().role; }
+bool AppApi::isLoggedIn() { return m_rt->isSignedIn(); }
+void AppApi::logout() { m_rt->logout(); }
+
+// ---------------------------------------------------------------- auth
+bool AuthApi::done(bool ok, const QString &err)
+{
+    m_lastError = ok ? QString() : err;
+    if (!ok && !err.isEmpty()) m_rt->print(QStringLiteral("auth: ") + err);
+    return ok;
+}
+
+QVariant AuthApi::currentUser() { return m_rt->currentUser().name; }
+QVariant AuthApi::currentRole() { return m_rt->currentUser().role; }
+QVariant AuthApi::currentFullName() { const Auth::User u = m_rt->currentUser(); return u.fullName.isEmpty() ? u.name : u.fullName; }
+QVariant AuthApi::isLoggedIn() { return m_rt->isSignedIn(); }
+QVariant AuthApi::admin() { return m_rt->currentUser().isAdmin(); }
+QVariant AuthApi::loginRequired() { return m_rt->loginRequired(); }
+bool AuthApi::hasRole(const QVariant &role) { return m_rt->hasRole(role.toString()); }
+bool AuthApi::canOpen(const QVariant &form) { return m_rt->canOpenForm(form.toString()); }
+
+bool AuthApi::login(const QVariant &user, const QVariant &password)
+{
+    QString err;
+    return done(m_rt->login(user.toString(), password.toString(), &err), err);
+}
+
+void AuthApi::logout() { m_rt->logout(); }
+
+bool AuthApi::changePassword(const QVariant &current, const QVariant &password)
+{
+    QString err;
+    return done(m_rt->changePassword(current.toString(), password.toString(), password.toString(), &err), err);
+}
+
+bool AuthApi::addUser(const QVariant &user, const QVariant &password, const QVariant &role, const QVariant &fullName)
+{
+    QString err;
+    Auth::UserStore st(m_rt->database());
+    st.ensure();
+    const QString r = role.toString().trimmed().isEmpty() ? QStringLiteral("user") : role.toString();
+    return done(st.addUser(user.toString(), password.toString(), r, fullName.toString(), m_rt->project().minPasswordLength, &err), err);
+}
+
+bool AuthApi::removeUser(const QVariant &user)
+{
+    QString err;
+    if (m_rt->currentUser().name.compare(user.toString().trimmed(), Qt::CaseInsensitive) == 0) return done(false, QStringLiteral("You cannot remove the signed-in account."));
+    return done(Auth::UserStore(m_rt->database()).removeUser(user.toString(), &err), err);
+}
+
+bool AuthApi::setPassword(const QVariant &user, const QVariant &password, const QVariant &mustChange)
+{
+    QString err;
+    return done(Auth::UserStore(m_rt->database()).setPassword(user.toString(), password.toString(), m_rt->project().minPasswordLength, &err, mustChange.toBool()), err);
+}
+
+bool AuthApi::setRole(const QVariant &user, const QVariant &role)
+{
+    QString err;
+    return done(Auth::UserStore(m_rt->database()).setRole(user.toString(), role.toString(), &err), err);
+}
+
+bool AuthApi::setActive(const QVariant &user, const QVariant &active)
+{
+    QString err;
+    return done(Auth::UserStore(m_rt->database()).setActive(user.toString(), active.toBool(), &err), err);
+}
+
+bool AuthApi::unlock(const QVariant &user) { return done(Auth::UserStore(m_rt->database()).unlock(user.toString()), QStringLiteral("No such user.")); }
+
+QVariant AuthApi::users()
+{
+    QVariantList out;
+    foreach (const Auth::User &u, Auth::UserStore(m_rt->database()).users()) out << u.toMap();
+    return out;
+}
+
+QVariant AuthApi::userInfo(const QVariant &user)
+{
+    Auth::User u = Auth::UserStore(m_rt->database()).user(user.toString());
+    return u.isValid() ? QVariant(u.toMap()) : QVariant();
+}
+
+QVariant AuthApi::userCount() { return Auth::UserStore(m_rt->database()).count(); }
+QVariant AuthApi::history(const QVariant &max) { return Auth::UserStore(m_rt->database()).history(max.isValid() ? max.toInt() : 100); }
+QVariant AuthApi::checkPassword(const QVariant &password, const QVariant &user)
+{
+    return Auth::passwordProblem(password.toString(), user.toString(), m_rt->project().minPasswordLength);
+}
+
 // ---------------------------------------------------------------- db
 static QVariantList params(const QVariant &p)
 {

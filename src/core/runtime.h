@@ -1,4 +1,5 @@
 #pragma once
+#include "auth.h"
 #include "database.h"
 #include "project.h"
 #include "report.h"
@@ -15,6 +16,9 @@ class QDockWidget;
 class QPlainTextEdit;
 class QStackedWidget;
 class QTabBar;
+class QMenu;
+class QAction;
+class QTimer;
 
 // Runs a user-built app: opens its database, creates the real widgets of every form, wires
 // data binding and script events, and offers the services used by scripts (dialogs, Excel
@@ -78,7 +82,28 @@ public:
 
     QStringList outputLog() const { return m_log; }
 
+    // ---- Sign-in (see auth.h). With project().loginRequired only the login form opens until
+    // someone signs in; forms can be limited to roles (FormModel::roles).
+    bool loginRequired() const { return m_project.loginRequired; }
+    QString loginForm() const { return m_loginForm; }
+    bool isSignedIn() const { return m_user.isValid(); }
+    bool isLocked() const { return m_project.loginRequired && !m_user.isValid(); }   // nothing but the login form
+    Auth::User currentUser() const { return m_user; }
+    bool hasRole(const QString &role) const;
+    bool canOpenForm(const QString &name, QString *why = 0) const;
+    QStringList openableForms() const;   // the forms the current user may open (login form excluded once signed in)
+    bool login(const QString &user, const QString &password, QString *error = 0);
+    // A new account from the login screen: the first administrator of an app without users, or
+    // a self sign-up when the app allows it. Signs the new user in.
+    bool createAccount(const QString &user, const QString &password, const QString &confirm, const QString &fullName, QString *error = 0);
+    bool changePassword(const QString &current, const QString &password, const QString &confirm, QString *error = 0);
+    void logout(const QString &reason = QString());
+    bool promptChangePassword(bool forced = false);   // the Change password dialog (not in headless mode)
+    int userCount();
+
 signals:
+    void authChanged();                     // signed in, signed out or changed user
+    void passwordChangeRequired();          // the signed-in user must choose a new password
     void output(const QString &text, bool isError);
     void statusMessage(const QString &text);
     void formChanged(const QString &name);
@@ -91,6 +116,9 @@ private:
     void connectModernEvents(QWidget *w, const QString &name);
     void dispatch(const QString &widget, const QString &event, const QVariantList &args = QVariantList());
     void runBuiltinAction(QWidget *w, const WidgetItem &item);
+    void prepareLogin();
+    void updateSecurityWidgets();
+    QString homeForm() const;
 
     Project m_project;
     Database *m_db;
@@ -107,6 +135,8 @@ private:
     QString m_lastReportHtml;
     QStringList m_log;
     bool m_started = false;
+    Auth::User m_user;
+    QString m_loginForm;
 };
 
 // Main window of a running user app (IDE preview and exported executable).
@@ -126,9 +156,20 @@ private slots:
     void exportAll();
     void analysisReport();
     void about();
+    void onAuthChanged();
+    void changePassword(bool forced = false);
+    void manageUsers();
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
 
 private:
+    void rebuildTabs();
     AppRuntime *m_runtime;
+    QStringList m_tabForms;              // form of each tab
+    QList<QAction *> m_dataActions;      // need a signed-in user when the app requires sign-in
+    QMenu *m_accountMenu = 0;
+    QTimer *m_idle = 0;
     QStackedWidget *m_stack;
     QTabBar *m_tabs;
     QPlainTextEdit *m_console;

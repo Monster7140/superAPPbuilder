@@ -481,6 +481,11 @@ RuntimeWindow *AiDesignerDialog::tryIt()
             p.forms.removeAt(i);
     p.forms.prepend(c.form);
     p.startForm = c.form.name;
+    // try the new form itself; a login form is tried as the app's sign-in screen
+    p.loginRequired = false;
+    p.loginForm.clear();
+    foreach (const WidgetItem &w, c.form.widgets)
+        if (w.type == QLatin1String("LoginPanel")) { p.loginRequired = true; p.loginForm = c.form.name; }
     for (int i = p.scripts.size() - 1; i >= 0; --i)
         if (p.scripts.at(i).name.compare(AppSpec::moduleName(c.form.name), Qt::CaseInsensitive) == 0 ||
             (!m_target.isEmpty() && p.scripts.at(i).name.compare(AppSpec::moduleName(m_target), Qt::CaseInsensitive) == 0))

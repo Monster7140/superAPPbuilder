@@ -403,6 +403,54 @@ QList<Snippet> forLanguage(const QString &lang)
                "var last = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row;\n"
                "for (var r = 2; r <= last; r++) ws.Cells(r, 4).Value = ws.Cells(r, 2).Value + ws.Cells(r, 3).Value;\n");
     }
+    // sign-in (every language)
+    if (lang == QLatin1String("python"))
+        l << S("Sign-in: react to who signs in",
+               "def app_login(user, role):\n"
+               "    app.setStatus('Welcome ' + auth.fullName)\n"
+               "    if not auth.hasRole('manager'):\n"
+               "        btnDelete.enabled = False\n"
+               "\n"
+               "def app_logout(user):\n"
+               "    print(user, 'signed out')\n");
+    else if (lang == QLatin1String("vba"))
+        l << S("Sign-in: react to who signs in",
+               "Sub App_Login(ByVal user, ByVal role)\n"
+               "    App.SetStatus \"Welcome \" & Auth.FullName\n"
+               "    If Not Auth.HasRole(\"manager\") Then btnDelete.Enabled = False\n"
+               "End Sub\n");
+    else if (lang == QLatin1String("csharp"))
+        l << S("Sign-in: react to who signs in",
+               "void app_login(string user, string role)\n"
+               "{\n"
+               "    app.SetStatus(\"Welcome \" + Auth.FullName);\n"
+               "    if (!Auth.HasRole(\"manager\")) btnDelete.Enabled = false;\n"
+               "}\n");
+    else if (lang == QLatin1String("java"))
+        l << S("Sign-in: react to who signs in",
+               "void app_login(String user, String role) {\n"
+               "    app.setStatus(\"Welcome \" + auth.fullName);\n"
+               "    if (!auth.hasRole(\"manager\")) btnDelete.setEnabled(false);\n"
+               "}\n");
+    else if (lang == QLatin1String("cpp"))
+        l << S("Sign-in: react to who signs in",
+               "void app_login(std::string user, std::string role) {\n"
+               "    app.setStatus(\"Welcome \" + auth.fullName);\n"
+               "    if (!auth.hasRole(\"manager\")) btnDelete.enabled = false;\n"
+               "}\n");
+    else
+        l << S("Sign-in: react to who signs in",
+               "function app_login(user, role) {\n"
+               "    app.setStatus('Welcome ' + auth.fullName);\n"
+               "    if (!auth.hasRole('manager')) btnDelete.enabled = false;\n"
+               "}\n"
+               "function app_logout(user) { print(user + ' signed out'); }\n")
+          << S("Sign-in: a custom login form (Text Boxes + Button)",
+               "function btnSignIn_clicked() {\n"
+               "    // txtPassword: a Text Box with the password property on (typed text is hidden)\n"
+               "    if (auth.login(txtUser.text, txtPassword.text)) txtPassword.text = '';\n"
+               "    else { lblError.text = auth.lastError(); txtPassword.text = ''; }\n"
+               "}\n");
     return l;
 }
 
@@ -465,6 +513,10 @@ QStringList completionWords(const QString &lang)
       << "analysis.groupBy" << "analysis.outliers" << "analysis.html"
       << "report.clear" << "report.title" << "report.heading" << "report.text" << "report.html" << "report.kpi" << "report.table"
       << "report.chart" << "report.analysis" << "report.overview" << "report.show" << "report.showIn" << "report.saveHtml" << "report.savePdf"
+      << "auth.user" << "auth.role" << "auth.fullName" << "auth.signedIn" << "auth.isAdmin" << "auth.login" << "auth.logout"
+      << "auth.hasRole" << "auth.canOpen" << "auth.changePassword" << "auth.addUser" << "auth.removeUser" << "auth.setPassword"
+      << "auth.setRole" << "auth.setActive" << "auth.unlock" << "auth.users" << "auth.userInfo" << "auth.userCount" << "auth.history"
+      << "auth.checkPassword" << "auth.lastError" << "app.currentUser" << "app.logout"
       << "text" << "value" << "checked" << "enabled" << "visible" << "items" << "setItems" << "addItem" << "clear" << "selectedRow"
       << "setQuery" << "setTable" << "setFilter" << "refresh" << "setData" << "setChartType" << "start" << "stop"
       << "title" << "subtitle" << "accent" << "variant" << "icon" << "current" << "selected" << "running" << "bindQuery" << "get" << "set";

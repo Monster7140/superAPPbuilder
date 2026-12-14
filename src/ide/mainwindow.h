@@ -56,6 +56,10 @@ public:
     bool canUndoAiDesign() const { return !m_aiUndo.isEmpty(); }
     AiDesignerDialog *aiDesigner();                 // created on first use
 
+    // Sign-in: adds a "Login" form with a Login Panel and turns "Require sign-in" on. With
+    // adminUser set (tests, screenshots) the first administrator is created without a dialog.
+    QString addLoginScreen(bool askForAdmin = true, const QString &adminUser = QString(), const QString &adminPassword = QString());
+
 public slots:
     void newProject();
     void openProjectDialog();
@@ -70,6 +74,8 @@ public slots:
     void addForm();
     void removeForm();
     void projectSettings();
+    void manageUsers();
+    void addLoginScreenAction() { addLoginScreen(true); }
     void editHandler(const QString &widget, const QString &event);
     bool applyLayoutCode();
     void showMacros();

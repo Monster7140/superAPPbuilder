@@ -1,4 +1,5 @@
 #include "widgetfactory.h"
+#include "loginwidgets.h"
 #include "aipanel.h"
 #include "theme.h"
 #include "chartwidget.h"
@@ -237,6 +238,9 @@ QWidget *create(const WidgetItem &item, QWidget *parent, bool designMode)
             w = new AiPanel(0, parent);
         }
     }
+    else if (t == QLatin1String("LoginPanel")) w = new LoginPanel(parent, designMode);
+    else if (t == QLatin1String("UserManager")) w = new UserManagerWidget(parent, designMode);
+    else if (t == QLatin1String("UserMenu")) w = new UserMenuWidget(parent, designMode);
     else if (t == QLatin1String("ReportView")) w = new QTextBrowser(parent);
     else if (t == QLatin1String("Console")) {
         QPlainTextEdit *c = new QPlainTextEdit(parent);
@@ -460,6 +464,29 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
             for (int i = 0; i < 5; ++i) sample << QVariant(QVariantList() << QLatin1String(labels[i]) << values[i]);
             c->setRows(sample);
         }
+    } else if (LoginPanel *lp = qobject_cast<LoginPanel *>(w)) {
+        lp->setTitle(PROP("title").toString());
+        lp->setSubtitle(PROP("subtitle").toString());
+        lp->setButtonText(PROP("buttonText").toString());
+        lp->setUserLabel(PROP("userLabel").toString());
+        lp->setPasswordLabel(PROP("passwordLabel").toString());
+        lp->setIconName(PROP("icon").toString());
+        lp->setAccent(QColor(PROP("accent").toString()));
+        lp->setPasswordToggle(PROP("showPasswordToggle").toBool());
+        css.clear();
+    } else if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) {
+        um->setTitle(PROP("title").toString());
+        QStringList roles;
+        foreach (const QVariant &v, PROP("roles").toList()) roles << v.toString();
+        if (roles.isEmpty()) roles = PROP("roles").toStringList();
+        um->setRoles(roles);
+        um->setHistoryVisible(PROP("showHistory").toBool());
+        css.clear();
+    } else if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) {
+        mu->setRoleVisible(PROP("showRole").toBool());
+        mu->setChangePasswordVisible(PROP("showChangePassword").toBool());
+        mu->setAccent(QColor(PROP("accent").toString()));
+        css.clear();
     } else if (t == QLatin1String("AiAssistant")) {
         if (AiPanel *p = qobject_cast<AiPanel *>(w)) {
             p->setTitle(PROP("title").toString());
@@ -559,7 +586,8 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
     if (!css.isEmpty() || t != QLatin1String("KpiCard")) {
         // Keep factory default styles for special buttons unless the user overrides colors.
         bool special = t == QLatin1String("ExcelImport") || t == QLatin1String("ExcelExport") || t == QLatin1String("ReportButton");
-        if (!(special && css.isEmpty()) && t != QLatin1String("Timer") && t != QLatin1String("Console") && t != QLatin1String("AiAssistant"))
+        if (!(special && css.isEmpty()) && t != QLatin1String("Timer") && t != QLatin1String("Console") && t != QLatin1String("AiAssistant")
+            && t != QLatin1String("LoginPanel") && t != QLatin1String("UserManager") && t != QLatin1String("UserMenu"))
             w->setStyleSheet(css);
     }
 #undef PROP

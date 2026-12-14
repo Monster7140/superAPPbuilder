@@ -261,14 +261,27 @@ def MsgBox(prompt, buttons=0, title=""):
     return vbOK
 
 
+class Auth(_Api):
+    """Sign-in: auth.user, auth.role, auth.signedIn, auth.isAdmin; auth.login(name, password), auth.logout(), ..."""
+
+    _props = {"user": "currentUser", "role": "currentRole", "fullName": "currentFullName", "signedIn": "isLoggedIn",
+              "isAdmin": "admin", "required": "loginRequired"}
+
+    def __getattr__(self, name):
+        if name in Auth._props:
+            return _call("auth", Auth._props[name])
+        return _Api.__getattr__(self, name)
+
+
 app = App("app")
 db = _Api("db")
 excel = _Api("excel")
 analysis = _Api("analysis")
 report = _Api("report")
+auth = Auth("auth")
 
 _ns = {"__name__": "__sgab__", "app": app, "db": db, "excel": excel, "analysis": analysis,
-       "report": report, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
+       "report": report, "auth": auth, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
        "Worksheets": Worksheets, "Sheets": Sheets, "Worksheet": Worksheet, "MsgBox": MsgBox,
        "xlUp": xlUp, "xlDown": xlDown, "xlToLeft": xlToLeft, "xlToRight": xlToRight,
        "vbCrLf": vbCrLf, "vbNewLine": vbNewLine, "vbLf": vbLf, "vbCr": vbCr, "vbTab": vbTab,

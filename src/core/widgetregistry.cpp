@@ -218,7 +218,7 @@ WidgetRegistry::WidgetRegistry()
              QStringList() << "clicked")
         << T("Button", "Button", basic, "▭", "Push button with optional built-in action", QSize(110, 32),
              QList<PropDef>() << P("text", "string", QStringLiteral("Button"))
-                              << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "exportAll" << "runMacro" << "rebuildSheets" << "quit", "none",
+                              << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "exportAll" << "runMacro" << "rebuildSheets" << "signOut" << "changePassword" << "quit", "none",
                                    "Properties", "Built-in action run before the clicked event")
                               << P("actionArg", "string", QString(), "Properties", "Form name for showForm, or macro (Sub) name for runMacro")
                               << E("variant", QStringList() << "default" << "primary" << "secondary" << "outline" << "text" << "success" << "danger" << "warning", "default",
@@ -309,6 +309,28 @@ WidgetRegistry::WidgetRegistry()
                                    "Comma-separated tables the assistant may use; empty = the tables this app's forms use")
                               << P("showResultTable", "bool", true, "Properties", "Show the rows behind each answer under the chat"),
              QStringList())
+        << T("LoginPanel", "Login Panel", "Security", "🔒", "Sign-in card: user name, hidden password and Sign in. With \"Require sign-in\" "
+             "(Project settings) the app shows only this form until someone signs in. Passwords are stored as salted PBKDF2 hashes.", QSize(380, 430),
+             QList<PropDef>() << P("title", "string", QStringLiteral("Sign in"))
+                              << P("subtitle", "string", QStringLiteral("Welcome back. Sign in to continue."))
+                              << P("buttonText", "string", QStringLiteral("Sign in"))
+                              << P("userLabel", "string", QStringLiteral("User name"))
+                              << P("passwordLabel", "string", QStringLiteral("Password"))
+                              << P("icon", "icon", QStringLiteral("lock"))
+                              << P("accent", "color", QStringLiteral("#2F6BED"))
+                              << P("rememberUser", "bool", true, "Properties", "Fill in the last user name (never the password)")
+                              << P("showPasswordToggle", "bool", true, "Properties", "An eye button that shows the password while held down"),
+             QStringList() << "login" << "failed")
+        << T("UserManager", "User Manager", "Security", "👥", "Administrators add users, reset passwords, change roles, disable or unlock accounts "
+             "and see the sign-in history", QSize(640, 340),
+             QList<PropDef>() << P("title", "string", QStringLiteral("Users"))
+                              << P("roles", "list", QStringList() << "admin" << "user" << "viewer", "Properties", "Roles offered when adding a user")
+                              << P("showHistory", "bool", true, "Properties", "Show the Sign-in history tab"),
+             QStringList() << "changed")
+        << T("UserMenu", "User Menu", "Security", "◉", "Who is signed in (initials, name, role) with Change password and Sign out", QSize(300, 46),
+             QList<PropDef>() << P("showRole", "bool", true) << P("showChangePassword", "bool", true)
+                              << P("accent", "color", QStringLiteral("#2F6BED"), "Properties", "Colour of the initials circle"),
+             QStringList() << "signedOut")
         << T("KpiCard", "KPI Card", data, "★", "Big number card (total, count, average...)", QSize(180, 90),
              QList<PropDef>() << P("title", "string", QStringLiteral("Total")) << P("value", "string", QStringLiteral("0"))
                               << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value")
@@ -441,7 +463,7 @@ QString WidgetRegistry::iconName(const QString &type)
         {"ProgressRing", "loader-circle"}, {"Spinner", "refresh-cw"}, {"Timeline", "milestone"}, {"Card", "id-card"},
         {"AppBar", "panels-top-left"}, {"TabBar", "folders"}, {"Steps", "list-checks"}, {"Breadcrumb", "chevrons-right"},
         {"Accordion", "rows-3"}, {"Rating", "star"}, {"ColorPicker", "palette"}, {"CardList", "layout-list"},
-        {"AiAssistant", "sparkles"}, {0, 0}};
+        {"AiAssistant", "sparkles"}, {"LoginPanel", "lock"}, {"UserManager", "users"}, {"UserMenu", "circle-user"}, {0, 0}};
     for (int i = 0; map[i][0]; ++i) if (type == QLatin1String(map[i][0])) return QLatin1String(map[i][1]);
     return QString();
 }
@@ -455,6 +477,7 @@ QColor WidgetRegistry::categoryColor(const QString &category)
     if (category == QLatin1String("Display")) return QColor(0xDB, 0x27, 0x77);
     if (category == QLatin1String("Navigation")) return QColor(0x08, 0x91, 0xB2);
     if (category.startsWith(QLatin1String("AI"))) return QColor(0x8B, 0x5C, 0xF6);
+    if (category == QLatin1String("Security")) return QColor(0x0F, 0x76, 0x6E);
     return QColor(0xD9, 0x5D, 0x0F);
 }
 

@@ -11,6 +11,7 @@ class DbApi;
 class ExcelApi;
 class AnalysisApi;
 class ReportApi;
+class AuthApi;
 class WidgetProxy;
 class PythonBridge;
 
@@ -63,6 +64,7 @@ private:
     ExcelApi *m_excel;
     AnalysisApi *m_analysis;
     ReportApi *m_report;
+    AuthApi *m_auth;
     PythonBridge *m_python = 0;
     QHash<QString, WidgetProxy *> m_proxies;      // lower-case name
     QHash<QString, QString> m_jsHandlers;         // handler key -> function name

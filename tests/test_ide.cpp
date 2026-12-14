@@ -27,6 +27,8 @@
 #include "scripthost.h"
 #include "transpiler.h"
 #include "theme.h"
+#include "auth.h"
+#include "snippets.h"
 
 class TestIde : public QObject {
     Q_OBJECT
@@ -508,6 +510,68 @@ private slots:
             QVERIFY2(r.ok(), qPrintable(m.name + ": " + r.errors.join("; ")));
         }
     }
+    // Sign-in: Form > Add login screen makes a login form, turns sign-in on and creates the first
+    // administrator; the secure example opens, runs and only shows its forms after signing in.
+    void addLoginScreenAndSecureExample()
+    {
+        QTemporaryDir tmp;
+        QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
+        QFile::copy(dir + "/sales_manager.sgab", tmp.filePath("s.sgab"));
+        QFile::copy(dir + "/sales_manager.db", tmp.filePath("sales_manager.db"));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openProject(tmp.filePath("s.sgab")));
+        const QString lf = w.addLoginScreen(false, "chief", "Chief-pass-1");
+        QCOMPARE(lf, QStringLiteral("Login"));
+        QVERIFY(w.project().loginRequired);
+        QCOMPARE(w.project().loginForm, lf);
+        QVERIFY(w.canvas(lf));
+        QVERIFY(!w.canvas(lf)->grabForm().isNull());
+        QCOMPARE(Auth::UserStore(w.database()).user("chief").role, QStringLiteral("admin"));
+        // a second call does not add another form
+        QCOMPARE(w.addLoginScreen(false), lf);
+        QCOMPARE(w.project().forms.size(), 7);
+        // running it shows only the login form until someone signs in
+        RuntimeWindow *run = w.runApp();
+        QVERIFY(run);
+        AppRuntime *rt = run->runtime();
+        QCOMPARE(rt->currentForm(), lf);
+        QString err;
+        QVERIFY2(rt->login("chief", "Chief-pass-1", &err), qPrintable(err));
+        QCOMPARE(rt->currentForm(), w.project().startForm);
+        run->close();
+        w.discardChanges();
+
+        // the secure example
+        QFile::copy(dir + "/sales_manager_secure.sgab", tmp.filePath("secure.sgab"));
+        QFile::copy(dir + "/sales_manager_secure.db", tmp.filePath("sales_manager_secure.db"));
+        MainWindow w2;
+        w2.show();
+        QVERIFY(w2.openProject(tmp.filePath("secure.sgab")));
+        QVERIFY(w2.project().loginRequired);
+        QVERIFY(w2.checkScripts());
+        QCOMPARE(Auth::UserStore(w2.database()).count(), 3);
+        RuntimeWindow *run2 = w2.runApp();
+        QVERIFY(run2);
+        QVERIFY(run2->runtime()->isLocked());
+        QVERIFY(run2->runtime()->login("viewer", "Viewer-2024!", &err));
+        QVERIFY(!run2->runtime()->canOpenForm("Editor"));
+        QVERIFY(!run2->runtime()->canOpenForm("Users"));
+        QVERIFY(run2->runtime()->login("admin", "Admin-2024!", &err));
+        QVERIFY(run2->runtime()->canOpenForm("Users"));
+        run2->close();
+
+        // the sign-in snippets translate in every language
+        foreach (const QString &lang, Project::languages()) {
+            if (lang == QLatin1String("python")) continue;
+            foreach (const Snippet &sn, Snippets::forLanguage(lang)) {
+                if (!sn.title.startsWith(QLatin1String("Sign-in"))) continue;
+                Transpiler::Result r = Transpiler::toJavaScript(sn.code, lang, QStringList() << "btnDelete" << "txtUser" << "txtPassword" << "lblError");
+                QVERIFY2(r.ok(), qPrintable(lang + ": " + r.errors.join("; ")));
+            }
+        }
+    }
+
     // Light and dark mode: the builder follows the theme, user forms keep their light design,
     // the choice is remembered, and every panel re-colours without a restart.
     void lightAndDarkTheme()

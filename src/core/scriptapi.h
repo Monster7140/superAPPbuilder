@@ -48,8 +48,65 @@ public:
     Q_INVOKABLE bool RunMacro(const QVariant &name) { return runMacro(name); }
     Q_INVOKABLE bool Run(const QVariant &name) { return runMacro(name); }
     Q_INVOKABLE QVariant properties(const QVariant &widgetOrType);
+    // sign-in shortcuts (the full API is the auth object)
+    Q_INVOKABLE QVariant currentUser();
+    Q_INVOKABLE QVariant currentRole();
+    Q_INVOKABLE bool isLoggedIn();
+    Q_INVOKABLE void logout();
+    Q_INVOKABLE QVariant CurrentUser() { return currentUser(); }
+    Q_INVOKABLE void Logout() { logout(); }
 private:
     AppRuntime *m_rt;
+};
+
+// Sign-in and user accounts of the running app (global "auth" in every language).
+// Passwords are only ever compared with salted PBKDF2 hashes; no call returns a hash.
+class AuthApi : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariant user READ currentUser)
+    Q_PROPERTY(QVariant role READ currentRole)
+    Q_PROPERTY(QVariant fullName READ currentFullName)
+    Q_PROPERTY(QVariant signedIn READ isLoggedIn)
+    Q_PROPERTY(QVariant isAdmin READ admin)
+    Q_PROPERTY(QVariant required READ loginRequired)
+public:
+    explicit AuthApi(AppRuntime *rt, QObject *parent = 0) : QObject(parent), m_rt(rt) {}
+    Q_INVOKABLE QVariant currentUser();
+    Q_INVOKABLE QVariant currentRole();
+    Q_INVOKABLE QVariant currentFullName();
+    Q_INVOKABLE QVariant isLoggedIn();
+    Q_INVOKABLE QVariant admin();
+    Q_INVOKABLE QVariant loginRequired();
+    Q_INVOKABLE bool hasRole(const QVariant &role);
+    Q_INVOKABLE bool canOpen(const QVariant &form);
+    Q_INVOKABLE bool login(const QVariant &user, const QVariant &password);
+    Q_INVOKABLE void logout();
+    Q_INVOKABLE bool changePassword(const QVariant &current, const QVariant &password);
+    // account management (what an administrator does in the User Manager)
+    Q_INVOKABLE bool addUser(const QVariant &user, const QVariant &password, const QVariant &role = QVariant(), const QVariant &fullName = QVariant());
+    Q_INVOKABLE bool removeUser(const QVariant &user);
+    Q_INVOKABLE bool setPassword(const QVariant &user, const QVariant &password, const QVariant &mustChange = QVariant());
+    Q_INVOKABLE bool setRole(const QVariant &user, const QVariant &role);
+    Q_INVOKABLE bool setActive(const QVariant &user, const QVariant &active);
+    Q_INVOKABLE bool unlock(const QVariant &user);
+    Q_INVOKABLE QVariant users();
+    Q_INVOKABLE QVariant userInfo(const QVariant &user);
+    Q_INVOKABLE QVariant userCount();
+    Q_INVOKABLE QVariant history(const QVariant &max = QVariant());
+    Q_INVOKABLE QVariant checkPassword(const QVariant &password, const QVariant &user = QVariant());   // "" = good enough, else why not
+    Q_INVOKABLE QVariant lastError() { return m_lastError; }
+    // VB / C# style names
+    Q_INVOKABLE bool Login(const QVariant &u, const QVariant &p) { return login(u, p); }
+    Q_INVOKABLE void Logout() { logout(); }
+    Q_INVOKABLE QVariant CurrentUser() { return currentUser(); }
+    Q_INVOKABLE QVariant CurrentRole() { return currentRole(); }
+    Q_INVOKABLE QVariant IsLoggedIn() { return isLoggedIn(); }
+    Q_INVOKABLE bool HasRole(const QVariant &r) { return hasRole(r); }
+    Q_INVOKABLE bool AddUser(const QVariant &u, const QVariant &p, const QVariant &r = QVariant(), const QVariant &f = QVariant()) { return addUser(u, p, r, f); }
+private:
+    bool done(bool ok, const QString &err);
+    AppRuntime *m_rt;
+    QString m_lastError;
 };
 
 class DbApi : public QObject {

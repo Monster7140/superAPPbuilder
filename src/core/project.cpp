@@ -60,6 +60,7 @@ QJsonObject FormModel::toJson() const
     o["width"] = width;
     o["height"] = height;
     o["background"] = background;
+    if (!roles.trimmed().isEmpty()) o["roles"] = roles.trimmed();
     QJsonArray arr;
     foreach (const WidgetItem &w, widgets) arr << w.toJson();
     o["widgets"] = arr;
@@ -74,6 +75,7 @@ FormModel FormModel::fromJson(const QJsonObject &o)
     f.width = o.value("width").toInt(900);
     f.height = o.value("height").toInt(600);
     f.background = o.value("background").toString();
+    f.roles = o.value("roles").toString();
     foreach (const QJsonValue &v, o.value("widgets").toArray()) f.widgets << WidgetItem::fromJson(v.toObject());
     return f;
 }
@@ -129,6 +131,16 @@ QJsonObject Project::toJson() const
     o["showFormTabs"] = showFormTabs;
     o["showConsole"] = showConsole;
     o["aiAssistant"] = aiAssistant;
+    if (loginRequired || !loginForm.isEmpty()) {
+        QJsonObject l;
+        l["required"] = loginRequired;
+        l["form"] = loginForm;
+        l["minPasswordLength"] = minPasswordLength;
+        l["allowSignUp"] = allowSignUp;
+        l["signUpRole"] = signUpRole;
+        l["autoSignOutMinutes"] = autoSignOutMinutes;
+        o["login"] = l;
+    }
     QJsonArray fa, sa;
     foreach (const FormModel &f, forms) fa << f.toJson();
     foreach (const ScriptModule &s, scripts) sa << s.toJson();
@@ -153,6 +165,13 @@ Project Project::fromJson(const QJsonObject &o)
     p.showFormTabs = o.value("showFormTabs").toBool(true);
     p.showConsole = o.value("showConsole").toBool(false);
     p.aiAssistant = o.value("aiAssistant").toBool(true);
+    const QJsonObject l = o.value("login").toObject();
+    p.loginRequired = l.value("required").toBool(false);
+    p.loginForm = l.value("form").toString();
+    p.minPasswordLength = qBound(4, l.value("minPasswordLength").toInt(8), 64);
+    p.allowSignUp = l.value("allowSignUp").toBool(false);
+    p.signUpRole = l.value("signUpRole").toString(QStringLiteral("user"));
+    p.autoSignOutMinutes = qBound(0, l.value("autoSignOutMinutes").toInt(0), 1440);
     foreach (const QJsonValue &v, o.value("forms").toArray()) p.forms << FormModel::fromJson(v.toObject());
     foreach (const QJsonValue &v, o.value("scripts").toArray()) p.scripts << ScriptModule::fromJson(v.toObject());
     if (p.forms.isEmpty()) p.forms << FormModel();
@@ -255,7 +274,8 @@ QString Project::uniqueWidgetName(const QString &type) const
         {"DateTimeEdit", "dtm"}, {"ToggleSwitch", "tgl"}, {"FilePicker", "file"}, {"Hyperlink", "link"},
         {"Tags", "tags"}, {"Badge", "badge"}, {"Avatar", "av"}, {"Icon", "ico"}, {"Alert", "alert"}, {"ProgressRing", "ring"},
         {"Spinner", "busy"}, {"Timeline", "tl"}, {"Card", "card"}, {"AppBar", "bar"}, {"TabBar", "tab"}, {"Steps", "steps"},
-        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"}, {0, 0}};
+        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"},
+        {"LoginPanel", "loginPanel"}, {"UserManager", "userManager"}, {"UserMenu", "userMenu"}, {0, 0}};
     QString prefix = QStringLiteral("w");
     for (int i = 0; prefixes[i][0]; ++i)
         if (type == QLatin1String(prefixes[i][0])) { prefix = QLatin1String(prefixes[i][1]); break; }
@@ -305,6 +325,16 @@ WidgetItem *FormModel::findByName(const QString &name)
     for (int i = 0; i < widgets.size(); ++i)
         if (widgets.at(i).name.compare(name, Qt::CaseInsensitive) == 0) return &widgets[i];
     return 0;
+}
+
+QStringList Project::roles() const
+{
+    QStringList r = QStringList() << QStringLiteral("admin") << QStringLiteral("user");
+    if (!signUpRole.trimmed().isEmpty() && !r.contains(signUpRole.trimmed().toLower())) r << signUpRole.trimmed().toLower();
+    foreach (const FormModel &f, forms)
+        foreach (const QString &x, f.roles.split(QLatin1Char(',')))
+            if (!x.trimmed().isEmpty() && !r.contains(x.trimmed().toLower())) r << x.trimmed().toLower();
+    return r;
 }
 
 bool Project::hasWidget(const QString &type) const

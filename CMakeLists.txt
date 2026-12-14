@@ -55,6 +55,8 @@ set(CORE_SOURCES
   src/core/theme.cpp
   src/core/iconset.cpp
   src/core/modernwidgets.cpp
+  src/core/auth.cpp
+  src/core/loginwidgets.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
@@ -70,6 +72,9 @@ if(SGAB_NO_LLM)
   target_include_directories(sgab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/no-llm-edition/src)
 endif()
 target_link_libraries(sgab_core PUBLIC Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql Qt5::Qml Qt5::PrintSupport Qt5::Network)
+if(WIN32)
+  target_link_libraries(sgab_core PUBLIC bcrypt)   # BCryptGenRandom: secure random salts for password hashes
+endif()
 
 set(IDE_SOURCES
   src/ide/mainwindow.cpp
@@ -123,6 +128,10 @@ if(SGAB_BUILD_TESTS)
                                                    SGAB_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME sgab_ai_tests COMMAND sgab_ai_tests)
   set_tests_properties(sgab_ai_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(sgab_auth_tests tests/test_auth.cpp)
+  target_link_libraries(sgab_auth_tests PRIVATE sgab_core Qt5::Test)
+  add_test(NAME sgab_auth_tests COMMAND sgab_auth_tests)
+  set_tests_properties(sgab_auth_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(SGAB_NO_LLM)
     add_executable(sgab_smartengine_tests no-llm-edition/tests/test_smartengine.cpp)
     target_link_libraries(sgab_smartengine_tests PRIVATE sgab_core Qt5::Test)

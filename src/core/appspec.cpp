@@ -115,7 +115,8 @@ QString prefixFor(const QString &type)
         {"FilePicker", "file"}, {"Hyperlink", "link"}, {"AiAssistant", "aiAssistant"},
         {"Tags", "tags"}, {"Badge", "badge"}, {"Avatar", "av"}, {"Icon", "ico"}, {"Alert", "alert"}, {"ProgressRing", "ring"},
         {"Spinner", "busy"}, {"Timeline", "tl"}, {"Card", "card"}, {"AppBar", "bar"}, {"TabBar", "tab"}, {"Steps", "steps"},
-        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"}, {0, 0}};
+        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"},
+        {"LoginPanel", "loginPanel"}, {"UserManager", "userManager"}, {"UserMenu", "userMenu"}, {0, 0}};
     for (int i = 0; p[i][0]; ++i) if (type == QLatin1String(p[i][0])) return QLatin1String(p[i][1]);
     return QStringLiteral("w");
 }
@@ -280,6 +281,15 @@ QString Compiler::kindOf(const QJsonObject &it, QString *widgetType)
         *widgetType = QStringLiteral("AiAssistant");
         return QStringLiteral("widget");
     }
+    // sign-in widgets ("login screen", "sign in", "user admin", "logout button")
+    static const char *security[][2] = {
+        {"login", "LoginPanel"}, {"signin", "LoginPanel"}, {"logon", "LoginPanel"}, {"loginform", "LoginPanel"}, {"loginscreen", "LoginPanel"},
+        {"loginpanel", "LoginPanel"}, {"loginbox", "LoginPanel"}, {"signinform", "LoginPanel"}, {"loggin", "LoginPanel"}, {"lgin", "LoginPanel"},
+        {"users", "UserManager"}, {"usermanager", "UserManager"}, {"useradmin", "UserManager"}, {"manageusers", "UserManager"}, {"accounts", "UserManager"},
+        {"usermenu", "UserMenu"}, {"logout", "UserMenu"}, {"signout", "UserMenu"}, {"logoutbutton", "UserMenu"}, {"account", "UserMenu"},
+        {"currentuser", "UserMenu"}, {0, 0}};
+    for (int i = 0; security[i][0]; ++i)
+        if (k == QLatin1String(security[i][0])) { *widgetType = QLatin1String(security[i][1]); return QStringLiteral("widget"); }
     static const char *alias[][2] = {
         {"heading", "heading"}, {"header", "heading"}, {"title", "heading"}, {"h1", "heading"},
         {"text", "text"}, {"label", "text"}, {"note", "text"}, {"paragraph", "text"}, {"description", "text"}, {"hint", "text"},
@@ -1919,6 +1929,10 @@ QString guide()
         "- {\"kind\":\"tree\",\"columns\":[\"Region\",\"Sales_Rep\"]}\n"
         "- {\"kind\":\"assistant\"}  the offline AI data assistant for the app's users: it suggests analyses of the data (report, red flags, "
         "recommendations) and answers questions about it; add it when the user asks for AI, an assistant or a chatbot\n"
+        "- {\"kind\":\"login\",\"title\":\"App name\"}  a sign-in screen (user name, hidden password, Sign in); the app then requires sign-in "
+        "and passwords are stored as salted hashes. Make a form with only a heading and this item when the user asks for a login or sign-in page\n"
+        "- {\"kind\":\"usermenu\"}  who is signed in, with Change password and Sign out (put it on the app's other forms)\n"
+        "- {\"kind\":\"users\"}  user management for administrators: add users, reset passwords, roles, disable, unlock\n"
         "- {\"kind\":\"navigator\"}  first/previous/next/last/new/delete/save buttons for the main table\n"
         "- {\"kind\":\"calc\",\"label\":\"Total\",\"expression\":\"[Quantity] * [Unit_Price]\"}  a value worked out from boxes of this form\n"
         "- {\"kind\":\"button\",\"text\":\"Save\",\"action\":\"save|new|clear|delete|refresh|export|import|report|showForm|quit|message|runMacro|custom\","

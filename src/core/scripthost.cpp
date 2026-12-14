@@ -54,12 +54,14 @@ ScriptHost::ScriptHost(AppRuntime *runtime, QObject *parent) : QObject(parent), 
     m_excel = new ExcelApi(runtime, this);
     m_analysis = new AnalysisApi(runtime, this);
     m_report = new ReportApi(runtime, this);
+    m_auth = new AuthApi(runtime, this);
     QJSValue g = m_engine->globalObject();
     g.setProperty(QStringLiteral("app"), m_engine->newQObject(m_app));
     g.setProperty(QStringLiteral("db"), m_engine->newQObject(m_db));
     g.setProperty(QStringLiteral("excel"), m_engine->newQObject(m_excel));
     g.setProperty(QStringLiteral("analysis"), m_engine->newQObject(m_analysis));
     g.setProperty(QStringLiteral("report"), m_engine->newQObject(m_report));
+    g.setProperty(QStringLiteral("auth"), m_engine->newQObject(m_auth));
     QJSValue r = m_engine->evaluate(Transpiler::prelude(), QStringLiteral("prelude.js"));
     if (r.isError()) qWarning("SGAB prelude error: %s", qPrintable(formatJsError(r)));
 }
@@ -115,6 +117,7 @@ QObject *ScriptHost::apiObject(const QString &target)
     if (target == QLatin1String("excel")) return m_excel;
     if (target == QLatin1String("analysis")) return m_analysis;
     if (target == QLatin1String("report")) return m_report;
+    if (target == QLatin1String("auth")) return m_auth;
     if (target.startsWith(QLatin1String("w:"))) return m_rt->widget(target.mid(2)) ? proxy(target.mid(2)) : 0;
     return 0;
 }

@@ -2,6 +2,9 @@
 #include "runtime.h"
 #include "aipanel.h"
 #include "extrawidgets.h"
+#include "loginwidgets.h"
+#include <QSettings>
+#include <QTimer>
 #include "modernwidgets.h"
 #include <QDateTimeEdit>
 #include <QDial>
@@ -23,6 +26,7 @@
 #include <QCalendarWidget>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QDialog>
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDockWidget>
@@ -87,6 +91,7 @@ bool AppRuntime::start(QString *error, const QString &databasePath, bool runScri
     QStringList sheetErrors;
     if (m_db->query(QStringLiteral("SELECT 1 FROM _sgab_sheets LIMIT 1")).ok())
         SheetBuilder::rebuildAll(*m_db, &sheetErrors);   // custom sheets always show the current source data
+    prepareLogin();
     m_binder = new DataBinder(m_db, false, this);
     connect(m_binder, &DataBinder::error, this, [this](const QString &e) { reportError(e); });
     buildForms();
@@ -107,7 +112,9 @@ bool AppRuntime::start(QString *error, const QString &databasePath, bool runScri
     connect(m_binder, &DataBinder::navigated, this, [this](QWidget *nav, int row) { dispatch(nav->objectName(), QStringLiteral("moved"), QVariantList() << row); });
 
     m_currentForm = m_project.startForm.isEmpty() && !m_project.forms.isEmpty() ? m_project.forms.first().name : m_project.startForm;
+    if (isLocked() || !canOpenForm(m_currentForm)) m_currentForm = homeForm();
     m_started = true;
+    updateSecurityWidgets();
     if (runScripts) {
         dispatch(QStringLiteral("app"), QStringLiteral("start"));
         foreach (const FormModel &f, m_project.forms) dispatch(f.name, QStringLiteral("load"));
@@ -124,6 +131,7 @@ void AppRuntime::stop()
     for (int i = 0; i < m_forms.size(); ++i) if (m_forms[i].second) delete m_forms[i].second.data();
     m_forms.clear();
     m_widgets.clear();
+    m_user = Auth::User();
     m_db->close();
 }
 
@@ -288,6 +296,51 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
         });
         return;
     }
+    if (LoginPanel *lp = qobject_cast<LoginPanel *>(w)) {
+        const bool remember = item.prop("rememberUser", true).toBool();
+        connect(lp, &LoginPanel::signInRequested, this, [this, lp, name, remember](const QString &user, const QString &password) {
+            QString err;
+            lp->setBusy(true);
+            const bool ok = login(user, password, &err);
+            lp->setBusy(false);
+            lp->clearPassword();
+            if (ok) {
+                lp->clearMessage();
+                if (remember) QSettings().setValue(QStringLiteral("sgab/lastUser/") + m_project.name, m_user.name);
+                dispatch(name, QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
+            } else {
+                lp->showError(err);
+                lp->focusFirstEmpty();
+                dispatch(name, QStringLiteral("failed"), QVariantList() << user << err);
+            }
+        });
+        connect(lp, &LoginPanel::createRequested, this, [this, lp, name, remember](const QString &user, const QString &password, const QString &confirm, const QString &full) {
+            QString err;
+            lp->setBusy(true);
+            const bool ok = createAccount(user, password, confirm, full, &err);
+            lp->setBusy(false);
+            lp->clearPassword();
+            if (ok) {
+                lp->setMode(LoginPanel::SignIn);
+                if (remember) QSettings().setValue(QStringLiteral("sgab/lastUser/") + m_project.name, m_user.name);
+                dispatch(name, QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
+            } else {
+                lp->showError(err);
+            }
+        });
+        if (remember) lp->setUserName(QSettings().value(QStringLiteral("sgab/lastUser/") + m_project.name).toString());
+        return;
+    }
+    if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) {
+        um->setContext(m_db, [this]() { return m_user; }, m_project.minPasswordLength);
+        connect(um, &UserManagerWidget::changed, this, [this, name]() { dispatch(name, QStringLiteral("changed")); });
+        return;
+    }
+    if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) {
+        connect(mu, &UserMenuWidget::signOutRequested, this, [this, name]() { logout(); dispatch(name, QStringLiteral("signedOut")); });
+        connect(mu, &UserMenuWidget::changePasswordRequested, this, [this]() { promptChangePassword(false); });
+        return;
+    }
     if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
         connect(b, &QPushButton::clicked, this, [this, w, item]() {
             runBuiltinAction(w, item);
@@ -444,6 +497,8 @@ void AppRuntime::runBuiltinAction(QWidget *w, const WidgetItem &item)
             showReport(rb);
         } else if (action == QLatin1String("showForm")) showForm(item.prop("actionArg").toString());
         else if (action == QLatin1String("quit")) quit();
+        else if (action == QLatin1String("signOut")) logout();
+        else if (action == QLatin1String("changePassword")) promptChangePassword(false);
         else if (action == QLatin1String("runMacro")) runMacro(item.prop("actionArg").toString());
         else if (action == QLatin1String("rebuildSheets")) {
             QStringList errors;
@@ -509,11 +564,231 @@ QStringList AppRuntime::formNames() const
     return n;
 }
 
-void AppRuntime::showForm(const QString &name)
+void AppRuntime::showForm(const QString &nameIn)
 {
-    if (!form(name)) { reportError(QStringLiteral("No form named '%1'").arg(name)); return; }
+    QWidget *f = form(nameIn);
+    if (!f) { reportError(QStringLiteral("No form named '%1'").arg(nameIn)); return; }
+    const QString name = f->objectName();
+    QString why;
+    if (!canOpenForm(name, &why)) {
+        setStatus(why);
+        print(why);
+        if (!isSignedIn() && !m_loginForm.isEmpty() && m_currentForm != m_loginForm) {
+            m_currentForm = m_loginForm;
+            emit formChanged(m_loginForm);
+        }
+        return;
+    }
     m_currentForm = name;
     emit formChanged(name);
+}
+
+// ================================================================ sign-in
+void AppRuntime::prepareLogin()
+{
+    m_loginForm.clear();
+    // the form with a Login Panel (also when sign-in is optional)
+    foreach (const FormModel &f, m_project.forms)
+        foreach (const WidgetItem &w, f.widgets)
+            if (w.type == QLatin1String("LoginPanel") && m_loginForm.isEmpty()) m_loginForm = f.name;
+    if (!m_project.loginForm.isEmpty())
+        foreach (const FormModel &f, m_project.forms)
+            if (f.name.compare(m_project.loginForm, Qt::CaseInsensitive) == 0) m_loginForm = f.name;
+    if (!m_project.loginRequired) return;
+    Auth::UserStore(m_db).ensure();
+    FormModel *lf = 0;
+    for (int i = 0; i < m_project.forms.size(); ++i) if (m_project.forms[i].name == m_loginForm) lf = &m_project.forms[i];
+    bool hasPanel = false;
+    if (lf) foreach (const WidgetItem &w, lf->widgets) if (w.type == QLatin1String("LoginPanel")) hasPanel = true;
+    if (lf && hasPanel) return;
+    // no login form (or one without a Login Panel): a built-in sign-in screen, centred on a form of the app's size
+    FormModel f;
+    if (!lf) {
+        f.name = m_project.form(QStringLiteral("SignIn")) || m_project.findWidgetByName(QStringLiteral("SignIn"))
+                     ? m_project.uniqueFormName(QStringLiteral("SignIn")) : QStringLiteral("SignIn");
+        f.title = QStringLiteral("Sign in");
+        const FormModel *start = 0;
+        for (int i = 0; i < m_project.forms.size(); ++i) if (m_project.forms.at(i).name == m_project.startForm) start = &m_project.forms.at(i);
+        if (!start && !m_project.forms.isEmpty()) start = &m_project.forms.first();
+        if (start) { f.width = start->width; f.height = start->height; }
+        f.background = QStringLiteral("#EEF2F7");
+    }
+    FormModel &target = lf ? *lf : f;
+    WidgetItem panel;
+    panel.id = Project::newId();
+    panel.type = QStringLiteral("LoginPanel");
+    QString pn = QStringLiteral("loginPanel");
+    for (int i = 2; m_project.findWidgetByName(pn); ++i) pn = QStringLiteral("loginPanel%1").arg(i);
+    panel.name = pn;
+    if (const WidgetType *wt = WidgetRegistry::instance().type(panel.type)) panel.props = wt->defaults();
+    panel.props[QStringLiteral("title")] = m_project.name;
+    const QSize sz(380, 430);
+    panel.geometry = QRect(qMax(0, (target.width - sz.width()) / 2), qMax(0, (target.height - sz.height()) / 2), sz.width(), sz.height());
+    target.widgets << panel;
+    if (!lf) {
+        m_project.forms.prepend(f);
+        m_loginForm = f.name;
+    }
+}
+
+int AppRuntime::userCount()
+{
+    return Auth::UserStore(m_db).count();
+}
+
+bool AppRuntime::hasRole(const QString &role) const
+{
+    if (!m_user.isValid()) return false;
+    if (m_user.isAdmin()) return true;
+    foreach (const QString &r, role.split(QLatin1Char(',')))
+        if (r.trimmed().compare(m_user.role, Qt::CaseInsensitive) == 0) return true;
+    return false;
+}
+
+bool AppRuntime::canOpenForm(const QString &name, QString *why) const
+{
+    const FormModel *fm = 0;
+    for (int i = 0; i < m_project.forms.size(); ++i)
+        if (m_project.forms.at(i).name.compare(name, Qt::CaseInsensitive) == 0) fm = &m_project.forms.at(i);
+    if (!fm) { if (why) *why = QStringLiteral("No form named '%1'").arg(name); return false; }
+    if (!m_loginForm.isEmpty() && fm->name == m_loginForm) return true;
+    const QString title = fm->title.isEmpty() ? fm->name : fm->title;
+    if (m_project.loginRequired && !m_user.isValid()) {
+        if (why) *why = QStringLiteral("Sign in to open %1.").arg(title);
+        return false;
+    }
+    if (fm->roles.trimmed().isEmpty()) return true;
+    if (!m_user.isValid()) { if (why) *why = QStringLiteral("Sign in to open %1.").arg(title); return false; }
+    if (hasRole(fm->roles)) return true;
+    if (why) *why = QStringLiteral("Your role (%1) cannot open %2.").arg(m_user.role, title);
+    return false;
+}
+
+QStringList AppRuntime::openableForms() const
+{
+    QStringList out;
+    foreach (const QString &n, formNames()) {
+        if (n == m_loginForm && (m_user.isValid() || m_project.loginRequired)) continue;
+        if (canOpenForm(n)) out << n;
+    }
+    return out;
+}
+
+QString AppRuntime::homeForm() const
+{
+    if (isLocked()) return m_loginForm;
+    QString start = m_project.startForm;
+    if (start.isEmpty() && !m_project.forms.isEmpty()) start = m_project.forms.first().name;
+    if (form(start) && canOpenForm(start) && !(start == m_loginForm && m_user.isValid())) return start;
+    QStringList ok = openableForms();
+    if (!ok.isEmpty()) return ok.first();
+    return m_loginForm.isEmpty() ? start : m_loginForm;
+}
+
+void AppRuntime::updateSecurityWidgets()
+{
+    const int users = m_project.loginRequired || !m_loginForm.isEmpty() ? userCount() : -1;
+    for (QHash<QString, QPointer<QWidget> >::const_iterator it = m_widgets.constBegin(); it != m_widgets.constEnd(); ++it) {
+        QWidget *w = it.value().data();
+        if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) mu->setUser(m_user.name, m_user.fullName, m_user.role);
+        else if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) um->refresh();
+        else if (LoginPanel *lp = qobject_cast<LoginPanel *>(w)) {
+            lp->clearPassword();
+            lp->setSignUpAllowed(m_project.allowSignUp);
+            if (users == 0) lp->setMode(LoginPanel::FirstAdmin);
+            else if (lp->mode() == LoginPanel::FirstAdmin) lp->setMode(LoginPanel::SignIn);
+        }
+    }
+}
+
+bool AppRuntime::login(const QString &user, const QString &password, QString *error)
+{
+    if (!m_db || !m_db->isOpen()) { if (error) *error = QStringLiteral("The app is not running."); return false; }
+    Auth::UserStore store(m_db);
+    store.ensure();
+    Auth::LoginResult r = store.login(user, password);
+    if (!r.ok) {
+        if (error) *error = r.error;
+        print(QStringLiteral("Sign-in failed for %1").arg(user.trimmed().left(64)));
+        return false;
+    }
+    const bool switched = m_user.isValid() && m_user.name.compare(r.user.name, Qt::CaseInsensitive) != 0;
+    if (switched) logout();
+    m_user = r.user;
+    print(QStringLiteral("Signed in as %1 (%2)").arg(m_user.name, m_user.role));
+    setStatus(QStringLiteral("Signed in as %1").arg(m_user.fullName.isEmpty() ? m_user.name : m_user.fullName));
+    updateSecurityWidgets();
+    emit authChanged();
+    dispatch(QStringLiteral("app"), QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
+    if (m_currentForm == m_loginForm || !canOpenForm(m_currentForm)) showForm(homeForm());
+    if (m_user.mustChange) emit passwordChangeRequired();
+    return true;
+}
+
+bool AppRuntime::createAccount(const QString &user, const QString &password, const QString &confirm, const QString &fullName, QString *error)
+{
+    if (!m_db || !m_db->isOpen()) { if (error) *error = QStringLiteral("The app is not running."); return false; }
+    Auth::UserStore store(m_db);
+    store.ensure();
+    const int n = store.count();
+    if (n > 0 && !m_project.allowSignUp) {
+        if (error) *error = QStringLiteral("New accounts are made by an administrator of this app.");
+        return false;
+    }
+    if (password != confirm) { if (error) *error = QStringLiteral("The two passwords are not the same."); return false; }
+    QString role = n == 0 ? QStringLiteral("admin") : m_project.signUpRole.trimmed().toLower();
+    if (n > 0 && (role.isEmpty() || role == QLatin1String("admin"))) role = QStringLiteral("user");   // sign-up never makes administrators
+    if (!store.addUser(user, password, role, fullName, m_project.minPasswordLength, error)) return false;
+    print(n == 0 ? QStringLiteral("Created the administrator account %1").arg(user.trimmed())
+                 : QStringLiteral("Created the account %1 (%2)").arg(user.trimmed(), role));
+    return login(user, password, error);
+}
+
+bool AppRuntime::changePassword(const QString &current, const QString &password, const QString &confirm, QString *error)
+{
+    if (!m_user.isValid()) { if (error) *error = QStringLiteral("Sign in first."); return false; }
+    if (password != confirm) { if (error) *error = QStringLiteral("The two new passwords are not the same."); return false; }
+    if (!Auth::UserStore(m_db).changePassword(m_user.name, current, password, m_project.minPasswordLength, error)) return false;
+    m_user.mustChange = false;
+    setStatus(QStringLiteral("Password changed"));
+    updateSecurityWidgets();
+    return true;
+}
+
+bool AppRuntime::promptChangePassword(bool forced)
+{
+    if (!m_user.isValid()) { message(QStringLiteral("Sign in first.")); return false; }
+    if (m_headless) return false;
+    ChangePasswordDialog d(m_dialogParent, m_user.name, forced);
+    while (d.exec() == QDialog::Accepted) {
+        QString err;
+        if (changePassword(d.current(), d.newPassword(), d.confirmation(), &err)) {
+            message(QStringLiteral("Your password was changed."));
+            return true;
+        }
+        d.showError(err);
+    }
+    if (forced) logout(QStringLiteral("Signed out: a new password is needed to continue."));
+    return false;
+}
+
+void AppRuntime::logout(const QString &reason)
+{
+    if (!m_user.isValid()) return;
+    const Auth::User was = m_user;
+    dispatch(QStringLiteral("app"), QStringLiteral("logout"), QVariantList() << was.name);
+    Auth::UserStore(m_db).log(was.name, QStringLiteral("signed out"));
+    m_user = Auth::User();
+    print(QStringLiteral("Signed out %1").arg(was.name));
+    setStatus(reason.isEmpty() ? QStringLiteral("Signed out") : reason);
+    updateSecurityWidgets();
+    emit authChanged();
+    if (!m_loginForm.isEmpty() && (m_project.loginRequired || !canOpenForm(m_currentForm))) {
+        m_currentForm = m_loginForm;
+        emit formChanged(m_loginForm);
+    } else if (!canOpenForm(m_currentForm)) {
+        showForm(homeForm());
+    }
 }
 
 QWidget *AppRuntime::widget(const QString &name) const
@@ -683,17 +958,14 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
         sa->setFrameShape(QFrame::NoFrame);
         sa->setAlignment(Qt::AlignLeft | Qt::AlignTop);
         m_stack->addWidget(sa);
-        m_tabs->addTab(f->windowTitle().isEmpty() ? name : f->windowTitle());
         maxW = qMax(maxW, f->width());
         maxH = qMax(maxH, f->height());
     }
-    m_tabs->setVisible(runtime->project().showFormTabs && m_stack->count() > 1);
     l->addWidget(m_tabs);
     l->addWidget(m_stack, 1);
     setCentralWidget(central);
     connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) {
-        QStringList names = m_runtime->formNames();
-        if (i >= 0 && i < names.size() && m_runtime->currentForm() != names.at(i)) m_runtime->showForm(names.at(i));
+        if (i >= 0 && i < m_tabForms.size() && m_runtime->currentForm() != m_tabForms.at(i)) m_runtime->showForm(m_tabForms.at(i));
     });
 
     m_console = new QPlainTextEdit(this);
@@ -706,10 +978,10 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     m_consoleDock->setVisible(runtime->project().showConsole);
 
     QMenu *appMenu = menuBar()->addMenu(QStringLiteral("&App"));
-    appMenu->addAction(QStringLiteral("Import Excel / CSV..."), this, SLOT(importExcel()));
-    appMenu->addAction(QStringLiteral("Export all data to Excel..."), this, SLOT(exportAll()));
+    m_dataActions << appMenu->addAction(QStringLiteral("Import Excel / CSV..."), this, SLOT(importExcel()));
+    m_dataActions << appMenu->addAction(QStringLiteral("Export all data to Excel..."), this, SLOT(exportAll()));
     appMenu->addSeparator();
-    appMenu->addAction(QStringLiteral("Data analysis report..."), this, SLOT(analysisReport()));
+    m_dataActions << appMenu->addAction(QStringLiteral("Data analysis report..."), this, SLOT(analysisReport()));
     appMenu->addSeparator();
     appMenu->addAction(QStringLiteral("E&xit"), this, SLOT(close()));
     QMenu *view = menuBar()->addMenu(QStringLiteral("&View"));
@@ -732,6 +1004,35 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
             }
         });
         menuBar()->addAction(aiAct);
+        m_dataActions << aiAct;
+    }
+    if (runtime->loginRequired() || !runtime->loginForm().isEmpty()) {
+        m_accountMenu = menuBar()->addMenu(QStringLiteral("A&ccount"));
+        connect(m_accountMenu, &QMenu::aboutToShow, this, [this]() {
+            m_accountMenu->clear();
+            const Auth::User u = m_runtime->currentUser();
+            if (!u.isValid()) {
+                m_accountMenu->addAction(QStringLiteral("Not signed in"))->setEnabled(false);
+                return;
+            }
+            m_accountMenu->addAction(QStringLiteral("Signed in as %1 (%2)").arg(u.fullName.isEmpty() ? u.name : u.fullName, u.role))->setEnabled(false);
+            m_accountMenu->addSeparator();
+            m_accountMenu->addAction(QStringLiteral("Change password..."), this, [this]() { changePassword(false); });
+            if (u.isAdmin()) m_accountMenu->addAction(QStringLiteral("Manage users..."), this, SLOT(manageUsers()));
+            m_accountMenu->addSeparator();
+            m_accountMenu->addAction(QStringLiteral("Sign out"), this, [this]() { m_runtime->logout(); });
+        });
+    }
+    if (runtime->project().autoSignOutMinutes > 0) {
+        m_idle = new QTimer(this);
+        m_idle->setSingleShot(true);
+        m_idle->setInterval(runtime->project().autoSignOutMinutes * 60 * 1000);
+        connect(m_idle, &QTimer::timeout, this, [this]() {
+            if (m_runtime->isSignedIn())
+                m_runtime->logout(QStringLiteral("Signed out after %1 minutes without activity").arg(m_runtime->project().autoSignOutMinutes));
+        });
+        qApp->installEventFilter(this);
+        m_idle->start();
     }
     QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
     help->addAction(QStringLiteral("About"), this, SLOT(about()));
@@ -740,6 +1041,9 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     connect(runtime, SIGNAL(formChanged(QString)), this, SLOT(onFormChanged(QString)));
     connect(runtime, SIGNAL(statusMessage(QString)), statusBar(), SLOT(showMessage(QString)));
     connect(runtime, SIGNAL(quitRequested()), this, SLOT(close()));
+    connect(runtime, SIGNAL(authChanged()), this, SLOT(onAuthChanged()));
+    connect(runtime, &AppRuntime::passwordChangeRequired, this, [this]() { QTimer::singleShot(0, this, [this]() { changePassword(true); }); });
+    rebuildTabs();
     foreach (const QString &line, runtime->outputLog()) m_console->appendPlainText(line);
     onFormChanged(runtime->currentForm());
     resize(qMin(maxW + 40, 1600), qMin(maxH + 90 + (m_consoleDock->isVisible() ? 150 : 0), 1000));
@@ -763,13 +1067,71 @@ void RuntimeWindow::onOutput(const QString &text, bool isError)
     }
 }
 
+void RuntimeWindow::rebuildTabs()
+{
+    const bool block = m_tabs->blockSignals(true);
+    while (m_tabs->count() > 0) m_tabs->removeTab(0);
+    m_tabForms = m_runtime->isLocked() ? QStringList() : m_runtime->openableForms();
+    foreach (const QString &name, m_tabForms) {
+        QWidget *f = m_runtime->form(name);
+        m_tabs->addTab(f && !f->windowTitle().isEmpty() ? f->windowTitle() : name);
+    }
+    int cur = m_tabForms.indexOf(m_runtime->currentForm());
+    if (cur >= 0) m_tabs->setCurrentIndex(cur);
+    m_tabs->blockSignals(block);
+    m_tabs->setVisible(m_runtime->project().showFormTabs && m_tabForms.size() > 1);
+    foreach (QAction *a, m_dataActions) a->setEnabled(!m_runtime->isLocked());
+    if (m_aiDock && m_runtime->isLocked()) m_aiDock->hide();
+}
+
+void RuntimeWindow::onAuthChanged()
+{
+    rebuildTabs();
+    onFormChanged(m_runtime->currentForm());
+    if (m_idle) m_idle->start();
+}
+
+void RuntimeWindow::changePassword(bool forced)
+{
+    m_runtime->promptChangePassword(forced);
+}
+
+void RuntimeWindow::manageUsers()
+{
+    if (!m_runtime->currentUser().isAdmin()) return;
+    QDialog d(this);
+    d.setWindowTitle(QStringLiteral("Users of %1").arg(m_runtime->project().name));
+    QVBoxLayout *l = new QVBoxLayout(&d);
+    UserManagerWidget *um = new UserManagerWidget(&d);
+    um->setRoles(m_runtime->project().roles());
+    AppRuntime *rt = m_runtime;
+    um->setContext(m_runtime->database(), [rt]() { return rt->currentUser(); }, m_runtime->project().minPasswordLength);
+    l->addWidget(um);
+    d.resize(760, 460);
+    d.exec();
+}
+
+bool RuntimeWindow::eventFilter(QObject *o, QEvent *e)
+{
+    if (m_idle) {
+        switch (e->type()) {
+        case QEvent::KeyPress: case QEvent::MouseButtonPress: case QEvent::Wheel: case QEvent::MouseMove:
+            m_idle->start();
+            break;
+        default: break;
+        }
+    }
+    return QMainWindow::eventFilter(o, e);
+}
+
 void RuntimeWindow::onFormChanged(const QString &name)
 {
     QStringList names = m_runtime->formNames();
     int i = names.indexOf(name);
     if (i < 0) return;
     m_stack->setCurrentIndex(i);
-    if (m_tabs->currentIndex() != i) m_tabs->setCurrentIndex(i);
+    const int ti = m_tabForms.indexOf(name);
+    if (ti >= 0 && m_tabs->currentIndex() != ti) m_tabs->setCurrentIndex(ti);
     QWidget *f = m_runtime->form(name);
     if (f) setWindowTitle(m_runtime->project().name + (names.size() > 1 ? QStringLiteral(" - ") + f->windowTitle() : QString()));
 }
@@ -822,7 +1184,7 @@ bool AppRuntime::runMacro(const QString &name)
 
 AiPanel *RuntimeWindow::aiPanel(bool create)
 {
-    if (!m_aiDock) return 0;
+    if (!m_aiDock || m_runtime->isLocked()) return 0;
     if (create) {
         if (!m_aiDock->widget()) {
             AiPanel *p = new AiPanel(m_runtime->database(), m_aiDock);

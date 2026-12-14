@@ -22,6 +22,9 @@ struct FormModel {
     int width = 900;
     int height = 600;
     QString background;
+    // Sign-in: comma-separated roles that may open this form ("admin, manager"); empty = every
+    // signed-in user (or everybody when the app does not require sign-in). Admins open every form.
+    QString roles;
     QList<WidgetItem> widgets;     // z-order = list order (last is on top)
     int indexOf(const QString &id) const;
     WidgetItem *find(const QString &id);
@@ -48,6 +51,13 @@ public:
     bool showFormTabs = true;
     bool showConsole = false;
     bool aiAssistant = true;     // offer the offline AI data assistant when the AI pack is available
+    // Sign-in (see auth.h): when required, only the login form can be seen until someone signs in.
+    bool loginRequired = false;
+    QString loginForm;           // the form with the Login Panel; empty = a built-in sign-in screen
+    int minPasswordLength = 8;
+    bool allowSignUp = false;    // people may create their own account on the login screen
+    QString signUpRole = QStringLiteral("user");
+    int autoSignOutMinutes = 0;  // sign out after this many minutes without input; 0 = never
     QList<FormModel> forms;
     QList<ScriptModule> scripts;
 
@@ -74,6 +84,8 @@ public:
     bool usesAi() const { return aiAssistant || hasWidget(QStringLiteral("AiAssistant")); }
     // The tables of `all` that the app's forms and scripts use (bindings, queries, code); all when none is named.
     QStringList dataTables(const QStringList &all) const;
+    // The roles named by the forms' access lists (plus admin and user).
+    QStringList roles() const;
     QString uniqueWidgetName(const QString &type) const;
     QString uniqueFormName(const QString &base = QStringLiteral("Form")) const;
     static QString newId();

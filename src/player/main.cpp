@@ -8,6 +8,7 @@
 #include "runtime.h"
 #include "aiassistant.h"
 #include "aipanel.h"
+#include "auth.h"
 
 #include <QApplication>
 #include <QDir>
@@ -78,11 +79,29 @@ int main(int argc, char *argv[])
         if (args.contains(QStringLiteral("--data-path"))) { QTextStream(stdout) << dbPath << "\n"; return 0; }
     }
 
+    // --login user password: sign in before anything else (apps that require sign-in; CI checks)
+    QString loginUser, loginPassword;
+    const int li = args.indexOf(QStringLiteral("--login"));
+    if (li >= 0) {
+        if (li + 2 >= args.size()) { QTextStream(stderr) << "--login needs a user name and a password\n"; return 1; }
+        loginUser = args.at(li + 1);
+        loginPassword = args.at(li + 2);
+        args.erase(args.begin() + li, args.begin() + li + 3);
+    }
+
     // --ai-ask [question ...]: check the AI assistant of this exported app (CI test on a clean PC)
     int ai = args.indexOf(QStringLiteral("--ai-ask"));
     if (ai >= 0) {
         Database db;
         if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        if (content.project.loginRequired) {
+            // the app's data is only for signed-in users, on the command line too
+            Auth::LoginResult lr = Auth::UserStore(&db).login(loginUser, loginPassword);
+            if (!lr.ok) {
+                QTextStream(stdout) << "This app requires sign-in: --login <user> <password>." << (loginUser.isEmpty() ? QString() : QStringLiteral(" ") + lr.error) << "\n";
+                return 5;
+            }
+        }
         // an app with an AI Assistant widget answers only from the tables the widget may use
         QStringList scope;
         foreach (const FormModel &f, content.project.forms)
@@ -101,6 +120,15 @@ int main(int argc, char *argv[])
     }
     RuntimeWindow *w = new RuntimeWindow(rt);
     w->show();
+    if (li >= 0) {
+        QString lerr;
+        if (!rt->login(loginUser, loginPassword, &lerr)) {
+            QTextStream(stdout) << "Sign-in failed: " << lerr << "\n";
+            if (args.indexOf(QStringLiteral("--screenshot")) < 0) return 5;
+        } else {
+            QTextStream(stdout) << "signed in as " << rt->currentUser().name << " (" << rt->currentUser().role << ")\n";
+        }
+    }
     // --screenshot out.png: start, render, save and exit (used by CI as a smoke test)
     int si = args.indexOf(QStringLiteral("--screenshot"));
     if (si >= 0 && si + 1 < args.size()) {

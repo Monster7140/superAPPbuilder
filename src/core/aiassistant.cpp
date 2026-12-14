@@ -1236,6 +1236,12 @@ QString AiAssistant::fixSqlValues(const QString &sql, const QList<AiText::Correc
 
 QueryResult AiAssistant::runSql(const QString &sql)
 {
+    // The app's own tables (user accounts, sign-in history...) are never read by the assistant.
+    if (sql.contains(QLatin1String("_sgab_"), Qt::CaseInsensitive) || sql.contains(QLatin1String("sqlite_"), Qt::CaseInsensitive)) {
+        QueryResult r;
+        r.error = QStringLiteral("no such table (internal tables of the app cannot be used)");
+        return r;
+    }
     // Wrapping the query in a sub-select guarantees that only a SELECT can run, and caps the rows.
     return m_db->query(QStringLiteral("SELECT * FROM (\n%1\n) LIMIT 1000").arg(sql));
 }
