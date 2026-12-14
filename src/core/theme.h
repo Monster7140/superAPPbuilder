@@ -47,6 +47,7 @@ public:
     // Replaces @@token@@ in HTML with the current colour, so stored HTML can be
     // shown again in the other theme.
     static QString html(QString text);
+    static QString html(QString text, bool dark);   // with the tokens of one mode (forms stay light)
     static QString c(const QString &token) { return QStringLiteral("@@") + token + QStringLiteral("@@"); }
 
     // Marks a widget as the root of a user form: it and its children keep the light look.

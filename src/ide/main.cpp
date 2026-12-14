@@ -236,6 +236,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
                 if (g_skipAiModel) {
                     AiSetup s = p->assistant()->setup();
                     s.support = AiSetup::NoModel;   // the findings only, without the model's summary
+                    s.message = QStringLiteral("Screenshot without the AI model: the findings only, no summary.");
                     p->assistant()->setSetup(s);
                 }
                 QApplication::processEvents();

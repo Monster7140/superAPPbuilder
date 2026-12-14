@@ -185,9 +185,11 @@ bool Theme::isDark() { return instance()->m_dark; }
 QColor Theme::color(const QString &token) { return QColor(tokens(isDark()).value(token, QStringLiteral("#FF00FF"))); }
 QColor Theme::lightColor(const QString &token) { return QColor(tokens(false).value(token, QStringLiteral("#FF00FF"))); }
 
-QString Theme::html(QString text)
+QString Theme::html(QString text) { return html(text, isDark()); }
+
+QString Theme::html(QString text, bool dark)
 {
-    const Tokens &t = tokens(isDark());
+    const Tokens &t = tokens(dark);
     int from = 0;
     for (;;) {
         int a = text.indexOf(QLatin1String("@@"), from);
