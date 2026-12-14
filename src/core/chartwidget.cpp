@@ -12,7 +12,7 @@ ChartWidget::ChartWidget(QWidget *parent) : QWidget(parent)
 
 QColor ChartWidget::paletteColor(int i)
 {
-    static const char *colors[] = {"#2E86DE", "#E67E22", "#27AE60", "#8E44AD", "#E74C3C", "#16A085", "#F1C40F", "#34495E", "#D35400", "#1ABC9C"};
+    static const char *colors[] = {"#3B6FF5", "#F59E0B", "#10B981", "#8B5CF6", "#EF4444", "#06B6D4", "#EAB308", "#475569", "#F97316", "#14B8A6"};
     return QColor(colors[i % 10]);
 }
 
@@ -84,9 +84,9 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
 {
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect, Qt::white);
-    p.setPen(QColor("#d5d8dc"));
-    p.drawRect(rect.adjusted(0, 0, -1, -1));
+    p.setPen(QColor("#E3E8EF"));
+    p.setBrush(Qt::white);
+    p.drawRoundedRect(QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5), 10, 10);
     m_hitRects.clear();
 
     QRect area = rect.adjusted(10, 8, -10, -8);
@@ -165,7 +165,9 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
     int labelSpace = horizontal ? qMin(area.width() / 3, 120) : fm.height() + 6;
     int axisSpace = sgabTextWidth(fm, shortNumber(maxV)) + 8;
     QRect plot;
-    if (horizontal) plot = QRect(area.left() + labelSpace, area.top(), area.width() - labelSpace - 10, area.height() - fm.height() - 4);
+    // horizontal bars: room on the right for the value after the longest bar and the last axis number
+    const int valueSpace = qMax(sgabTextWidth(fm, shortNumber(maxV)) / 2 + 4, m_showValues ? sgabTextWidth(fm, shortNumber(maxV)) + 8 : 10);
+    if (horizontal) plot = QRect(area.left() + labelSpace, area.top(), area.width() - labelSpace - valueSpace, area.height() - fm.height() - 4);
     else plot = QRect(area.left() + axisSpace, area.top() + 4, area.width() - axisSpace - 4, area.height() - labelSpace - 4);
     if (plot.width() < 10 || plot.height() < 10) { p.restore(); return; }
 
@@ -241,7 +243,7 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
                 }
                 p.setPen(Qt::NoPen);
                 p.setBrush(ns == 1 ? paletteColor(0) : paletteColor(s));
-                p.drawRoundedRect(bar, 2, 2);
+                p.drawRoundedRect(bar, qMin(4.0, qMin(bar.width(), bar.height()) / 2), qMin(4.0, qMin(bar.width(), bar.height()) / 2));
                 if (s == 0) m_hitRects << (horizontal ? QRectF(plot.left(), plot.top() + i * slot, plot.width(), slot)
                                                       : QRectF(plot.left() + i * slot, plot.top(), slot, plot.height()));
                 if (m_showValues && (horizontal ? slot > fm.height() : barW > sgabTextWidth(fm, "8888") * 0.8)) {

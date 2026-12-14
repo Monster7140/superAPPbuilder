@@ -2,6 +2,7 @@
 #include "runtime.h"
 #include "aipanel.h"
 #include "extrawidgets.h"
+#include "modernwidgets.h"
 #include <QDateTimeEdit>
 #include <QDial>
 #include <QTimeEdit>
@@ -236,7 +237,14 @@ void AppRuntime::rememberProperty(const QString &name, const QString &key, const
     if (!m_items.contains(lname)) return;
     WidgetItem &item = m_items[lname];
     const WidgetType *wt = WidgetRegistry::instance().type(item.type);
-    if (wt && wt->prop(key)) item.props.insert(key, value);
+    if (!wt) return;
+    if (wt->prop(key)) { item.props.insert(key, value); return; }
+    // .value / .text of widgets that keep it under another name (Badge text, Card title...)
+    if (key == QLatin1String("value") && wt->prop(QStringLiteral("text"))) item.props.insert(QStringLiteral("text"), value);
+    else if ((key == QLatin1String("text") || key == QLatin1String("value")) && wt->prop(QStringLiteral("title"))) item.props.insert(QStringLiteral("title"), value);
+    else if (key == QLatin1String("text") && wt->prop(QStringLiteral("value"))) item.props.insert(QStringLiteral("value"), value);
+    else if (key == QLatin1String("value") && wt->prop(QStringLiteral("current")) && value.canConvert<int>() && value.type() != QVariant::String)
+        item.props.insert(QStringLiteral("current"), value.toInt());
 }
 
 QVariant AppRuntime::widgetProperty(const QString &name, const QString &key) const
@@ -285,6 +293,10 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
             runBuiltinAction(w, item);
             if (item.type == QLatin1String("Button") || item.type == QLatin1String("ReportButton")) dispatch(item.name, QStringLiteral("clicked"));
         });
+        return;
+    }
+    if (ModernFactory::isModern(t)) {
+        connectModernEvents(w, name);
         return;
     }
     if (t == QLatin1String("LineEdit") || t == QLatin1String("SearchBox")) {
@@ -352,6 +364,64 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
         connect(hl, &HyperlinkLabel::clicked, this, [this, name](const QString &u) { dispatch(name, QStringLiteral("clicked"), QVariantList() << u); });
     } else if (t == QLatin1String("Label")) {
         w->installEventFilter(new ClickFilter(w, [this, name]() { dispatch(name, QStringLiteral("clicked")); }));
+    }
+}
+
+void AppRuntime::connectModernEvents(QWidget *w, const QString &name)
+{
+    if (ChipsWidget *c = qobject_cast<ChipsWidget *>(w)) {
+        connect(c, &ChipsWidget::changed, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+        connect(c, &ChipsWidget::chipClicked, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("clicked"), QVariantList() << v); });
+        connect(c, &ChipsWidget::chipRemoved, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("removed"), QVariantList() << v); });
+        connect(c, &ChipsWidget::chipAdded, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("added"), QVariantList() << v); });
+        return;
+    }
+    if (TabBarWidget *tb = qobject_cast<TabBarWidget *>(w)) {
+        connect(tb, &TabBarWidget::changed, this, [this, name](int i, const QString &v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v << i); });
+        return;
+    }
+    if (StepsWidget *st = qobject_cast<StepsWidget *>(w)) {
+        connect(st, &StepsWidget::changed, this, [this, name](int i, const QString &v) { dispatch(name, QStringLiteral("changed"), QVariantList() << i << v); });
+        return;
+    }
+    if (AccordionWidget *a = qobject_cast<AccordionWidget *>(w)) {
+        connect(a, &AccordionWidget::changed, this, [this, name](int i, const QString &v) { dispatch(name, QStringLiteral("changed"), QVariantList() << i << v); });
+        return;
+    }
+    if (RatingWidget *r = qobject_cast<RatingWidget *>(w)) {
+        connect(r, &RatingWidget::changed, this, [this, name](double v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+        return;
+    }
+    if (ColorPickerWidget *cp = qobject_cast<ColorPickerWidget *>(w)) {
+        connect(cp, &ColorPickerWidget::changed, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
+        return;
+    }
+    if (BreadcrumbWidget *b = qobject_cast<BreadcrumbWidget *>(w)) {
+        connect(b, &BreadcrumbWidget::itemClicked, this, [this, name](int i, const QString &v) { dispatch(name, QStringLiteral("clicked"), QVariantList() << v << i); });
+        return;
+    }
+    if (AppBarWidget *ab = qobject_cast<AppBarWidget *>(w)) {
+        connect(ab, &AppBarWidget::actionClicked, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("action"), QVariantList() << v); });
+        connect(ab, &ModernBase::clicked, this, [this, name]() { dispatch(name, QStringLiteral("clicked")); });
+        return;
+    }
+    if (TimelineWidget *tl = qobject_cast<TimelineWidget *>(w)) {
+        connect(tl, &TimelineWidget::itemClicked, this, [this, name](int i, const QString &v) { dispatch(name, QStringLiteral("clicked"), QVariantList() << v << i); });
+        return;
+    }
+    if (AlertWidget *al = qobject_cast<AlertWidget *>(w)) {
+        connect(al, &AlertWidget::closed, this, [this, name]() { dispatch(name, QStringLiteral("closed")); });
+        connect(al, &ModernBase::clicked, this, [this, name]() { dispatch(name, QStringLiteral("clicked")); });
+        return;
+    }
+    if (CardListWidget *cl = qobject_cast<CardListWidget *>(w)) {
+        connect(cl, &CardListWidget::rowSelected, this, [this, name, cl](int i, const QString &v) {
+            dispatch(name, QStringLiteral("selected"), QVariantList() << v << i << QVariant(cl->rows().value(i)));
+        });
+        return;
+    }
+    if (ModernBase *mb = qobject_cast<ModernBase *>(w)) {
+        connect(mb, &ModernBase::clicked, this, [this, name]() { dispatch(name, QStringLiteral("clicked")); });
     }
 }
 

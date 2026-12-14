@@ -2,6 +2,7 @@
 #include <QTreeWidget>
 #include <QWidget>
 
+class QAction;
 class QLineEdit;
 
 #define SGAB_WIDGET_MIME "application/x-sgab-widget"
@@ -24,6 +25,8 @@ signals:
 private slots:
     void filter(const QString &text);
 private:
+    void applyTheme();
     PaletteTree *m_tree;
     QLineEdit *m_search;
+    QAction *m_searchIcon = 0;
 };

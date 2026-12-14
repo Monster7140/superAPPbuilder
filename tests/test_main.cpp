@@ -1,6 +1,8 @@
 // Unit and integration tests for SuperGUIAppBuilder's core.
 // Run headless with QT_QPA_PLATFORM=offscreen (set automatically by ctest).
 #include <QtTest>
+#include <QListWidget>
+#include <QJSEngine>
 #include <QAbstractButton>
 #include <QComboBox>
 #include <QLabel>
@@ -421,7 +423,7 @@ private slots:
             QCOMPARE(WidgetFactory::typeOf(w), t.id);
             QVERIFY(!WidgetRegistry::icon(t).isNull());
         }
-        QVERIFY(WidgetRegistry::instance().types().size() >= 28);
+        QCOMPARE(WidgetRegistry::instance().types().size(), 58);   // 41 classic + 17 modern
     }
 
     // ------------------------------------------------------------ binding
@@ -793,6 +795,7 @@ private slots:
             {"InStr('Hello', 'l') + ',' + Mid('Hello', 2) + ',' + Right('Hello', 3)", "3,ello,llo"},
             {"DateDiff('d', '2024-01-01', '2024-03-01')", "60"},
             {"CInt(2.5) + CInt(3.5)", "6"},
+            {"(1234567.891).toLocaleString() + '|' + (-42).toLocaleString() + '|' + (130818).toLocaleString()", "1,234,567.891|-42|130,818"},
             {"[3,1,2].OrderBy().join(',') + [1,2,3].Sum()", "1,2,36"},
             {"(function(){ var d = new Dictionary(); d.Add('a', 1); d.Item('b', 2); return d.Count + ':' + d.Keys().join(''); })()", "2:ab"},
             {"(function(){ var m = new __Map(); m.put('x', 5); return m.get('x') + m.length; })()", "6"},
@@ -924,7 +927,7 @@ private slots:
             m.code = code;
             m.language = lang;
         }
-        QCOMPARE(conversions, 6 * 30);
+        QCOMPARE(conversions, 7 * 30);   // 7 convertible modules x 30 language pairs
         runExampleChecks(p);
     }
 
@@ -951,6 +954,51 @@ private slots:
         CodeConverter::Result bad = CodeConverter::convert("function f( {", "javascript", "python");
         QVERIFY(!bad.ok);
         QVERIFY(!bad.error.isEmpty());
+    }
+
+    // A VBA Function that returns early (name = value: Exit Function) converts to a plain return.
+    void vbaFunctionResultConverts()
+    {
+        const QString vba = QStringLiteral(
+            "Function grade(score)\n"
+            "    If score >= 90 Then\n"
+            "        grade = \"A\"\n"
+            "        Exit Function\n"
+            "    End If\n"
+            "    grade = \"B\"\n"
+            "End Function\n"
+            "Function total(a, b)\n"
+            "    total = a\n"
+            "    total = total + b\n"
+            "End Function\n");
+        foreach (const QString &to, QStringList() << "javascript" << "python" << "csharp" << "java" << "cpp") {
+            CodeConverter::Result r = CodeConverter::convert(vba, "vba", to);
+            QVERIFY2(r.ok, qPrintable(r.error));
+            QVERIFY2(!r.code.contains("__r_"), qPrintable(r.code));
+            QString js = r.code;
+            if (to == "python") continue;
+            if (to != "javascript") {
+                Transpiler::Result t = Transpiler::toJavaScript(r.code, to, QStringList());
+                QVERIFY2(t.ok(), qPrintable(t.errors.join("; ") + "\n" + r.code));
+                js = t.js;
+            }
+            QJSEngine e;
+            QJSValue v = e.evaluate(js + "\n;[grade(95), grade(10), total(2, 3)].join(',')");
+            QVERIFY2(!v.isError(), qPrintable(v.toString() + "\n" + js));
+            QCOMPARE(v.toString(), QStringLiteral("A,B,5"));
+        }
+        // Math.max / Math.min survive every language
+        const QString js = QStringLiteral("function clampStars(x) {\n    return Math.max(1, Math.min(5, x));\n}\n");
+        foreach (const QString &to, QStringList() << "vba" << "csharp" << "java" << "cpp") {
+            CodeConverter::Result r = CodeConverter::convert(js, "javascript", to);
+            QVERIFY2(r.ok && !r.code.contains("TODO"), qPrintable(r.error + r.code));
+            Transpiler::Result t = Transpiler::toJavaScript(r.code, to, QStringList());
+            QVERIFY2(t.ok(), qPrintable(t.errors.join("; ") + "\n" + r.code));
+            QJSEngine e;
+            e.evaluate(Transpiler::prelude());
+            QJSValue v = e.evaluate(t.js + "\n;[clampStars(9), clampStars(-2), clampStars(3)].join(',')");
+            QVERIFY2(!v.isError() && v.toString() == QStringLiteral("5,1,3"), qPrintable(to + ": " + v.toString() + "\n" + r.code + "\n" + t.js));
+        }
     }
 
     // Common constructs in every direction, checked by running the converted code.
@@ -1015,6 +1063,95 @@ private slots:
         QCOMPARE(WidgetAdapter::text(rt.widget("lblResult")), QStringLiteral("19|East,South,West,east ,south |big!3|16|ok"));
     }
 
+    // The modern widgets driven from every language: events in, properties out.
+    void modernWidgetsEveryLanguage_data()
+    {
+        QTest::addColumn<QString>("language");
+        foreach (const QString &l, Project::languages()) QTest::newRow(qPrintable(l)) << l;
+    }
+    void modernWidgetsEveryLanguage()
+    {
+        QFETCH(QString, language);
+        if (language == QLatin1String("python") && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        const QString js =
+            "function Main_load() {\n"
+            "    list1.set('bindQuery', \"SELECT Sales_Rep, COUNT(*) || ' orders', ROUND(SUM(Amount)) FROM Sales WHERE Sales_Rep <> '' GROUP BY 1 ORDER BY 3 DESC\");\n"
+            "}\n"
+            "function list1_selected(title, index, row) {\n"
+            "    av1.text = title;\n"
+            "    av1.subtitle = 'Sales rep';\n"
+            "    rate1.value = 4.5;\n"
+            "    ring1.value = 72;\n"
+            "    badge1.text = 'Top ' + (index + 1);\n"
+            "    badge1.variant = 'success';\n"
+            "    steps1.current = 2;\n"
+            "    tl1.items = ['Picked|now|' + title];\n"
+            "}\n"
+            "function tags1_changed(value) {\n"
+            "    lblResult.text = 'tags:' + value + ':' + tags1.selected;\n"
+            "}\n"
+            "function tab1_changed(text, index) {\n"
+            "    lblResult.text = 'tab:' + text + ':' + index + ':' + tab1.current;\n"
+            "}\n"
+            "function bar1_action(text) {\n"
+            "    lblResult.text = 'action:' + text;\n"
+            "}\n";
+        QStringList names = QStringList() << "lblResult" << "list1" << "av1" << "rate1" << "ring1" << "badge1" << "steps1" << "tags1" << "tab1" << "bar1" << "tl1";
+        CodeConverter::Result r = CodeConverter::convert(js, "javascript", language, names, "Modern");
+        QVERIFY2(r.ok && !r.code.contains("TODO"), qPrintable(r.error + r.code));
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        QVariantMap tags;
+        tags["items"] = QStringList() << "Furniture" << "Electronics" << "Office";
+        tags["selectable"] = QStringLiteral("multi");
+        QVariantMap tabs;
+        tabs["items"] = QStringList() << "All" << "North" << "South";
+        f.widgets << makeItem("Label", "lblResult", QRect(0, 0, 400, 20)) << makeItem("CardList", "list1", QRect(0, 30, 300, 300))
+                  << makeItem("Avatar", "av1", QRect(310, 30, 200, 48)) << makeItem("Rating", "rate1", QRect(310, 90, 150, 28))
+                  << makeItem("ProgressRing", "ring1", QRect(310, 130, 120, 120)) << makeItem("Badge", "badge1", QRect(310, 260, 100, 24))
+                  << makeItem("Steps", "steps1", QRect(0, 340, 400, 60)) << makeItem("Tags", "tags1", QRect(0, 410, 400, 32), tags)
+                  << makeItem("TabBar", "tab1", QRect(0, 450, 300, 36), tabs) << makeItem("AppBar", "bar1", QRect(0, 500, 600, 64))
+                  << makeItem("Timeline", "tl1", QRect(0, 570, 300, 120));
+        p.forms << f;
+        ScriptModule m;
+        m.name = "Modern";
+        m.language = language;
+        m.code = r.code;
+        p.scripts << m;
+        AppRuntime rt(p);
+        rt.setHeadless(true);
+        QTemporaryDir tmp;
+        QVERIFY(QFile::copy(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.db"), tmp.filePath("x.db")));
+        QString err;
+        QVERIFY2(rt.start(&err, tmp.filePath("x.db")), qPrintable(err));
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        QListWidget *list = qobject_cast<QListWidget *>(rt.widget("list1"));
+        QVERIFY2(list && list->count() >= 3, qPrintable(rt.outputLog().join("\n")));
+        list->setCurrentRow(1);
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        const QString who = WidgetAdapter::items(list).value(1).toString().section(QLatin1Char('|'), 0, 0);
+        QCOMPARE(WidgetAdapter::text(rt.widget("av1")), who);
+        QCOMPARE(WidgetAdapter::value(rt.widget("rate1")).toDouble(), 4.5);
+        QCOMPARE(WidgetAdapter::value(rt.widget("ring1")).toDouble(), 72.0);
+        QCOMPARE(WidgetAdapter::text(rt.widget("badge1")), QStringLiteral("Top 2"));
+        QCOMPARE(rt.widgetProperty("badge1", "variant").toString(), QStringLiteral("success"));
+        QCOMPARE(WidgetAdapter::currentIndex(rt.widget("steps1")), 2);
+        QCOMPARE(WidgetAdapter::items(rt.widget("tl1")).value(0).toString(), QStringLiteral("Picked|now|") + who);
+        WidgetAdapter::setValue(rt.widget("tags1"), QStringLiteral("Office"));
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::text(rt.widget("lblResult")), QStringLiteral("tags:Office:Office"));
+        WidgetAdapter::setCurrentIndex(rt.widget("tab1"), 2);
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::text(rt.widget("lblResult")), QStringLiteral("tab:South:2:2"));
+        QVERIFY(rt.scripts()->dispatch("bar1", "action", QVariantList() << "Refresh"));
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::text(rt.widget("lblResult")), QStringLiteral("action:Refresh"));
+        QStringList errs;
+        foreach (const QString &l, rt.outputLog()) if (l.startsWith("ERROR")) errs << l;
+        QVERIFY2(errs.isEmpty(), qPrintable(errs.join("\n") + "\n" + r.code));
+    }
+
 private:
     void runExampleChecks(const Project &p)
     {
@@ -1027,7 +1164,7 @@ private:
         rt->setHeadless(true);
         QVERIFY2(rt->start(&err, db), qPrintable(err));
         QVERIFY(rt->scripts()->waitForPython(20000));
-        QCOMPARE(rt->formNames().size(), 5);
+        QCOMPARE(rt->formNames().size(), 6);
         // the sample data has dirty region names ("east ", "south ") that the VBA check fixes
         QCOMPARE(WidgetAdapter::items(rt->widget("cboRegion")).size(), 7);
         // filter by region (JavaScript)
@@ -1077,6 +1214,26 @@ private:
         QVERIFY(sumView->cell(0, 1, 4).toString() != QStringLiteral("-"));
         QVERIFY(qobject_cast<GaugeWidget *>(rt->widget("gaugeTarget"))->value() > 10);
         QVERIFY(qobject_cast<PivotTableWidget *>(rt->widget("pivotRegionCategory"))->rowCount() == 5);
+        // Team form: the modern widgets bound to SQL and reacting to each other (Team module, any language)
+        QListWidget *reps = qobject_cast<QListWidget *>(rt->widget("listReps"));
+        QVERIFY(reps && reps->count() >= 4);
+        QVERIFY(WidgetAdapter::value(rt->widget("ringTeam")).toDouble() > 10);
+        QVERIFY(WidgetAdapter::text(rt->widget("lblTeamTotal")).startsWith(QStringLiteral("$ ")));
+        reps->setCurrentRow(1);
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        const QString second = WidgetAdapter::items(reps).value(1).toString().section(QLatin1Char('|'), 0, 0);
+        QVERIFY2(!second.isEmpty() && WidgetAdapter::text(rt->widget("avRep")) == second,
+                 qPrintable(second + " / " + WidgetAdapter::text(rt->widget("avRep")) + "\n" + rt->outputLog().join("\n")));
+        QVERIFY(WidgetAdapter::value(rt->widget("rateRep")).toDouble() >= 1);
+        QVERIFY2(WidgetAdapter::value(rt->widget("ringRep")).toDouble() > 0, qPrintable(rt->outputLog().join("\n")));
+        QVERIFY(!WidgetAdapter::text(rt->widget("badgeRep")).isEmpty());
+        WidgetAdapter::setCurrentIndex(rt->widget("tabRegion"), 1);          // North
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::items(rt->widget("crumbTeam")).value(2).toString(), QStringLiteral("North"));
+        QVERIFY(reps->count() >= 1);
+        WidgetAdapter::setCurrentIndex(rt->widget("tabRegion"), 0);
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::items(rt->widget("crumbTeam")).value(2).toString(), QStringLiteral("All regions"));
         // JavaScript report into the report view
         QVERIFY(rt->scripts()->dispatch("btnBuildReport", "clicked"));
         QVERIFY(rt->scripts()->waitForPython(20000));

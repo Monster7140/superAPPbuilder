@@ -21,6 +21,7 @@
 #include "mainwindow.h"
 #include "runtime.h"
 #include "scripthost.h"
+#include "widgetfactory.h"
 #include "widgetregistry.h"
 
 static QString examples() { return QStringLiteral(SGAB_TEST_DATA "/../../examples"); }
@@ -278,6 +279,74 @@ private slots:
         QVERIFY(!r.ok);
         QVERIFY(!r.reply.isEmpty());
         checkValid(AppSpec::compile(d.currentSpec(), &m_db, m_project, d.formName()));
+    }
+
+    // The modern widgets by their everyday names (and typos), filled from the data, refined by chat, running.
+    void plannerBuildsModernWidgets()
+    {
+        QCOMPARE(AppSpec::widgetTypeFor("chips"), QStringLiteral("Tags"));
+        QCOMPARE(AppSpec::widgetTypeFor("stepper"), QStringLiteral("Steps"));
+        QCOMPARE(AppSpec::widgetTypeFor("stars"), QStringLiteral("Rating"));
+        QCOMPARE(AppSpec::widgetTypeFor("navbar"), QStringLiteral("AppBar"));
+        QCOMPARE(AppSpec::widgetTypeFor("card"), QStringLiteral("KpiCard"));     // old meaning kept
+        QCOMPARE(AppSpec::widgetTypeFor("spinner"), QStringLiteral("SpinBox"));
+        QCOMPARE(AppSpec::widgetTypeFor("accordian"), QStringLiteral("Accordion"));
+
+        AppDesigner d(&m_db);
+        d.setProject(&m_project);
+        d.setUseModel(false);
+        DesignResult r = d.request("sales page with an app bar, tags by region, a card list and a progres ring");
+        QVERIFY2(r.ok, qPrintable(r.reply));
+        QHash<QString, const WidgetItem *> byType;
+        foreach (const WidgetItem &w, r.compiled.form.widgets) byType.insert(w.type, &w);
+        foreach (const QString &t, QStringList() << "AppBar" << "Tags" << "CardList" << "ProgressRing") QVERIFY2(byType.contains(t), qPrintable(t + ": " + names(r.compiled.form).join(", ")));
+        QCOMPARE(byType.value("Tags")->props.value("itemsColumn").toString(), QStringLiteral("Region"));
+        QVERIFY(byType.value("CardList")->props.value("bindQuery").toString().contains("GROUP BY"));
+        QVERIFY(!byType.contains("Label") || byType.value("AppBar"));   // the app bar replaces the heading
+        checkValid(r.compiled);
+
+        r = d.request("also add a timline and a rating");
+        QVERIFY2(r.ok, qPrintable(r.reply));
+        bool timeline = false, rating = false, field = false;
+        foreach (const WidgetItem &w, r.compiled.form.widgets) {
+            if (w.type == "Timeline") timeline = !w.props.value("bindQuery").toString().isEmpty();
+            if (w.type == "Rating") rating = true;
+            if (w.type == "LineEdit" || w.type == "ComboBox") field = true;
+        }
+        QVERIFY(timeline && rating && !field);
+        r = d.request("remove the tags");
+        QVERIFY2(r.ok, qPrintable(r.reply));
+        foreach (const WidgetItem &w, r.compiled.form.widgets) QVERIFY(w.type != "Tags");
+        r = d.request("add tabs 'Open, Won, Lost' and a stepper");
+        QVERIFY2(r.ok, qPrintable(r.reply));
+        bool tabs = false, steps = false;
+        foreach (const WidgetItem &w, r.compiled.form.widgets) {
+            if (w.type == "TabBar") tabs = w.props.value("items").toStringList() == (QStringList() << "Open" << "Won" << "Lost");
+            if (w.type == "Steps") steps = true;
+        }
+        QVERIFY(tabs && steps);
+        checkValid(AppSpec::compile(d.currentSpec(), &m_db, m_project, d.formName()));
+
+        // it runs: the bound widgets show data
+        AppSpec::Compiled c = AppSpec::compile(d.currentSpec(), &m_db, m_project, d.formName());
+        Project p = m_project;
+        p.forms.prepend(c.form);
+        p.startForm = c.form.name;
+        ScriptModule m;
+        m.name = AppSpec::moduleName(c.form.name);
+        m.code = c.code;
+        p.scripts << m;
+        p.setDatabasePath(copyDb());
+        AppRuntime rt(p);
+        rt.setHeadless(true);
+        QString err;
+        QVERIFY2(rt.start(&err), qPrintable(err));
+        rt.showForm(c.form.name);
+        QVERIFY2(errors(rt).isEmpty(), qPrintable(errors(rt).join("\n")));
+        foreach (const WidgetItem &w, c.form.widgets) {
+            if (w.type == "CardList") QVERIFY(WidgetAdapter::items(rt.widget(w.name)).size() >= 2);
+            if (w.type == "ProgressRing") QVERIFY(WidgetAdapter::value(rt.widget(w.name)).toDouble() > 0);
+        }
     }
 
     void generatedCodeWorksInTheRuntime()

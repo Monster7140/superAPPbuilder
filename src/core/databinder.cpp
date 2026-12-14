@@ -1,4 +1,5 @@
 #include "databinder.h"
+#include "modernwidgets.h"
 #include "chartwidget.h"
 #include "compat.h"
 #include "extrawidgets.h"
@@ -241,7 +242,8 @@ void DataBinder::bind(QWidget *w, const WidgetItem &item)
     if (!bindTable.isEmpty() && !bindColumn.isEmpty() &&
         (t == QLatin1String("LineEdit") || t == QLatin1String("TextEdit") || t == QLatin1String("SpinBox") || t == QLatin1String("DoubleSpinBox") ||
          t == QLatin1String("CheckBox") || t == QLatin1String("ComboBox") || t == QLatin1String("DateEdit") || t == QLatin1String("Calendar") ||
-         t == QLatin1String("Dial") || t == QLatin1String("TimeEdit") || t == QLatin1String("DateTimeEdit") || t == QLatin1String("ToggleSwitch"))) {
+         t == QLatin1String("Dial") || t == QLatin1String("TimeEdit") || t == QLatin1String("DateTimeEdit") || t == QLatin1String("ToggleSwitch") ||
+         t == QLatin1String("Rating") || t == QLatin1String("ColorPicker") || t == QLatin1String("Tags") || t == QLatin1String("Avatar"))) {
         w->setProperty("sgabBindTable", bindTable);
         w->setProperty("sgabBindColumn", bindColumn);
         if (!context(bindTable)) {
@@ -275,6 +277,9 @@ void DataBinder::connectField(QWidget *w)
     else if (QCalendarWidget *c = qobject_cast<QCalendarWidget *>(w)) connect(c, SIGNAL(clicked(QDate)), this, SLOT(onFieldEdited()));
     else if (QDateTimeEdit *d = qobject_cast<QDateTimeEdit *>(w)) connect(d, SIGNAL(editingFinished()), this, SLOT(onFieldEdited()));
     else if (QDial *d = qobject_cast<QDial *>(w)) connect(d, SIGNAL(sliderReleased()), this, SLOT(onFieldEdited()));
+    else if (RatingWidget *r = qobject_cast<RatingWidget *>(w)) connect(r, SIGNAL(changed(double)), this, SLOT(onFieldEdited()));
+    else if (ColorPickerWidget *c = qobject_cast<ColorPickerWidget *>(w)) connect(c, SIGNAL(changed(QString)), this, SLOT(onFieldEdited()));
+    else if (ChipsWidget *c = qobject_cast<ChipsWidget *>(w)) connect(c, SIGNAL(changed(QString)), this, SLOT(onFieldEdited()));
 }
 
 void DataBinder::onFieldEdited()
@@ -520,7 +525,22 @@ void DataBinder::refreshQueryWidget(const Binding &b)
         QVariantList rows;
         foreach (const QVariantList &row, r.rows) rows << QVariant(row);
         c->setRows(rows, r.columns.mid(1));
-    } else if (t == QLatin1String("ComboBox") || t == QLatin1String("ListBox")) {
+    } else if (t == QLatin1String("Badge") && !sql.isEmpty()) {
+        QueryResult r = m_db->query(sql);
+        QString fmt = item.prop("format", QStringLiteral("{0}")).toString();
+        if (fmt.isEmpty()) fmt = QStringLiteral("{0}");
+        QVariant v = r.ok() && !r.rows.isEmpty() && !r.rows.first().isEmpty() ? r.rows.first().first() : QVariant();
+        QString val = !r.ok() ? QStringLiteral("SQL error") : v.type() == QVariant::String ? v.toString() : formatValue(v, v.type() == QVariant::Double ? 2 : 0);
+        WidgetAdapter::setValue(w, QString(fmt).replace(QLatin1String("{0}"), val));
+    } else if (t == QLatin1String("ProgressRing") && !sql.isEmpty()) {
+        QueryResult r = m_db->query(sql);
+        if (!r.ok()) { w->setToolTip(QStringLiteral("SQL error: ") + r.error); return; }
+        WidgetAdapter::setValue(w, r.rows.isEmpty() || r.rows.first().isEmpty() ? 0.0 : r.rows.first().first().toDouble());
+    } else if ((t == QLatin1String("CardList") || t == QLatin1String("Timeline")) && !sql.isEmpty()) {
+        QueryResult r = m_db->query(sql);
+        if (!r.ok()) { emit error(QStringLiteral("%1: %2").arg(item.name, r.error)); return; }
+        ModernFactory::setRows(w, r.rows);
+    } else if (t == QLatin1String("ComboBox") || t == QLatin1String("ListBox") || t == QLatin1String("Tags") || t == QLatin1String("TabBar")) {
         QString q = item.prop("itemsQuery").toString().trimmed();
         QString it = item.prop("itemsTable").toString().trimmed();
         QString ic = item.prop("itemsColumn").toString().trimmed();
@@ -532,6 +552,7 @@ void DataBinder::refreshQueryWidget(const Binding &b)
         QVariantList items;
         if (t == QLatin1String("ComboBox") && item.prop("addAllItem").toBool()) items << QStringLiteral("(All)");
         foreach (const QVariantList &row, r.rows) if (!row.isEmpty()) items << row.first();
+        if (t == QLatin1String("Tags") || t == QLatin1String("TabBar")) w->setProperty("sgabItemsFromDb", true);
         WidgetAdapter::setItems(w, items);
         QString bt = w->property("sgabBindTable").toString();
         if (!bt.isEmpty()) updateFieldWidgets(bt);

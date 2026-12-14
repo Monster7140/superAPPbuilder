@@ -99,6 +99,7 @@ private slots:
 
 private:
     void createActions();
+    void updateDocksForPage();
     void createDocks();
     void loadIntoUi();
     void rebuildFormTabs();
@@ -140,6 +141,8 @@ private:
     QLineEdit *m_immediate;
     QComboBox *m_immLang;
     QLabel *m_statusDb;
+    QLabel *m_projectChip = 0;
+    QActionGroup *m_navGroup = 0;
     QMenu *m_recentMenu;
 
     QList<QByteArray> m_aiUndo;                  // whole projects (forms + scripts) before each applied AI design

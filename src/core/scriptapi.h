@@ -202,11 +202,33 @@ class WidgetProxy : public QObject {
     Q_PROPERTY(QVariant Height READ getHeight WRITE setHeight)
     Q_PROPERTY(QVariant BackColor READ getBackgroundProp WRITE setBackground)
     Q_PROPERTY(QVariant ForeColor READ getTextColor WRITE setTextColor)
+    // properties of the modern widgets (also reachable with get / set)
+    Q_PROPERTY(QVariant subtitle READ getSubtitle WRITE setSubtitle)
+    Q_PROPERTY(QVariant accent READ getAccent WRITE setAccent)
+    Q_PROPERTY(QVariant variant READ getVariant WRITE setVariant)
+    Q_PROPERTY(QVariant icon READ getIcon WRITE setIcon)
+    Q_PROPERTY(QVariant current READ getCurrent WRITE setCurrent)
+    Q_PROPERTY(QVariant selected READ getSelected WRITE setSelected)
+    Q_PROPERTY(QVariant running READ getRunning WRITE setRunning)
 public:
     WidgetProxy(AppRuntime *rt, QWidget *w, const QString &name, const QString &type, QObject *parent = 0);
     QString name() const { return m_name; }
     QString type() const { return m_type; }
 
+    QVariant getSubtitle() { return get(QStringLiteral("subtitle")); }
+    void setSubtitle(const QVariant &v) { set(QStringLiteral("subtitle"), v); }
+    QVariant getAccent() { return get(QStringLiteral("accent")); }
+    void setAccent(const QVariant &v) { set(QStringLiteral("accent"), v); }
+    QVariant getVariant() { return get(QStringLiteral("variant")); }
+    void setVariant(const QVariant &v) { set(QStringLiteral("variant"), v); }
+    QVariant getIcon() { return get(QStringLiteral("icon")); }
+    void setIcon(const QVariant &v) { set(QStringLiteral("icon"), v); }
+    QVariant getCurrent() { return get(QStringLiteral("current")); }
+    void setCurrent(const QVariant &v) { set(QStringLiteral("currentIndex"), v); }
+    QVariant getSelected() { return get(QStringLiteral("selected")); }
+    void setSelected(const QVariant &v) { set(QStringLiteral("selected"), v); }
+    QVariant getRunning() { return get(QStringLiteral("running")); }
+    void setRunning(const QVariant &v) { set(QStringLiteral("running"), v); }
     Q_INVOKABLE QVariant get(const QVariant &property);
     Q_INVOKABLE void set(const QVariant &property, const QVariant &value);
     Q_INVOKABLE QVariant getText();

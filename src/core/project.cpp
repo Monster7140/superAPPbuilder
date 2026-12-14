@@ -250,7 +250,12 @@ QString Project::uniqueWidgetName(const QString &type) const
         {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"RecordNavigator", "nav"},
         {"Chart", "chart"}, {"KpiCard", "kpi"}, {"SearchBox", "search"}, {"ExcelImport", "btnImport"},
         {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
-        {"Timer", "timer"}, {"AiAssistant", "aiAssistant"}, {0, 0}};
+        {"Timer", "timer"}, {"AiAssistant", "aiAssistant"}, {"Spreadsheet", "sheet"}, {"PivotTable", "pivot"},
+        {"TreeView", "tree"}, {"Gauge", "gauge"}, {"LcdNumber", "lcd"}, {"Dial", "dial"}, {"TimeEdit", "tme"},
+        {"DateTimeEdit", "dtm"}, {"ToggleSwitch", "tgl"}, {"FilePicker", "file"}, {"Hyperlink", "link"},
+        {"Tags", "tags"}, {"Badge", "badge"}, {"Avatar", "av"}, {"Icon", "ico"}, {"Alert", "alert"}, {"ProgressRing", "ring"},
+        {"Spinner", "busy"}, {"Timeline", "tl"}, {"Card", "card"}, {"AppBar", "bar"}, {"TabBar", "tab"}, {"Steps", "steps"},
+        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"}, {0, 0}};
     QString prefix = QStringLiteral("w");
     for (int i = 0; prefixes[i][0]; ++i)
         if (type == QLatin1String(prefixes[i][0])) { prefix = QLatin1String(prefixes[i][1]); break; }

@@ -22,6 +22,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include "iconset.h"
 
 PropertyEditor::PropertyEditor(QWidget *parent) : QWidget(parent)
 {
@@ -29,7 +30,7 @@ PropertyEditor::PropertyEditor(QWidget *parent) : QWidget(parent)
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(0);
     m_header = new QLabel(this);
-    Theme::setRole(m_header, QStringLiteral("header"));
+    m_header->setObjectName(QStringLiteral("propertyHeader"));
     m_header->setWordWrap(true);
     l->addWidget(m_header);
     m_tree = new QTreeWidget(this);
@@ -38,8 +39,11 @@ PropertyEditor::PropertyEditor(QWidget *parent) : QWidget(parent)
     m_tree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
     m_tree->header()->setStretchLastSection(true);
     m_tree->setColumnWidth(0, 110);
-    m_tree->setIndentation(8);
-    m_tree->setAlternatingRowColors(true);
+    m_tree->setObjectName(QStringLiteral("propertyTree"));
+    m_tree->setFrameShape(QFrame::NoFrame);
+    m_tree->setIndentation(10);
+    m_tree->setAlternatingRowColors(false);
+    m_tree->setColumnWidth(0, 116);
     m_tree->setSelectionMode(QAbstractItemView::NoSelection);
     m_tree->setFocusPolicy(Qt::NoFocus);
     l->addWidget(m_tree, 1);
@@ -217,6 +221,24 @@ QWidget *PropertyEditor::makeEditor(const QString &key, const QString &type, con
         } else {
             connect(c, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), this, [this, key, forForm, c](int) { emitChange(key, c->currentText(), forForm); });
         }
+        return c;
+    }
+    if (type == QLatin1String("icon")) {
+        // the built-in line icons, with a preview of each
+        QComboBox *c = new QComboBox(host);
+        c->setEditable(true);
+        c->setFrame(false);
+        c->setIconSize(QSize(16, 16));
+        c->setMaxVisibleItems(18);
+        const QColor ink = Theme::color(QStringLiteral("text"));
+        c->addItem(QString());
+        foreach (const QString &n, IconSet::names()) c->addItem(IconSet::icon(n, ink), n);
+        QString v = value.toString();
+        int idx = c->findText(v);
+        if (idx < 0 && !v.isEmpty()) { c->addItem(v); idx = c->count() - 1; }
+        c->setCurrentIndex(qMax(0, idx));
+        connect(c, static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this, [this, key, forForm, c](int) { emitChange(key, c->currentText(), forForm); });
+        connect(c->lineEdit(), &QLineEdit::editingFinished, this, [this, key, forForm, c]() { emitChange(key, c->currentText(), forForm); });
         return c;
     }
     if (type == QLatin1String("color")) {

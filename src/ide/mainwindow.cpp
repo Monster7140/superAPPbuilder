@@ -60,6 +60,7 @@
 #include <QTextBrowser>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QActionGroup>
@@ -79,15 +80,46 @@ static QAction *iconed(QAction *a, const char *name)
     return a;
 }
 
+// A dock's content inside a rounded card, under a modern title bar (icon, title, optional count).
+static QWidget *dockCard(QDockWidget *dock, QWidget *content, const char *icon, const QString &title)
+{
+    QWidget *bar = new QWidget(dock);
+    bar->setObjectName(QStringLiteral("dockTitle"));
+    QHBoxLayout *bl = new QHBoxLayout(bar);
+    bl->setContentsMargins(10, 8, 6, 6);
+    bl->setSpacing(7);
+    QLabel *ic = new QLabel(bar);
+    ic->setObjectName(QStringLiteral("dockTitleIcon"));
+    ic->setProperty("sgabIcon", QString::fromLatin1(icon));
+    ic->setPixmap(Icons::get(QString::fromLatin1(icon)).pixmap(16, 16));
+    QLabel *tl = new QLabel(title, bar);
+    tl->setObjectName(QStringLiteral("dockTitleText"));
+    bl->addWidget(ic);
+    bl->addWidget(tl);
+    bl->addStretch(1);
+    dock->setTitleBarWidget(bar);
+    QFrame *card = new QFrame(dock);
+    card->setObjectName(QStringLiteral("card"));
+    QVBoxLayout *cl = new QVBoxLayout(card);
+    cl->setContentsMargins(1, 6, 1, 6);
+    cl->setSpacing(0);
+    content->setParent(card);
+    cl->addWidget(content);
+    return card;
+}
+
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
-    setWindowIcon(Icons::get(QStringLiteral("app")));
+    setWindowIcon(Icons::logo());
     m_db = new Database(this);
 
     m_mainTabs = new QTabWidget(this);
+    m_mainTabs->setObjectName(QStringLiteral("mainTabs"));
     m_mainTabs->setDocumentMode(true);
+    m_mainTabs->tabBar()->hide();   // pages are switched from the navigation rail
     m_designSplit = new QSplitter(Qt::Vertical, m_mainTabs);
     m_formTabs = new QTabWidget(m_designSplit);
+    m_formTabs->setObjectName(QStringLiteral("formTabs"));
     m_formTabs->setTabPosition(QTabWidget::North);
     m_formTabs->setMovable(false);
     m_codeTabs = new QTabWidget(m_designSplit);
@@ -111,7 +143,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     createDocks();
     createActions();
 
+    statusBar()->setObjectName(QStringLiteral("appStatus"));
+    statusBar()->setSizeGripEnabled(false);
     m_statusDb = new QLabel(this);
+    m_statusDb->setObjectName(QStringLiteral("statusPill"));
     statusBar()->addPermanentWidget(m_statusDb);
 
     connect(m_formTabs, &QTabWidget::currentChanged, this, [this]() {
@@ -152,8 +187,8 @@ void MainWindow::createDocks()
     QDockWidget *pd = new QDockWidget(tr("Widgets"), this);
     pd->setObjectName(QStringLiteral("dockWidgets"));
     m_palette = new WidgetPalette(pd);
-    m_palette->setMinimumWidth(180);
-    pd->setWidget(m_palette);
+    m_palette->setMinimumWidth(200);
+    pd->setWidget(dockCard(pd, m_palette, "widgets", tr("Widgets")));
     addDockWidget(Qt::LeftDockWidgetArea, pd);
     connect(m_palette, &WidgetPalette::addRequested, this, [this](const QString &type) {
         m_mainTabs->setCurrentIndex(0);
@@ -168,15 +203,17 @@ void MainWindow::createDocks()
     m_objects->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_objects->setIconSize(QSize(18, 18));
     m_objects->setMinimumWidth(250);
-    od->setWidget(m_objects);
+    m_objects->setObjectName(QStringLiteral("objectTree"));
+    m_objects->setFrameShape(QFrame::NoFrame);
+    od->setWidget(dockCard(od, m_objects, "objects", tr("Objects")));
     addDockWidget(Qt::RightDockWidgetArea, od);
     connect(m_objects, SIGNAL(itemSelectionChanged()), this, SLOT(onObjectTreeSelection()));
 
     QDockWidget *prd = new QDockWidget(tr("Properties"), this);
     prd->setObjectName(QStringLiteral("dockProperties"));
     m_props = new PropertyEditor(prd);
-    m_props->setMinimumWidth(260);
-    prd->setWidget(m_props);
+    m_props->setMinimumWidth(270);
+    prd->setWidget(dockCard(prd, m_props, "properties", tr("Properties")));
     addDockWidget(Qt::RightDockWidgetArea, prd);
     connect(m_props, SIGNAL(widgetPropertyChanged(QString,QVariant)), this, SLOT(onWidgetPropertyChanged(QString,QVariant)));
     connect(m_props, SIGNAL(formPropertyChanged(QString,QVariant)), this, SLOT(onFormPropertyChanged(QString,QVariant)));
@@ -193,7 +230,9 @@ void MainWindow::createDocks()
     m_output->setFont(mono);
     m_output->viewport()->installEventFilter(this);
     m_output->setToolTip(tr("Double-click an error line to jump to the code"));
-    outd->setWidget(m_output);
+    m_output->setObjectName(QStringLiteral("outputLog"));
+    m_output->setFrameShape(QFrame::NoFrame);
+    outd->setWidget(dockCard(outd, m_output, "output", tr("Output")));
     addDockWidget(Qt::BottomDockWidgetArea, outd);
 
     QDockWidget *imd = new QDockWidget(tr("Immediate"), this);
@@ -210,7 +249,7 @@ void MainWindow::createDocks()
     il->addWidget(m_immLang);
     il->addWidget(m_immediate, 1);
     il->addWidget(go);
-    imd->setWidget(iw);
+    imd->setWidget(dockCard(imd, iw, "immediate", tr("Immediate")));
     addDockWidget(Qt::BottomDockWidgetArea, imd);
     tabifyDockWidget(outd, imd);
     outd->raise();
@@ -367,10 +406,26 @@ void MainWindow::createActions()
     help->addAction(tr("&Scripting reference"), this, SLOT(showReference()));
     help->addAction(tr("&About"), this, SLOT(about()));
 
+    menuBar()->setObjectName(QStringLiteral("appMenu"));
+    // ---- header bar: brand, file actions, the main commands as labelled buttons, Run as the primary action
     QToolBar *tb = addToolBar(tr("Main"));
-    tb->setObjectName(QStringLiteral("toolbarMain"));
-    tb->setIconSize(QSize(22, 22));
-    tb->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    tb->setObjectName(QStringLiteral("header"));
+    tb->setMovable(false);
+    tb->setFloatable(false);
+    tb->setIconSize(QSize(18, 18));
+    tb->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    QLabel *logo = new QLabel(tb);
+    logo->setObjectName(QStringLiteral("brandLogo"));
+    logo->setPixmap(Icons::logo().pixmap(28, 28));
+    logo->setContentsMargins(4, 0, 4, 0);
+    tb->addWidget(logo);
+    QLabel *brand = new QLabel(tr("App Builder"), tb);
+    brand->setObjectName(QStringLiteral("brandName"));
+    tb->addWidget(brand);
+    m_projectChip = new QLabel(tb);
+    m_projectChip->setObjectName(QStringLiteral("projectChip"));
+    tb->addWidget(m_projectChip);
+    tb->addSeparator();
     tb->addAction(aNew);
     tb->addAction(aOpen);
     tb->addAction(aSave);
@@ -378,17 +433,39 @@ void MainWindow::createActions()
     tb->addAction(m_actUndo);
     tb->addAction(m_actRedo);
     tb->addSeparator();
+    auto labelled = [tb](QAction *a, const char *objectName) {
+        QToolButton *b = qobject_cast<QToolButton *>(tb->widgetForAction(a));
+        if (!b) return;
+        b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        if (objectName) b->setObjectName(QLatin1String(objectName));
+    };
     tb->addAction(aAddForm);
-    tb->addAction(aAiDesign);
+    labelled(aAddForm, 0);
     tb->addAction(aImport);
-    tb->addSeparator();
-    tb->addAction(aCheck);
+    labelled(aImport, 0);
     tb->addAction(aMacros);
-    tb->addAction(aRun);
-    tb->addAction(aExe);
+    labelled(aMacros, 0);
+    tb->addAction(aCheck);
+    labelled(aCheck, 0);
     QWidget *spacer = new QWidget(tb);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     tb->addWidget(spacer);
+    // the tool bar copies of AI design and Run carry white icons on their coloured buttons
+    QAction *tbAi = new QAction(Icons::get(QStringLiteral("ai"), Qt::white), tr("Design with AI"), this);
+    tbAi->setToolTip(aAiDesign->toolTip());
+    tbAi->setProperty("sgabWhiteIcon", QStringLiteral("ai"));
+    connect(tbAi, &QAction::triggered, aAiDesign, &QAction::trigger);
+    tb->addAction(tbAi);
+    labelled(tbAi, "aiAction");
+    tb->addAction(aExe);
+    labelled(aExe, "softAction");
+    QAction *tbRun = new QAction(Icons::get(QStringLiteral("run"), Qt::white), tr("Run"), this);
+    tbRun->setToolTip(tr("Run the app (F5)"));
+    tbRun->setProperty("sgabWhiteIcon", QStringLiteral("run"));
+    connect(tbRun, &QAction::triggered, aRun, &QAction::trigger);
+    tb->addAction(tbRun);
+    labelled(tbRun, "primaryAction");
+    tb->addSeparator();
     tb->addAction(m_actTheme);
     aNew->setIconText(tr("New"));
     aOpen->setIconText(tr("Open"));
@@ -400,6 +477,52 @@ void MainWindow::createActions()
     aExe->setIconText(tr("Export .exe"));
     m_actUndo->setIconText(tr("Undo"));
     m_actRedo->setIconText(tr("Redo"));
+    // a little air between the icon and the label of the labelled buttons
+    foreach (QAction *a, QList<QAction *>() << aAddForm << aImport << aMacros << aCheck << tbAi << aExe << tbRun)
+        a->setIconText(QStringLiteral(" ") + a->iconText().trimmed());
+    aNew->setToolTip(tr("New project (Ctrl+N)"));
+    aOpen->setToolTip(tr("Open project (Ctrl+O)"));
+    aSave->setToolTip(tr("Save (Ctrl+S)"));
+    m_actUndo->setToolTip(tr("Undo (Ctrl+Z)"));
+    m_actRedo->setToolTip(tr("Redo (Ctrl+Y)"));
+
+    // ---- navigation rail: the main pages
+    QToolBar *rail = new QToolBar(tr("Navigation"), this);
+    rail->setObjectName(QStringLiteral("navRail"));
+    rail->setMovable(false);
+    rail->setFloatable(false);
+    rail->setIconSize(QSize(22, 22));
+    rail->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    addToolBar(Qt::LeftToolBarArea, rail);
+    m_navGroup = new QActionGroup(this);
+    m_navGroup->setExclusive(true);
+    struct Nav { const char *icon; const char *text; const char *tip; };
+    const Nav navs[] = {{"designer", "Design", "Designer, code and layout code (Ctrl+1)"}, {"data", "Data", "Tables, imports and custom sheets (Ctrl+2)"},
+                        {"assistant", "AI", "AI data assistant (Ctrl+3)"}};
+    for (int i = 0; i < 3; ++i) {
+        QAction *a = rail->addAction(Icons::get(QString::fromLatin1(navs[i].icon)), tr(navs[i].text));
+        a->setProperty("sgabIcon", QString::fromLatin1(navs[i].icon));
+        a->setToolTip(tr(navs[i].tip));
+        a->setCheckable(true);
+        a->setChecked(i == 0);
+        m_navGroup->addAction(a);
+        QWidget *page = i == 0 ? static_cast<QWidget *>(m_designSplit) : i == 1 ? static_cast<QWidget *>(m_data) : static_cast<QWidget *>(m_ai);
+        connect(a, &QAction::triggered, this, [this, page]() { m_mainTabs->setCurrentWidget(page); });
+    }
+    QWidget *railSpacer = new QWidget(rail);
+    railSpacer->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    rail->addWidget(railSpacer);
+    QAction *railRun = rail->addAction(Icons::get(QStringLiteral("run")), tr("Run"));
+    railRun->setProperty("sgabIcon", QStringLiteral("run"));
+    railRun->setToolTip(tr("Run the app (F5)"));
+    connect(railRun, &QAction::triggered, aRun, &QAction::trigger);
+    QAction *railHelp = rail->addAction(Icons::get(QStringLiteral("help")), tr("Help"));
+    railHelp->setProperty("sgabIcon", QStringLiteral("help"));
+    connect(railHelp, &QAction::triggered, this, [this]() { showQuickStart(); });
+    connect(m_mainTabs, &QTabWidget::currentChanged, this, [this](int i) {
+        if (i >= 0 && i < m_navGroup->actions().size()) m_navGroup->actions().at(i)->setChecked(true);
+        updateDocksForPage();
+    });
     updateThemeAction();
     connect(Theme::instance(), &Theme::changed, this, [this]() { refreshThemeIcons(); });
     updateRecentMenu();
@@ -427,11 +550,36 @@ void MainWindow::refreshThemeIcons()
         QString n = a->property("sgabIcon").toString();
         if (!n.isEmpty()) a->setIcon(Icons::get(n));
     }
+    foreach (QAction *a, findChildren<QAction *>()) {
+        QString n = a->property("sgabWhiteIcon").toString();
+        if (!n.isEmpty()) a->setIcon(Icons::get(n, Qt::white));
+    }
+    foreach (QLabel *l, findChildren<QLabel *>(QStringLiteral("dockTitleIcon")))
+        l->setPixmap(Icons::get(l->property("sgabIcon").toString()).pixmap(16, 16));
+    if (QLabel *logo = findChild<QLabel *>(QStringLiteral("brandLogo"))) logo->setPixmap(Icons::logo().pixmap(28, 28));
     m_mainTabs->setTabIcon(0, Icons::get(QStringLiteral("designer")));
     m_mainTabs->setTabIcon(1, Icons::get(QStringLiteral("data")));
     m_mainTabs->setTabIcon(m_mainTabs->indexOf(m_ai), Icons::get(QStringLiteral("assistant")));
     for (int i = 0; i < m_objects->topLevelItemCount(); ++i) m_objects->topLevelItem(i)->setIcon(0, Icons::get(QStringLiteral("form")));
     updateThemeAction();
+}
+
+// The widget palette, object list and properties belong to the designer: on the Data and AI pages
+// they step aside so the page gets the whole width, and come back on the Design page.
+void MainWindow::updateDocksForPage()
+{
+    const bool design = m_mainTabs->currentIndex() == 0;
+    static const char *names[] = {"dockWidgets", "dockObjects", "dockProperties", 0};
+    for (int i = 0; names[i]; ++i) {
+        QDockWidget *d = findChild<QDockWidget *>(QLatin1String(names[i]));
+        if (!d || d->isFloating()) continue;
+        if (!design) {
+            if (d->isVisible()) { d->setProperty("sgabAutoHidden", true); d->hide(); }
+        } else if (d->property("sgabAutoHidden").toBool()) {
+            d->setProperty("sgabAutoHidden", false);
+            d->show();
+        }
+    }
 }
 
 void MainWindow::resetLayout()
@@ -614,6 +762,7 @@ void MainWindow::setDirty(bool d)
     setWindowTitle(QStringLiteral("%1%2 - Super GUI App Builder[*]").arg(m_project.name,
                    m_project.filePath.isEmpty() ? tr(" (unsaved)") : QStringLiteral(" - ") + QFileInfo(m_project.filePath).fileName()));
     setWindowModified(d);
+    if (m_projectChip) m_projectChip->setText((d ? QStringLiteral("\u25CF  ") : QString()) + m_project.name);
 }
 
 void MainWindow::addRecent(const QString &path)

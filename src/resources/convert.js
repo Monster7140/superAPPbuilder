@@ -631,6 +631,47 @@ var __Convert = (function () {
     function isCall(n, name) { return n && n.type === 'CallExpression' && calleeName(n.callee) === name; }
 
     function Raiser(source, known) { this.source = source; this.known = known || {}; }
+    // VBA functions return through their own name; the transpiler keeps that in __r_<name>.
+    // "__r_f = v: return __r_f" becomes "return v"; any other use becomes a declared variable "result".
+    function foldResultVar(body, fname) {
+        var rv = '__r_' + fname;
+        function isRv(x) { return x && x.type === 'Id' && x.name === rv; }
+        function fold(list) {
+            if (!list || !list.length) return list;
+            var out = [];
+            for (var i = 0; i < list.length; i++) {
+                var st = list[i];
+                if (st && st.type === 'Assign' && st.op === '=' && isRv(st.target) && list[i + 1] && list[i + 1].type === 'Return' && isRv(list[i + 1].value)) {
+                    out.push({ type: 'Return', value: st.value, loc: st.loc });
+                    i++;
+                    continue;
+                }
+                if (st && typeof st === 'object') {
+                    ['then', 'alt', 'body', 'cases', 'handler', 'finalizer', 'block'].forEach(function (k) {
+                        if (Array.isArray(st[k])) st[k] = fold(st[k]);
+                    });
+                    if (Array.isArray(st.cases)) st.cases.forEach(function (c) { if (c && Array.isArray(c.body)) c.body = fold(c.body); });
+                }
+                out.push(st);
+            }
+            return out;
+        }
+        body = fold(body);
+        var used = false;
+        (function walk(x) {
+            if (used || !x || typeof x !== 'object') return;
+            if (x.type === 'Id' && x.name === rv) { used = true; return; }
+            for (var k in x) if (k !== 'loc' && Object.prototype.hasOwnProperty.call(x, k)) walk(x[k]);
+        })(body);
+        if (!used) return body;
+        (function rename(x) {
+            if (!x || typeof x !== 'object') return;
+            if (x.type === 'Id' && x.name === rv) x.name = 'result';
+            for (var k in x) if (k !== 'loc' && Object.prototype.hasOwnProperty.call(x, k)) rename(x[k]);
+        })(body);
+        return [{ type: 'Var', name: 'result', init: null }].concat(body);
+    }
+
     Raiser.prototype = {
         list: function (arr) {
             var out = [];
@@ -653,7 +694,7 @@ var __Convert = (function () {
             switch (s.type) {
             case 'FunctionDeclaration':
                 return { type: 'Function', name: s.id.name, params: s.params.map(function (p) { return p.type === 'AssignmentPattern' ? p.left.name : p.name; }),
-                         body: this.block(s.body), loc: s.loc };
+                         body: foldResultVar(this.block(s.body), s.id.name), loc: s.loc };
             case 'VariableDeclaration': {
                 var list = [];
                 for (var i = 0; i < s.declarations.length; i++) {

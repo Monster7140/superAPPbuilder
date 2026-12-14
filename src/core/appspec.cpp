@@ -112,7 +112,10 @@ QString prefixFor(const QString &type)
         {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
         {"Timer", "timer"}, {"Spreadsheet", "sheet"}, {"PivotTable", "pivot"}, {"TreeView", "tree"}, {"Gauge", "gauge"},
         {"LcdNumber", "lcd"}, {"Dial", "dial"}, {"TimeEdit", "tme"}, {"DateTimeEdit", "dtm"}, {"ToggleSwitch", "tgl"},
-        {"FilePicker", "file"}, {"Hyperlink", "link"}, {"AiAssistant", "aiAssistant"}, {0, 0}};
+        {"FilePicker", "file"}, {"Hyperlink", "link"}, {"AiAssistant", "aiAssistant"},
+        {"Tags", "tags"}, {"Badge", "badge"}, {"Avatar", "av"}, {"Icon", "ico"}, {"Alert", "alert"}, {"ProgressRing", "ring"},
+        {"Spinner", "busy"}, {"Timeline", "tl"}, {"Card", "card"}, {"AppBar", "bar"}, {"TabBar", "tab"}, {"Steps", "steps"},
+        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"}, {0, 0}};
     for (int i = 0; p[i][0]; ++i) if (type == QLatin1String(p[i][0])) return QLatin1String(p[i][1]);
     return QStringLiteral("w");
 }
@@ -1630,8 +1633,28 @@ QString widgetTypeFor(const QString &typed)
     const QString t = norm(typed);
     if (t.isEmpty()) return QString();
     const WidgetRegistry &reg = WidgetRegistry::instance();
+    // words that people use for an older widget even though a newer one has that name
+    if (t == QLatin1String("card")) return QStringLiteral("KpiCard");
+    if (t == QLatin1String("spinner")) return QStringLiteral("SpinBox");
     foreach (const WidgetType &w, reg.types()) if (norm(w.id) == t || norm(w.displayName) == t) return w.id;
     static const char *alias[][2] = {
+        // modern widgets
+        {"tag", "Tags"}, {"chips", "Tags"}, {"chip", "Tags"}, {"pills", "Tags"}, {"filterchips", "Tags"}, {"taglist", "Tags"}, {"keywords", "Tags"},
+        {"pill", "Badge"}, {"status", "Badge"}, {"statusbadge", "Badge"},
+        {"profile", "Avatar"}, {"user", "Avatar"}, {"person", "Avatar"}, {"userpicture", "Avatar"},
+        {"stars", "Rating"}, {"starrating", "Rating"}, {"score", "Rating"}, {"review", "Rating"},
+        {"stepper", "Steps"}, {"wizard", "Steps"}, {"progresssteps", "Steps"}, {"stages", "Steps"}, {"pipeline", "Steps"},
+        {"tabs", "TabBar"}, {"tab", "TabBar"}, {"segmented", "TabBar"}, {"segmentedcontrol", "TabBar"}, {"tabstrip", "TabBar"},
+        {"faq", "Accordion"}, {"collapsible", "Accordion"}, {"expander", "Accordion"}, {"collapse", "Accordion"},
+        {"banner", "Alert"}, {"notice", "Alert"}, {"notification", "Alert"}, {"callout", "Alert"}, {"message", "Alert"}, {"warning", "Alert"},
+        {"ring", "ProgressRing"}, {"circularprogress", "ProgressRing"}, {"donut", "ProgressRing"}, {"progresscircle", "ProgressRing"}, {"percentring", "ProgressRing"},
+        {"loading", "Spinner"}, {"loader", "Spinner"}, {"busy", "Spinner"}, {"busyindicator", "Spinner"}, {"activityindicator", "Spinner"},
+        {"crumbs", "Breadcrumb"}, {"breadcrumbs", "Breadcrumb"}, {"path", "Breadcrumb"},
+        {"color", "ColorPicker"}, {"colour", "ColorPicker"}, {"colourpicker", "ColorPicker"}, {"swatches", "ColorPicker"}, {"palette", "ColorPicker"},
+        {"header", "AppBar"}, {"headerbar", "AppBar"}, {"navbar", "AppBar"}, {"topbar", "AppBar"}, {"titlebar", "AppBar"}, {"toolbar", "AppBar"},
+        {"activity", "Timeline"}, {"history", "Timeline"}, {"feed", "Timeline"}, {"activityfeed", "Timeline"}, {"events", "Timeline"},
+        {"cards", "CardList"}, {"cardlist", "CardList"}, {"peoplelist", "CardList"}, {"contactlist", "CardList"}, {"leaderboard", "CardList"}, {"ranking", "CardList"},
+        {"container", "Card"}, {"section", "Card"}, {"tile", "Card"}, {"symbol", "Icon"}, {"glyph", "Icon"},
         {"textbox", "LineEdit"}, {"text", "LineEdit"}, {"textfield", "LineEdit"}, {"input", "LineEdit"}, {"entry", "LineEdit"}, {"edit", "LineEdit"}, {"lineedit", "LineEdit"},
         {"textarea", "TextEdit"}, {"memo", "TextEdit"}, {"multiline", "TextEdit"}, {"multilinetext", "TextEdit"}, {"richtext", "TextEdit"},
         {"number", "DoubleSpinBox"}, {"numeric", "DoubleSpinBox"}, {"decimal", "DoubleSpinBox"}, {"double", "DoubleSpinBox"}, {"float", "DoubleSpinBox"},

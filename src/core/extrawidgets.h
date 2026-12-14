@@ -118,9 +118,12 @@ class ToggleSwitch : public QCheckBox {
 public:
     explicit ToggleSwitch(QWidget *parent = 0);
     QSize sizeHint() const override;
+    void setAccent(const QColor &c) { m_accent = c; update(); }
 protected:
     void paintEvent(QPaintEvent *) override;
     bool hitButton(const QPoint &) const override { return true; }
+private:
+    QColor m_accent = QColor(0x2F, 0x6B, 0xED);
 };
 
 // Line edit + browse button. mode: open, openMany, save, folder. Several files are joined with ';'.

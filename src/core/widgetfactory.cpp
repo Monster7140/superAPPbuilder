@@ -4,6 +4,8 @@
 #include "chartwidget.h"
 #include "compat.h"
 #include "extrawidgets.h"
+#include "iconset.h"
+#include "modernwidgets.h"
 #include "widgetregistry.h"
 
 #include <QCalendarWidget>
@@ -257,6 +259,7 @@ QWidget *create(const WidgetItem &item, QWidget *parent, bool designMode)
     else if (t == QLatin1String("ToggleSwitch")) w = new ToggleSwitch(parent);
     else if (t == QLatin1String("FilePicker")) w = new FilePicker(parent);
     else if (t == QLatin1String("Hyperlink")) w = new HyperlinkLabel(parent);
+    else if (QWidget *mw = ModernFactory::create(t, parent)) w = mw;
     else {
         QLabel *l = new QLabel(QStringLiteral("Unknown widget: %1").arg(t), parent);
         l->setStyleSheet(QStringLiteral("color: red; border: 1px dashed red;"));
@@ -305,6 +308,8 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         if (PROP("bold").toBool()) css += QStringLiteral("font-weight: bold;");
     }
 
+    if (ModernFactory::apply(w, item, designMode, css)) return;
+
     if (t == QLatin1String("Label")) {
         QLabel *l = static_cast<QLabel *>(w);
         l->setText(PROP("text").toString());
@@ -313,13 +318,65 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         l->setWordWrap(PROP("wordWrap").toBool());
     } else if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
         b->setText(PROP("text").toString());
+        if (t == QLatin1String("Button")) {
+            // modern variants: primary (filled), secondary (soft), outline, text, success, danger, warning
+            const QString v = PROP("variant").toString();
+            QColor a(PROP("accent").toString());
+            if (!a.isValid()) a = ModernUi::variantColor(v == QLatin1String("success") || v == QLatin1String("danger") || v == QLatin1String("warning") ? v : QStringLiteral("primary"));
+            const int radius = qBound(0, PROP("radius").toInt(), 40);
+            QColor fg;
+            QString rules;
+            if (v == QLatin1String("primary") || v == QLatin1String("success") || v == QLatin1String("danger") || v == QLatin1String("warning")) {
+                fg = ModernUi::onColor(a);
+                rules = QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; border-radius: %3px; padding: 5px 14px; font-weight: 600; %5 }"
+                                       "QPushButton:hover { background: %4; border-color: %4; } QPushButton:pressed { background: %1; }"
+                                       "QPushButton:disabled { background: #CBD2DC; border-color: #CBD2DC; color: #F5F7FA; }")
+                            .arg(a.name(), fg.name()).arg(radius).arg(a.lighter(112).name(), css);
+            } else if (v == QLatin1String("secondary")) {
+                fg = a.darker(120);
+                rules = QStringLiteral("QPushButton { background: %1; color: %2; border: 1px solid %1; border-radius: %3px; padding: 5px 14px; font-weight: 600; %5 }"
+                                       "QPushButton:hover { background: %4; border-color: %4; } QPushButton:disabled { color: #98A2B3; }")
+                            .arg(ModernUi::soft(a, 0.12).name(), fg.name()).arg(radius).arg(ModernUi::soft(a, 0.2).name(), css);
+            } else if (v == QLatin1String("outline")) {
+                fg = a.darker(110);
+                rules = QStringLiteral("QPushButton { background: white; color: %1; border: 1px solid %2; border-radius: %3px; padding: 5px 14px; font-weight: 600; %5 }"
+                                       "QPushButton:hover { background: %4; border-color: %1; } QPushButton:disabled { color: #98A2B3; border-color: #DDE2EA; }")
+                            .arg(fg.name(), ModernUi::soft(a, 0.55).name()).arg(radius).arg(ModernUi::soft(a, 0.08).name(), css);
+            } else if (v == QLatin1String("text")) {
+                fg = a.darker(110);
+                rules = QStringLiteral("QPushButton { background: transparent; color: %1; border: 1px solid transparent; border-radius: %2px; padding: 5px 10px; font-weight: 600; %4 }"
+                                       "QPushButton:hover { background: %3; } QPushButton:disabled { color: #98A2B3; }")
+                            .arg(fg.name()).arg(radius).arg(ModernUi::soft(a, 0.1).name(), css);
+            }
+            if (!rules.isEmpty()) {
+                QColor uc(PROP("textColor").toString());
+                if (uc.isValid()) fg = uc;
+                if (PROP("fontSize").toInt() > 0) rules.replace(QStringLiteral("font-weight: 600;"), QStringLiteral("font-weight: 600; font-size: %1pt;").arg(PROP("fontSize").toInt()));
+                css = rules;
+            }
+            const QString icon = PROP("icon").toString().trimmed();
+            if (!icon.isEmpty() && !IconSet::path(icon).isEmpty()) {
+                b->setIcon(IconSet::buttonIcon(icon, fg.isValid() ? fg : QColor(0x1D, 0x24, 0x33)));
+                b->setIconSize(QSize(22, 16));
+            } else {
+                b->setIcon(QIcon());
+            }
+        }
     } else if (t == QLatin1String("LineEdit") || t == QLatin1String("SearchBox")) {
         QLineEdit *e = static_cast<QLineEdit *>(w);
         e->setText(PROP("text").toString());
         e->setPlaceholderText(PROP("placeholder").toString());
         e->setReadOnly(PROP("readOnly").toBool());
         e->setEchoMode(PROP("password").toBool() ? QLineEdit::Password : QLineEdit::Normal);
-        if (t == QLatin1String("SearchBox")) e->setClearButtonEnabled(true);
+        if (t == QLatin1String("SearchBox")) {
+            e->setClearButtonEnabled(true);
+            if (!e->property("sgabSearchIcon").toBool()) {
+                e->setProperty("sgabSearchIcon", true);
+                e->addAction(IconSet::icon(QStringLiteral("search"), QColor(0x8A, 0x94, 0xA6)), QLineEdit::LeadingPosition);
+            }
+            if (PROP("rounded").toBool())
+                css = QStringLiteral("QLineEdit { border-radius: %1px; padding-left: 4px; %2 }").arg(qMax(6, item.geometry.height() / 2)).arg(css);
+        }
     } else if (t == QLatin1String("TextEdit")) {
         QPlainTextEdit *e = static_cast<QPlainTextEdit *>(w);
         e->setPlainText(PROP("text").toString());
@@ -485,6 +542,8 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         ToggleSwitch *ts = static_cast<ToggleSwitch *>(w);
         ts->setText(PROP("text").toString());
         ts->setChecked(PROP("checked").toBool());
+        QColor ac(PROP("accent").toString());
+        ts->setAccent(ac.isValid() ? ac : QColor(0x2F, 0x6B, 0xED));
     } else if (t == QLatin1String("FilePicker")) {
         FilePicker *fp = static_cast<FilePicker *>(w);
         fp->setPath(PROP("text").toString());
@@ -513,6 +572,7 @@ namespace WidgetAdapter {
 
 QVariant value(QWidget *w)
 {
+    { QVariant mv; if (ModernFactory::value(w, &mv)) return mv; }
     const QString t = WidgetFactory::typeOf(w);
     if (QLineEdit *e = qobject_cast<QLineEdit *>(w)) return e->text();
     if (QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(w)) return e->toPlainText();
@@ -543,6 +603,7 @@ QVariant value(QWidget *w)
 
 void setValue(QWidget *w, const QVariant &v)
 {
+    if (ModernFactory::setValue(w, v)) return;
     if (QLineEdit *e = qobject_cast<QLineEdit *>(w)) { e->setText(v.isNull() ? QString() : v.toString()); return; }
     if (QPlainTextEdit *e = qobject_cast<QPlainTextEdit *>(w)) {
         if (WidgetFactory::typeOf(w) == QLatin1String("Console")) e->appendPlainText(v.toString());
@@ -606,6 +667,7 @@ void setValue(QWidget *w, const QVariant &v)
 
 QString text(QWidget *w)
 {
+    { QString mt; if (ModernFactory::text(w, &mt)) return mt; }
     if (HyperlinkLabel *h = qobject_cast<HyperlinkLabel *>(w)) return h->linkText();
     if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) return g->title();
     if (qobject_cast<FilePicker *>(w) || qobject_cast<SpreadsheetWidget *>(w) || qobject_cast<TreeViewWidget *>(w)
@@ -625,6 +687,7 @@ QString text(QWidget *w)
 
 void setText(QWidget *w, const QString &t)
 {
+    if (ModernFactory::setText(w, t)) return;
     if (HyperlinkLabel *h = qobject_cast<HyperlinkLabel *>(w)) { h->setLink(t, h->url()); return; }
     if (GaugeWidget *g = qobject_cast<GaugeWidget *>(w)) { g->setTitle(t); return; }
     if (QLabel *l = qobject_cast<QLabel *>(w)) { l->setText(t); return; }
@@ -640,6 +703,7 @@ void setText(QWidget *w, const QString &t)
 QVariantList items(QWidget *w)
 {
     QVariantList out;
+    if (ModernFactory::items(w, &out)) return out;
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) for (int i = 0; i < c->count(); ++i) out << c->itemText(i);
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) for (int i = 0; i < l->count(); ++i) out << l->item(i)->text();
     else if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) foreach (const QString &n, sw->sheetNames()) out << n;
@@ -659,6 +723,7 @@ QVariantList items(QWidget *w)
 
 void setItems(QWidget *w, const QVariantList &items)
 {
+    if (ModernFactory::setItems(w, items)) return;
     QStringList s;
     foreach (const QVariant &v, items) s << v.toString();
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) {
@@ -681,6 +746,7 @@ void setItems(QWidget *w, const QVariantList &items)
 
 void addItem(QWidget *w, const QVariant &item)
 {
+    { QVariantList cur; if (ModernFactory::items(w, &cur)) { cur << item; ModernFactory::setItems(w, cur); return; } }
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) c->addItem(item.toString());
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) l->addItem(item.toString());
     else if (TreeViewWidget *tv = qobject_cast<TreeViewWidget *>(w)) {
@@ -694,6 +760,7 @@ void addItem(QWidget *w, const QVariant &item)
 
 void clear(QWidget *w)
 {
+    { QVariantList cur; if (ModernFactory::items(w, &cur)) { ModernFactory::setItems(w, QVariantList()); return; } }
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) c->clear();
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) l->clear();
     else if (QTreeWidget *tw = qobject_cast<QTreeWidget *>(w)) tw->clear();
@@ -707,6 +774,7 @@ void clear(QWidget *w)
 
 int currentIndex(QWidget *w)
 {
+    { int mi = -1; if (ModernFactory::currentIndex(w, &mi)) return mi; }
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) return c->currentIndex();
     if (QListWidget *l = qobject_cast<QListWidget *>(w)) return l->currentRow();
     if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) return sw->currentSheet();
@@ -716,6 +784,7 @@ int currentIndex(QWidget *w)
 
 void setCurrentIndex(QWidget *w, int i)
 {
+    if (ModernFactory::setCurrentIndex(w, i)) return;
     if (QComboBox *c = qobject_cast<QComboBox *>(w)) c->setCurrentIndex(i);
     else if (QListWidget *l = qobject_cast<QListWidget *>(w)) l->setCurrentRow(i);
     else if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w)) sw->setCurrentSheet(i);

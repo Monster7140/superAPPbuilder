@@ -88,6 +88,7 @@ signals:
 private:
     void buildForms();
     void connectEvents(QWidget *w, const WidgetItem &item);
+    void connectModernEvents(QWidget *w, const QString &name);
     void dispatch(const QString &widget, const QString &event, const QVariantList &args = QVariantList());
     void runBuiltinAction(QWidget *w, const WidgetItem &item);
 

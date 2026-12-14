@@ -124,7 +124,8 @@ protected:
                 p.drawRect(it.geometry.adjusted(0, 0, -1, -1));
             }
         }
-        const QColor accent(0x2E, 0x86, 0xDE);
+        const QColor accent(0x2F, 0x6B, 0xED);
+        p.setRenderHint(QPainter::Antialiasing);
         for (int i = 0; i < m_c->m_selection.size(); ++i) {
             int idx = f->indexOf(m_c->m_selection.at(i));
             if (idx < 0) continue;
@@ -135,9 +136,9 @@ protected:
             p.drawRect(r.adjusted(-1, -1, 0, 0));
             for (int h = 0; h < 8; ++h) {
                 QRect hr = DesignerCanvas::handleRect(r, h);
-                p.setBrush(i == 0 ? accent : QColor(Qt::white));
-                p.setPen(i == 0 ? QColor(Qt::white) : accent);
-                p.drawRect(hr);
+                p.setBrush(QColor(Qt::white));
+                p.setPen(QPen(accent, i == 0 ? 1.6 : 1));
+                p.drawRoundedRect(QRectF(hr).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
             }
             if (i == 0) {
                 QString tag = QStringLiteral("%1  %2,%3  %4x%5").arg(it.name).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
@@ -147,16 +148,17 @@ protected:
                 QFontMetrics fm(fnt);
                 QRect tr(r.left(), r.top() - fm.height() - 4, fm.boundingRect(tag).width() + 10, fm.height() + 2);
                 if (tr.top() < 0) tr.moveTop(r.bottom() + 4);
+                tr.adjust(0, -1, 4, 1);
                 p.setPen(Qt::NoPen);
                 p.setBrush(accent);
-                p.drawRect(tr);
+                p.drawRoundedRect(QRectF(tr), 4, 4);
                 p.setPen(Qt::white);
                 p.drawText(tr, Qt::AlignCenter, tag);
             }
         }
         if (m_c->m_mode == DesignerCanvas::Rubber) {
             p.setPen(QPen(accent, 1, Qt::DashLine));
-            p.setBrush(QColor(0x2E, 0x86, 0xDE, 30));
+            p.setBrush(QColor(0x2F, 0x6B, 0xED, 30));
             p.drawRect(m_c->m_rubber.normalized());
         }
     }
@@ -173,16 +175,41 @@ QRect DesignerPage::grip() const
 void DesignerPage::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
     QRect s = m_c->m_surface->geometry();
-    // drop shadow + form caption
-    p.fillRect(s.adjusted(3, 3, 3, 3), QColor(0, 0, 0, 40));
+    // dotted canvas, soft layered shadow under the form, and a caption chip
+    QColor dot = Theme::color(QStringLiteral("muted"));
+    dot.setAlpha(Theme::isDark() ? 38 : 46);
+    p.setPen(QPen(dot, 1.4, Qt::SolidLine, Qt::RoundCap));
+    for (int x = 12; x < width(); x += 20)
+        for (int y = 12; y < height(); y += 20) p.drawPoint(x, y);
+    p.setPen(Qt::NoPen);
+    for (int i = 10; i >= 1; --i) {
+        p.setBrush(QColor(15, 23, 42, Theme::isDark() ? 22 / i + 4 : 14 / i + 2));
+        p.drawRoundedRect(QRectF(s).adjusted(-i * 0.8, -i * 0.4 + 2, i * 0.8, i * 1.1 + 2), 4 + i, 4 + i);
+    }
     FormModel *f = m_c->form();
-    p.setPen(Theme::color(QStringLiteral("muted")));
-    p.drawText(QRect(s.left(), 2, s.width(), kMargin - 4), Qt::AlignLeft | Qt::AlignVCenter,
-               f ? QStringLiteral("%1  -  %2  (%3 x %4)").arg(f->name, f->title).arg(f->width).arg(f->height) : QString());
+    if (f) {
+        QFont bf = font();
+        bf.setBold(true);
+        QFontMetrics bfm(bf), fm(font());
+        const QString name = f->title.isEmpty() || f->title == f->name ? f->name : QStringLiteral("%1  ·  %2").arg(f->name, f->title);
+        const QString size = QStringLiteral("%1 × %2").arg(f->width).arg(f->height);
+        int w = bfm.boundingRect(name).width() + fm.boundingRect(size).width() + 34;
+        QRectF chip(s.left(), 3, w, kMargin - 7);
+        p.setBrush(Theme::color(QStringLiteral("surface")));
+        p.setPen(QPen(Theme::color(QStringLiteral("border")), 1));
+        p.drawRoundedRect(chip, chip.height() / 2, chip.height() / 2);
+        p.setFont(bf);
+        p.setPen(Theme::color(QStringLiteral("text")));
+        p.drawText(chip.adjusted(11, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, name);
+        p.setFont(font());
+        p.setPen(Theme::color(QStringLiteral("muted")));
+        p.drawText(chip.adjusted(0, 0, -11, 0), Qt::AlignRight | Qt::AlignVCenter, size);
+    }
     p.setBrush(Theme::color(QStringLiteral("accent")));
-    p.setPen(Qt::white);
-    p.drawRect(grip());
+    p.setPen(QPen(Qt::white, 1.5));
+    p.drawRoundedRect(QRectF(grip()).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
 }
 
 void DesignerPage::mousePressEvent(QMouseEvent *e)

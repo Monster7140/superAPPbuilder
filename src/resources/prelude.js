@@ -321,6 +321,16 @@ function CreateObject(name) {
     def('ToString', function () { return String(this); });
     def('repeat', function (n) { var s = ''; for (var i = 0; i < n; i++) s += this; return s; });
 })();
+// 1234567.891.toLocaleString() -> "1,234,567.891" on every PC (the same as the converted VBA/C#/Python code)
+Object.defineProperty(Number.prototype, 'toLocaleString', { value: function () {
+    var n = Number(this);
+    if (!isFinite(n) || Math.abs(n) >= 1e21) return String(n);
+    var r = Math.round(Math.abs(n) * 1000) / 1000, parts = String(r).split('.');
+    var d = parts[0], out = '';
+    while (d.length > 3) { out = ',' + d.slice(-3) + out; d = d.slice(0, -3); }
+    out = d + out;
+    return (n < 0 && r !== 0 ? '-' : '') + out + (parts.length > 1 ? '.' + parts[1] : '');
+}, enumerable: false, writable: true, configurable: true });
 Object.defineProperty(Number.prototype, 'ToString', { value: function (spec) { return __numfmt(Number(this), spec); }, enumerable: false });
 Object.defineProperty(Boolean.prototype, 'ToString', { value: function () { return this ? 'True' : 'False'; }, enumerable: false });
 if (!Date.now) Date.now = function () { return new Date().getTime(); };
@@ -866,6 +876,27 @@ function __activeWorksheet() {
     g.Application = { Run: function (n) { return app.runMacro(n); }, ScreenUpdating: true, DisplayAlerts: true, EnableEvents: true, Calculation: 0,
                       Worksheets: Worksheets, Sheets: Worksheets, ThisWorkbook: wb, ActiveWorkbook: wb };
     Object.defineProperty(g.Application, 'ActiveSheet', { get: __activeWorksheet });
+    // Excel worksheet functions used from VBA: Application.Max(1, x), WorksheetFunction.Sum(a, b)
+    function __nums(args) {
+        var out = [];
+        for (var i = 0; i < args.length; i++) {
+            var a = args[i];
+            if (a && typeof a === 'object' && typeof a.length === 'number') { for (var j = 0; j < a.length; j++) if (a[j] !== '' && a[j] !== null && !isNaN(Number(a[j]))) out.push(Number(a[j])); }
+            else if (a !== '' && a !== null && a !== undefined && !isNaN(Number(a))) out.push(Number(a));
+        }
+        return out;
+    }
+    var wf = {
+        Max: function () { var n = __nums(arguments); return n.length ? Math.max.apply(null, n) : 0; },
+        Min: function () { var n = __nums(arguments); return n.length ? Math.min.apply(null, n) : 0; },
+        Sum: function () { return __nums(arguments).reduce(function (a, b) { return a + b; }, 0); },
+        Average: function () { var n = __nums(arguments); return n.length ? n.reduce(function (a, b) { return a + b; }, 0) / n.length : 0; },
+        Count: function () { return __nums(arguments).length; },
+        Round: function (x, d) { var f = Math.pow(10, d || 0); return Math.round(Number(x) * f) / f; }
+    };
+    for (var k in wf) g.Application[k] = wf[k];
+    g.WorksheetFunction = wf;
+    g.Application.WorksheetFunction = wf;
 })(this);
 function Range(a, b) { return __activeWorksheet().Range(a, b); }
 function Cells(r, c) { return __activeWorksheet().Cells(r, c); }

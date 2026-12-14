@@ -50,6 +50,8 @@ set(CORE_SOURCES
   src/core/appspec.cpp
   src/core/appdesigner.cpp
   src/core/theme.cpp
+  src/core/iconset.cpp
+  src/core/modernwidgets.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )

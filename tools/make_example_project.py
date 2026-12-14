@@ -26,12 +26,12 @@ dashboard = {
         W("KpiCard", "kpiMissing", 864, 84, 292, 92, title="Orders without sales rep", bindQuery="SELECT COUNT(*) FROM Sales WHERE Sales_Rep IS NULL OR Sales_Rep = ''", accent="#E67E22"),
 
         W("Label", "lblRegion", 24, 196, 60, 28, text="Region"),
-        W("ComboBox", "cboRegion", 84, 196, 160, 28, items=["(All)"]),
-        W("SearchBox", "txtSearch", 260, 196, 220, 28, placeholder="Search product, rep...", targetGrid="gridSales"),
-        W("Button", "btnTopProducts", 496, 196, 160, 28, text="Top 5 products", toolTip="Lists the 5 best-selling products and charts them. Code: Python module TopProducts"),
-        W("Button", "btnCheckData", 664, 196, 160, 28, text="Check && fix data", toolTip="Finds missing sales reps, inconsistent region names and invalid amounts, and offers to fix them. Code: VBA module DataQuality"),
-        W("Button", "btnTargets", 832, 196, 160, 28, text="Revenue vs target", toolTip="Compares each region's revenue with its yearly target. Code: C# module Targets"),
-        W("Button", "btnInsights", 1000, 196, 156, 28, text="Insights && tips", toolTip="Shows automatic findings and recommendations about the data. Code: C++ module Insights"),
+        W("ComboBox", "cboRegion", 84, 196, 130, 28, items=["(All)"]),
+        W("SearchBox", "txtSearch", 226, 196, 170, 28, placeholder="Search product, rep...", targetGrid="gridSales"),
+        W("Button", "btnTopProducts", 408, 196, 180, 28, text="Top 5 products", variant="secondary", icon="trophy", toolTip="Lists the 5 best-selling products and charts them. Code: Python module TopProducts"),
+        W("Button", "btnCheckData", 596, 196, 180, 28, text="Check && fix data", variant="secondary", icon="shield-check", toolTip="Finds missing sales reps, inconsistent region names and invalid amounts, and offers to fix them. Code: VBA module DataQuality"),
+        W("Button", "btnTargets", 784, 196, 190, 28, text="Revenue vs target", variant="secondary", icon="target", toolTip="Compares each region's revenue with its yearly target. Code: C# module Targets"),
+        W("Button", "btnInsights", 982, 196, 174, 28, text="Insights && tips", variant="secondary", icon="lightbulb", toolTip="Shows automatic findings and recommendations about the data. Code: C++ module Insights"),
 
         W("DataGrid", "gridSales", 24, 236, 660, 330, bindTable="Sales", editable=True, alternatingRows=True, sortable=True),
         W("Chart", "chartRegion", 700, 236, 456, 330, chartType="bar", title="Revenue by region",
@@ -319,11 +319,142 @@ insights = {
     ],
 }
 
+# ---- Team: the modern widgets (app bar, tabs, cards, card list, avatar, rating, badge, steps, chips, ring, timeline, alert)
+REPS_SQL = ("SELECT COALESCE(NULLIF(Sales_Rep, ''), '(no sales rep)'), COUNT(*) || ' orders in ' || COUNT(DISTINCT LOWER(Region)) || ' regions', "
+            "ROUND(SUM(Amount)) FROM Sales GROUP BY 1 ORDER BY SUM(Amount) DESC")
+team = {
+    "name": "Team", "title": "Sales team", "width": 1180, "height": 760, "background": "#F4F6FA",
+    "widgets": [
+        W("AppBar", "barTeam", 0, 0, 1180, 68, title="Sales team", subtitle="Who sells what, where - click a person to see the details",
+          icon="users", actions=["|refresh-cw", "Team report|file-text"], barStyle="gradient", accent="#1E3A8A"),
+        W("TabBar", "tabRegion", 24, 86, 430, 38, items=["All", "North", "South", "East", "West"], tabStyle="segmented"),
+        W("Breadcrumb", "crumbTeam", 476, 93, 300, 24, items=["Sales Manager", "Team", "All regions"]),
+        W("Tags", "tagsCategory", 780, 89, 376, 32, items=["Furniture", "Electronics", "Office"], selectable="multi",
+          selected=["Furniture", "Electronics", "Office"], chipStyle="outline", toolTip="Categories counted in the chart and the ring"),
+
+        W("Card", "cardPeople", 24, 140, 360, 486, title="People", subtitle="Ranked by revenue", icon="trophy", elevation=1),
+        W("CardList", "listReps", 32, 216, 344, 400, bindQuery=REPS_SQL, leading="avatar", rowHeight=62, prefix="$"),
+
+        W("Card", "cardRep", 400, 140, 380, 300, title="", subtitle="", elevation=1),
+        W("Avatar", "avRep", 420, 160, 260, 52, text="Diana", subtitle="Sales rep", showName=True, status="online"),
+        W("Badge", "badgeRep", 620, 172, 142, 26, text="Top performer", variant="success", alignment="right"),
+        W("Label", "lblRepScore", 420, 230, 120, 22, text="Customer rating", textColor="#667185"),
+        W("Rating", "rateRep", 420, 252, 170, 30, value=4.5, allowHalf=True, showValue=True, readOnly=True),
+        W("ProgressRing", "ringRep", 640, 220, 120, 120, value=21.4, title="of team", showPercent=False, suffix="%", decimals=1, accent="#7C3AED", thickness=11),
+        W("Label", "lblRepPipeline", 420, 300, 200, 22, text="Biggest open deal", textColor="#667185"),
+        W("Steps", "stepsDeal", 412, 330, 360, 60, items=["Lead", "Offer", "Won", "Delivered"], current=2, clickable=True),
+        W("Button", "btnRepOrders", 420, 396, 160, 32, text="Show orders", variant="primary", icon="list"),
+        W("Button", "btnRepMail", 590, 396, 170, 32, text="Copy summary", variant="outline", icon="copy"),
+
+        W("Chart", "chartRep", 796, 142, 360, 296, chartType="hbar", title="Revenue by category",
+          bindQuery="SELECT Category, SUM(Amount) FROM Sales WHERE Sales_Rep = 'Diana' GROUP BY Category ORDER BY 2 DESC"),
+
+        W("Card", "cardRecent", 400, 456, 380, 170, title="Latest orders", subtitle="", icon="clock", elevation=1),
+        W("Timeline", "tlRecent", 420, 506, 344, 112,
+          bindQuery="SELECT Product || '  $' || CAST(ROUND(Amount) AS INTEGER), Date, Region || ' - ' || Category FROM Sales WHERE Sales_Rep = 'Diana' ORDER BY Date DESC LIMIT 2"),
+        W("Card", "cardTarget", 796, 456, 360, 170, title="Yearly target", subtitle="", icon="target", elevation=1),
+        W("ProgressRing", "ringTeam", 990, 476, 140, 140, title="of target", showPercent=False, suffix="%", decimals=0, maximum=100.0, thickness=12,
+          bindQuery="SELECT ROUND(100.0 * (SELECT SUM(Amount) FROM Sales) / (SELECT SUM(Q1 + Q2 + Q3 + Q4) FROM Targets), 1)"),
+        W("Label", "lblTeamTotal", 816, 520, 170, 50, text="", fontSize=16, bold=True, textColor="#1D2433",
+          bindQuery="SELECT CAST(ROUND(SUM(Amount)) AS INTEGER) FROM Sales", format="$ {0}"),
+        W("Label", "lblTeamTotalHint", 816, 566, 170, 40, text="sold so far this year", textColor="#667185", wordWrap=True),
+
+        W("Alert", "alertNoRep", 24, 642, 1132, 56, title="7 orders have no sales rep",
+          text="Open the Dashboard and click 'Check & fix data' to assign them, or close this message.", variant="warning", closable=True),
+        W("Accordion", "accHelp", 24, 706, 1132, 44, visible=False, items=["How it works|The list, cards and charts are normal widgets bound to SQL queries; the module Team (JavaScript) reacts to clicks."]),
+    ],
+}
+
+team_js = r"""// Team module (JavaScript): the modern widgets reacting to each other.
+// The list, chart, rings and timeline are bound to SQL queries; clicks change the queries.
+
+function Team_load() {
+    showRep('Diana');
+}
+
+function regionWhere(prefix) {
+    var region = tabRegion.text;
+    if (region == '' || region == 'All') return '';
+    return prefix + "LOWER(Region) = '" + region.toLowerCase() + "'";
+}
+
+function categoryWhere(prefix) {
+    var cats = tagsCategory.selected;
+    if (!cats) return prefix + '1 = 0';
+    var parts = String(cats).split(', ');
+    for (var i = 0; i < parts.length; i++) parts[i] = "'" + parts[i].replace(/'/g, "''") + "'";
+    return prefix + 'Category IN (' + parts.join(', ') + ')';
+}
+
+function tabRegion_changed(region, index) {
+    crumbTeam.items = ['Sales Manager', 'Team', region == 'All' ? 'All regions' : region];
+    listReps.set('bindQuery', "SELECT COALESCE(NULLIF(Sales_Rep, ''), '(no sales rep)'), COUNT(*) || ' orders in ' || COUNT(DISTINCT LOWER(Region)) || ' regions', " +
+                 "ROUND(SUM(Amount)) FROM Sales" + regionWhere(' WHERE ') + " GROUP BY 1 ORDER BY SUM(Amount) DESC");
+    showRep(avRep.text);
+}
+
+function tagsCategory_changed(value) {
+    showRep(avRep.text);
+}
+
+function listReps_selected(title, index, row) {
+    showRep(title);
+}
+
+function showRep(rep) {
+    var who = rep == '(no sales rep)' ? "(Sales_Rep IS NULL OR Sales_Rep = '')" : "Sales_Rep = '" + String(rep).replace(/'/g, "''") + "'";
+    var where = ' WHERE ' + who + regionWhere(' AND ') + categoryWhere(' AND ');
+    var orders = db.scalar('SELECT COUNT(*) FROM Sales' + where) || 0;
+    var total = db.scalar('SELECT SUM(Amount) FROM Sales' + where) || 0;
+    var team = db.scalar('SELECT SUM(Amount) FROM Sales WHERE 1 = 1' + regionWhere(' AND ') + categoryWhere(' AND ')) || 0;
+    avRep.text = rep;
+    avRep.subtitle = orders + ' orders, $' + Math.round(total).toLocaleString();
+    var stars = Math.round(total / 30000 * 2) / 2;
+    if (stars < 1) stars = 1;
+    if (stars > 5) stars = 5;
+    rateRep.value = stars;
+    ringRep.value = team > 0 ? Math.round(1000 * total / team) / 10 : 0;
+    var top = total >= 120000;
+    badgeRep.text = orders == 0 ? 'No orders' : top ? 'Top performer' : total >= 100000 ? 'On track' : 'Needs a push';
+    badgeRep.variant = orders == 0 ? 'neutral' : top ? 'success' : total >= 100000 ? 'info' : 'warning';
+    stepsDeal.value = top ? 3 : total >= 100000 ? 2 : 1;
+    chartRep.set('bindQuery', 'SELECT Category, SUM(Amount) FROM Sales' + where + ' GROUP BY Category ORDER BY 2 DESC');
+    chartRep.title = 'Revenue by category - ' + rep;
+    tlRecent.set('bindQuery', "SELECT Product || '  $' || CAST(ROUND(Amount) AS INTEGER), Date, Region || ' - ' || Category FROM Sales" + where + ' ORDER BY Date DESC LIMIT 2');
+}
+
+function barTeam_action(action) {
+    if (action == 'Team report') {
+        report.clear();
+        report.title('Sales team');
+        report.table("SELECT COALESCE(NULLIF(Sales_Rep, ''), '(none)') AS Rep, COUNT(*) AS Orders, ROUND(SUM(Amount), 2) AS Revenue FROM Sales GROUP BY 1 ORDER BY 3 DESC", 'Revenue per person');
+        report.chart("SELECT COALESCE(NULLIF(Sales_Rep, ''), '(none)'), SUM(Amount) FROM Sales GROUP BY 1 ORDER BY 2 DESC", 'bar', 'Revenue per person');
+        report.show();
+    } else {
+        app.refresh();
+        showRep(avRep.text);
+    }
+}
+
+function btnRepOrders_clicked() {
+    app.showForm('Editor');
+    gridEditor.setFilter("Sales_Rep = '" + String(avRep.text).replace(/'/g, "''") + "'");
+}
+
+function btnRepMail_clicked() {
+    app.message(avRep.text + ': ' + avRep.subtitle + '. Rating ' + rateRep.value + ' of 5, ' + ringRep.value + '% of the team revenue. ' + badgeRep.text + '.', 'Summary');
+}
+
+function alertNoRep_closed() {
+    print('Alert closed');
+}
+"""
+
 project = {
     "format": "sgab-project", "formatVersion": 1,
     "name": "Sales Manager", "version": "1.0", "author": "Super GUI App Builder example",
     "database": "sales_manager.db", "startForm": "Dashboard", "showFormTabs": True, "showConsole": False,
-    "forms": [dashboard, editor, reports, sheets, insights],
+    "forms": [dashboard, team, editor, reports, sheets, insights],
     "scripts": [
         {"name": "Main", "language": "javascript", "code": js},
         {"name": "TopProducts", "language": "python", "code": py},
@@ -332,6 +463,7 @@ project = {
         {"name": "Editor", "language": "java", "code": java},
         {"name": "Insights", "language": "cpp", "code": cpp},
         {"name": "SheetMacros", "language": "vba", "code": macros},
+        {"name": "Team", "language": "javascript", "code": team_js},
     ],
 }
 

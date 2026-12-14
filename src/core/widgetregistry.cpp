@@ -1,4 +1,5 @@
 #include "widgetregistry.h"
+#include "iconset.h"
 #include <QPainter>
 #include <QPixmap>
 
@@ -70,6 +71,131 @@ WidgetType T(const char *id, const char *name, const char *cat, const char *glyp
     return t;
 }
 
+
+// Modern UI widgets (modernwidgets.h): chips, badges, cards, avatars, rating, steps, tabs...
+QList<WidgetType> modernTypes()
+{
+    const char *display = "Display";
+    const char *nav = "Navigation";
+    const char *in = "Input";
+    const char *layout = "Layout";
+    const char *data = "Data";
+    const QStringList variants = QStringList() << "primary" << "success" << "warning" << "danger" << "info" << "neutral" << "purple" << "pink";
+    const QStringList align = QStringList() << "left" << "center" << "right";
+    QList<PropDef> items = QList<PropDef>()
+        << P("itemsTable", "table", QString(), "Data binding", "Fill with DISTINCT values of a column")
+        << P("itemsColumn", "column", QString(), "Data binding")
+        << P("itemsQuery", "sql", QString(), "Data binding", "Or fill from the first column of a query");
+    QList<WidgetType> t;
+    t << T("Tags", "Tags / Chips", display, "#", "Rounded tags; can be selected like filter chips, removed, or added by typing", QSize(300, 32),
+           QList<PropDef>() << P("items", "list", QStringList() << "Design" << "Sales" << "Urgent")
+                            << E("selectable", QStringList() << "none" << "single" << "multi", "none", "Properties", "single / multi = filter chips the user can select")
+                            << P("selected", "list", QStringList(), "Properties", "Chips selected at start")
+                            << P("removable", "bool", false, "Properties", "Show an x on each chip")
+                            << P("editable", "bool", false, "Properties", "Show a box to add tags (Enter)")
+                            << P("placeholder", "string", QStringLiteral("Add tag..."))
+                            << E("chipStyle", QStringList() << "soft" << "outline" << "filled", "soft")
+                            << P("accent", "color", QStringLiteral("#2F6BED")) << items << bindField(),
+           QStringList() << "changed" << "clicked" << "removed" << "added")
+      << T("Badge", "Badge", display, "●", "Small status pill such as Paid, Overdue or 3 new; can show a query value", QSize(90, 24),
+           QList<PropDef>() << P("text", "string", QStringLiteral("New"))
+                            << E("variant", variants, "primary")
+                            << E("badgeStyle", QStringList() << "soft" << "filled" << "outline" << "dot", "soft")
+                            << P("icon", "icon", QString()) << E("alignment", align, "left")
+                            << P("accent", "color", QString(), "Properties", "Overrides the variant colour")
+                            << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value")
+                            << P("format", "string", QStringLiteral("{0}"), "Data binding", "{0} is replaced by the value"),
+           QStringList() << "clicked")
+      << T("Avatar", "Avatar", display, "◯", "Round picture or initials of a person, with an optional online status", QSize(48, 48),
+           QList<PropDef>() << P("text", "string", QStringLiteral("Alex Morgan"), "Properties", "Name; its initials are shown when there is no image")
+                            << P("subtitle", "string", QString(), "Properties", "Shown under the name when showName is on")
+                            << P("imagePath", "file", QString()) << E("shape", QStringList() << "circle" << "rounded" << "square", "circle")
+                            << E("status", QStringList() << "none" << "online" << "away" << "busy" << "offline", "none")
+                            << P("showName", "bool", false, "Properties", "Show the name next to the picture (make the widget wider)")
+                            << P("accent", "color", QString(), "Properties", "Empty = a colour chosen from the name")
+                            << bindField(),
+           QStringList() << "clicked")
+      << T("Icon", "Icon", display, "✦", "A line icon from the built-in set of 400 (Lucide), any colour and size", QSize(32, 32),
+           QList<PropDef>() << P("icon", "icon", QStringLiteral("star")) << P("accent", "color", QStringLiteral("#2F6BED"), "Properties", "Icon colour")
+                            << E("tile", QStringList() << "none" << "soft" << "solid" << "circle", "none", "Properties", "Draw the icon on a tinted tile")
+                            << P("strokeWidth", "double", 2.0),
+           QStringList() << "clicked")
+      << T("Alert", "Alert", display, "!", "Message box for info, success, warning or error, optionally closable", QSize(360, 64),
+           QList<PropDef>() << P("title", "string", QStringLiteral("Heads up")) << P("text", "text", QStringLiteral("Something worth knowing."))
+                            << E("variant", QStringList() << "info" << "success" << "warning" << "danger" << "primary" << "neutral", "info")
+                            << E("alertStyle", QStringList() << "soft" << "filled" << "outline" << "accentBar", "soft")
+                            << P("closable", "bool", false) << P("icon", "icon", QString(), "Properties", "Empty = icon of the variant"),
+           QStringList() << "clicked" << "closed")
+      << T("ProgressRing", "Progress Ring", display, "◕", "Circular progress with the value in the middle; can show a query value", QSize(120, 120),
+           QList<PropDef>() << P("value", "double", 65.0) << P("minimum", "double", 0.0) << P("maximum", "double", 100.0)
+                            << P("title", "string", QString()) << P("showPercent", "bool", true, "Properties", "Show % of the range; off = the value itself")
+                            << P("suffix", "string", QString()) << P("decimals", "int", 0) << P("thickness", "int", 10)
+                            << P("accent", "color", QStringLiteral("#2F6BED"))
+                            << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value"),
+           QStringList() << "clicked")
+      << T("Spinner", "Busy Indicator", display, "◌", "Animated spinner shown while something is working", QSize(36, 36),
+           QList<PropDef>() << P("running", "bool", true) << P("text", "string", QString(), "Properties", "Optional text beside the spinner")
+                            << P("accent", "color", QStringLiteral("#2F6BED")),
+           QStringList())
+      << T("Timeline", "Timeline", display, "┆", "Vertical list of events: title, time and text; items or a query", QSize(300, 200),
+           QList<PropDef>() << P("items", "list", QStringList() << "Order placed|09:12|Order 1042 by Alex" << "Paid|09:20|Card payment" << "Shipped|14:05|DHL 7781")
+                            << P("accent", "color", QStringLiteral("#2F6BED"))
+                            << P("bindQuery", "sql", QString(), "Data binding", "Query returning title, time, text"),
+           QStringList() << "clicked")
+      << T("Card", "Card", layout, "▣", "Rounded surface with shadow, icon, title, subtitle and text; put widgets on top of it", QSize(280, 160),
+           QList<PropDef>() << P("title", "string", QStringLiteral("Card title")) << P("subtitle", "string", QStringLiteral("Subtitle"))
+                            << P("text", "text", QString(), "Properties", "Body text") << P("icon", "icon", QString())
+                            << P("elevation", "int", 1, "Properties", "Shadow depth 0-4") << P("radius", "int", 12)
+                            << E("headerStyle", QStringList() << "none" << "accentBar" << "tinted" << "banner", "none")
+                            << P("accent", "color", QStringLiteral("#2F6BED")),
+           QStringList() << "clicked")
+      << T("AppBar", "App Bar", nav, "▬", "Coloured page header with icon, title, subtitle and action buttons", QSize(720, 64),
+           QList<PropDef>() << P("title", "string", QStringLiteral("My App")) << P("subtitle", "string", QString())
+                            << P("icon", "icon", QStringLiteral("layout-dashboard"))
+                            << P("actions", "list", QStringList() << "|refresh-cw" << "New|plus", "Properties", "Buttons on the right: Text|icon (either may be empty)")
+                            << E("barStyle", QStringList() << "gradient" << "filled" << "light", "gradient")
+                            << P("radius", "int", 0) << P("accent", "color", QStringLiteral("#1E3A8A")),
+           QStringList() << "clicked" << "action")
+      << T("TabBar", "Tab Bar", nav, "⊟", "Tabs, pills or a segmented control; switch views, forms or filters", QSize(320, 36),
+           QList<PropDef>() << P("items", "list", QStringList() << "Overview" << "Orders" << "Customers") << P("current", "int", 0)
+                            << E("tabStyle", QStringList() << "underline" << "pills" << "segmented", "underline")
+                            << P("accent", "color", QStringLiteral("#2F6BED")) << items,
+           QStringList() << "changed")
+      << T("Steps", "Steps", nav, "①", "Progress through steps (wizard, order status): done, current and next", QSize(420, 60),
+           QList<PropDef>() << P("items", "list", QStringList() << "Cart" << "Details" << "Payment" << "Done") << P("current", "int", 1)
+                            << P("clickable", "bool", true) << E("orientation", QStringList() << "horizontal" << "vertical", "horizontal")
+                            << P("accent", "color", QStringLiteral("#2F6BED")),
+           QStringList() << "changed")
+      << T("Breadcrumb", "Breadcrumb", nav, "›", "Path such as Home > Sales > 2024; parts can be clicked", QSize(280, 24),
+           QList<PropDef>() << P("items", "list", QStringList() << "Home" << "Sales" << "2024")
+                            << E("separator", QStringList() << "chevron" << "slash" << "dot", "chevron")
+                            << P("accent", "color", QStringLiteral("#2F6BED")),
+           QStringList() << "clicked")
+      << T("Accordion", "Accordion", nav, "≡", "Collapsible sections; each item is Title|Text", QSize(320, 200),
+           QList<PropDef>() << P("items", "list", QStringList() << "What is this?|A section that opens when clicked." << "Shipping|Orders ship within 2 days." << "Returns|30 days, no questions asked.")
+                            << P("open", "int", 0, "Properties", "Section open at start (-1 = none)") << P("allowMultiple", "bool", false)
+                            << P("accent", "color", QStringLiteral("#2F6BED")),
+           QStringList() << "changed")
+      << T("Rating", "Rating", in, "★", "Stars (or hearts) the user clicks to rate; bindable to a column", QSize(150, 28),
+           QList<PropDef>() << P("value", "double", 4.0) << P("maximum", "int", 5) << P("readOnly", "bool", false)
+                            << P("allowHalf", "bool", false) << P("showValue", "bool", false)
+                            << E("shape", QStringList() << "star" << "heart" << "thumbs-up" << "circle" << "flame", "star")
+                            << P("accent", "color", QStringLiteral("#F59E0B")) << bindField(),
+           QStringList() << "changed")
+      << T("ColorPicker", "Color Picker", in, "◧", "Colour box that opens a colour chooser; value is #RRGGBB", QSize(150, 30),
+           QList<PropDef>() << P("value", "string", QStringLiteral("#2F6BED")) << P("showName", "bool", true) << bindField(),
+           QStringList() << "changed")
+      << T("CardList", "Card List", data, "☷", "Modern list of rows with avatar or icon, title, subtitle and value; items or a query", QSize(320, 240),
+           QList<PropDef>() << P("items", "list", QStringList() << "Alex Morgan|Sales lead, North|$12,400" << "Sam Lee|Account manager|$9,870" << "Kim Park|New customer|$4,150",
+                                 "Properties", "Title|Subtitle|Value|icon")
+                            << E("leading", QStringList() << "avatar" << "icon" << "number" << "none", "avatar")
+                            << P("rowHeight", "int", 60) << P("prefix", "string", QString(), "Properties", "Put before numeric values, e.g. $")
+                            << P("accent", "color", QStringLiteral("#2F6BED"))
+                            << P("bindQuery", "sql", QString(), "Data binding", "Query returning title, subtitle, value [, icon]"),
+           QStringList() << "selected");
+    return t;
+}
+
 } // namespace
 
 WidgetRegistry::WidgetRegistry()
@@ -94,7 +220,12 @@ WidgetRegistry::WidgetRegistry()
              QList<PropDef>() << P("text", "string", QStringLiteral("Button"))
                               << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "exportAll" << "runMacro" << "rebuildSheets" << "quit", "none",
                                    "Properties", "Built-in action run before the clicked event")
-                              << P("actionArg", "string", QString(), "Properties", "Form name for showForm, or macro (Sub) name for runMacro"),
+                              << P("actionArg", "string", QString(), "Properties", "Form name for showForm, or macro (Sub) name for runMacro")
+                              << E("variant", QStringList() << "default" << "primary" << "secondary" << "outline" << "text" << "success" << "danger" << "warning", "default",
+                                   "Properties", "Modern look: primary = filled accent, secondary = soft tint, outline, text (link-like)")
+                              << P("icon", "icon", QString(), "Properties", "Icon shown before the text (e.g. plus, save, trash, download)")
+                              << P("radius", "int", 8, "Properties", "Corner roundness in pixels (for the modern variants)")
+                              << P("accent", "color", QString(), "Properties", "Colour of the primary / secondary / outline variants (empty = blue)"),
              QStringList() << "clicked")
         << T("LineEdit", "Text Box", in, "ab", "Single-line text input", QSize(160, 28),
              QList<PropDef>() << P("text", "string", QString()) << P("placeholder", "string", QString())
@@ -186,6 +317,7 @@ WidgetRegistry::WidgetRegistry()
              QStringList() << "clicked")
         << T("SearchBox", "Search Box", data, "⌕", "Live filter for a Data Grid", QSize(200, 28),
              QList<PropDef>() << P("placeholder", "string", QStringLiteral("Search..."))
+                              << P("rounded", "bool", true, "Properties", "Pill-shaped box with a search icon")
                               << P("targetGrid", "widget", QString(), "Data binding", "Name of the Data Grid to filter")
                               << P("searchColumns", "string", QString(), "Data binding", "Comma-separated columns; empty = all text columns"),
              QStringList() << "changed")
@@ -257,7 +389,8 @@ WidgetRegistry::WidgetRegistry()
              QList<PropDef>() << P("value", "string", QString()) << P("format", "string", QStringLiteral("yyyy-MM-dd HH:mm")) << bindField(),
              QStringList() << "changed")
         << T("ToggleSwitch", "Toggle Switch", in, "◐●", "On/off switch", QSize(140, 26),
-             QList<PropDef>() << P("text", "string", QStringLiteral("On")) << P("checked", "bool", false) << bindField(),
+             QList<PropDef>() << P("text", "string", QStringLiteral("On")) << P("checked", "bool", false)
+                              << P("accent", "color", QStringLiteral("#2F6BED"), "Properties", "Colour of the switch when on") << bindField(),
              QStringList() << "changed")
         << T("FilePicker", "File Picker", in, "📂", "Path box with Browse button (files, many files, folder or save-as)", QSize(260, 28),
              QList<PropDef>() << P("text", "string", QString(), "Properties", "Path(s); several files are separated by ;")
@@ -269,6 +402,7 @@ WidgetRegistry::WidgetRegistry()
              QList<PropDef>() << P("text", "string", QStringLiteral("Open link")) << P("url", "string", QString())
                               << P("openUrl", "bool", true, "Properties", "Open the url when clicked (in addition to the clicked event)"),
              QStringList() << "clicked");
+    m_types << modernTypes();
 }
 
 const WidgetRegistry &WidgetRegistry::instance()
@@ -290,20 +424,55 @@ QStringList WidgetRegistry::categories() const
     return c;
 }
 
+QString WidgetRegistry::iconName(const QString &type)
+{
+    static const char *map[][2] = {
+        {"Label", "type"}, {"Button", "rectangle-horizontal"}, {"LineEdit", "text-cursor-input"}, {"TextEdit", "notebook-pen"},
+        {"SpinBox", "hash"}, {"DoubleSpinBox", "percent"}, {"CheckBox", "square-check"}, {"RadioButton", "circle-dot"},
+        {"ComboBox", "chevrons-up-down"}, {"ListBox", "list"}, {"DateEdit", "calendar-days"}, {"Calendar", "calendar"},
+        {"Slider", "sliders-horizontal"}, {"ProgressBar", "loader"}, {"GroupBox", "frame"}, {"Panel", "square-dashed-mouse-pointer"},
+        {"Line", "minus"}, {"Image", "image"}, {"DataGrid", "table"}, {"RecordNavigator", "arrow-left-right"},
+        {"Chart", "chart-column"}, {"KpiCard", "trending-up"}, {"SearchBox", "search"}, {"ExcelImport", "file-down"},
+        {"ExcelExport", "file-up"}, {"ReportButton", "file-text"}, {"ReportView", "book-open"}, {"Console", "square-terminal"},
+        {"Timer", "timer"}, {"Spreadsheet", "sheet"}, {"PivotTable", "table-properties"}, {"TreeView", "list-tree"},
+        {"Gauge", "gauge"}, {"LcdNumber", "binary"}, {"Dial", "circle-dashed"}, {"TimeEdit", "clock"},
+        {"DateTimeEdit", "calendar-clock"}, {"ToggleSwitch", "toggle-right"}, {"FilePicker", "folder-open"}, {"Hyperlink", "link"},
+        {"Tags", "tags"}, {"Badge", "badge-check"}, {"Avatar", "circle-user"}, {"Icon", "sparkle"}, {"Alert", "circle-exclamation-point"},
+        {"ProgressRing", "loader-circle"}, {"Spinner", "refresh-cw"}, {"Timeline", "milestone"}, {"Card", "id-card"},
+        {"AppBar", "panels-top-left"}, {"TabBar", "folders"}, {"Steps", "list-checks"}, {"Breadcrumb", "chevrons-right"},
+        {"Accordion", "rows-3"}, {"Rating", "star"}, {"ColorPicker", "palette"}, {"CardList", "layout-list"},
+        {"AiAssistant", "sparkles"}, {0, 0}};
+    for (int i = 0; map[i][0]; ++i) if (type == QLatin1String(map[i][0])) return QLatin1String(map[i][1]);
+    return QString();
+}
+
+QColor WidgetRegistry::categoryColor(const QString &category)
+{
+    if (category == QLatin1String("Data")) return QColor(0x2F, 0x6B, 0xED);
+    if (category.startsWith(QLatin1String("Excel"))) return QColor(0x16, 0x8A, 0x4A);
+    if (category == QLatin1String("Input")) return QColor(0x7C, 0x3A, 0xED);
+    if (category == QLatin1String("Layout")) return QColor(0x47, 0x55, 0x69);
+    if (category == QLatin1String("Display")) return QColor(0xDB, 0x27, 0x77);
+    if (category == QLatin1String("Navigation")) return QColor(0x08, 0x91, 0xB2);
+    if (category.startsWith(QLatin1String("AI"))) return QColor(0x8B, 0x5C, 0xF6);
+    return QColor(0xD9, 0x5D, 0x0F);
+}
+
 QIcon WidgetRegistry::icon(const WidgetType &t)
 {
+    QColor c = categoryColor(t.category);
+    const QString n = iconName(t.id);
+    if (!n.isEmpty() && IconSet::has(n)) return IconSet::tileIcon(n, c);
     QPixmap pm(32, 32);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
-    QColor c = t.category == QLatin1String("Data") ? QColor("#2E86DE")
-             : t.category.startsWith(QLatin1String("Excel")) ? QColor("#1E8449")
-             : t.category == QLatin1String("Input") ? QColor("#8E44AD")
-             : t.category == QLatin1String("Layout") ? QColor("#7F8C8D") : QColor("#D35400");
+    QColor bg = c;
+    bg.setAlphaF(0.14);
     p.setPen(Qt::NoPen);
-    p.setBrush(c);
-    p.drawRoundedRect(QRectF(1, 1, 30, 30), 6, 6);
-    p.setPen(Qt::white);
+    p.setBrush(bg);
+    p.drawRoundedRect(QRectF(1, 1, 30, 30), 8, 8);
+    p.setPen(c);
     QFont f = p.font();
     f.setBold(true);
     f.setPixelSize(t.glyph.size() > 2 ? 10 : 15);

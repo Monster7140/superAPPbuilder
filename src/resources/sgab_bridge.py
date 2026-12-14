@@ -129,7 +129,8 @@ class Widget(_Api):
 
     _props = ("text", "value", "checked", "enabled", "visible", "items",
               "currentIndex", "currentText", "title", "html", "x", "y", "width", "height",
-              "fontSize", "bold", "textColor", "background", "toolTip", "styleSheet")
+              "fontSize", "bold", "textColor", "background", "toolTip", "styleSheet",
+              "subtitle", "accent", "variant", "icon", "current", "selected", "bindQuery", "running", "maximum", "minimum")
 
     def __getattr__(self, name):
         if name in Widget._props:

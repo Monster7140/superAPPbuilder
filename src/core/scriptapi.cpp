@@ -1,4 +1,5 @@
 #include "scriptapi.h"
+#include "modernwidgets.h"
 #include "compat.h"
 #include "widgetregistry.h"
 #include "analyzer.h"
@@ -704,6 +705,10 @@ QVariant WidgetProxy::get(const QVariant &property)
     if (l == "html") return getHtml();
     if (l == "name") return m_name;
     if (l == "type") return m_type;
+    // derived properties of the modern widgets, the same for every language (Python reads through get)
+    if (l == "selected" && m_type == QLatin1String("Tags")) return getValue();
+    if (l == "current" && (m_type == QLatin1String("TabBar") || m_type == QLatin1String("Steps") || m_type == QLatin1String("Accordion"))) return getCurrentIndex();
+    if (l == "running" && m_type == QLatin1String("Spinner")) return getValue();
     REQUIRE_W(QVariant());
     QVariant v = m_rt->widgetProperty(m_name, p);
     if (v.isValid()) return v;
@@ -723,6 +728,7 @@ void WidgetProxy::set(const QVariant &property, const QVariant &value)
     else if (l == "currentindex") setCurrentIndex(value);
     else if (l == "title") setTitle(value);
     else if (l == "html") setHtml(value);
+    else if (l == "current" && (m_type == QLatin1String("TabBar") || m_type == QLatin1String("Steps") || m_type == QLatin1String("Accordion"))) setCurrentIndex(value);
     else {
         REQUIRE_W();
         // any designer property (fontSize, bindQuery, chartType, x, width...) or, failing that, a Qt property
@@ -776,6 +782,8 @@ QVariant WidgetProxy::getTitle()
     REQUIRE_W(QVariant());
     if (KpiCard *k = qobject_cast<KpiCard *>(w())) return k->title();
     if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) return c->title();
+    QString mt;
+    if (ModernFactory::title(w(), &mt)) return mt;
     return WidgetAdapter::text(w());
 }
 void WidgetProxy::setTitle(const QVariant &t)
@@ -783,7 +791,7 @@ void WidgetProxy::setTitle(const QVariant &t)
     REQUIRE_W();
     if (KpiCard *k = qobject_cast<KpiCard *>(w())) k->setTitle(str(t));
     else if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) c->setTitle(str(t));
-    else WidgetAdapter::setText(w(), str(t));
+    else if (!ModernFactory::setTitle(w(), str(t))) WidgetAdapter::setText(w(), str(t));
     remember("title", str(t));
 }
 QVariant WidgetProxy::getHtml()

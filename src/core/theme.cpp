@@ -24,12 +24,12 @@ typedef QHash<QString, QString> Tokens;
 Tokens lightTokens()
 {
     Tokens t;
-    t[QStringLiteral("bg")] = QStringLiteral("#F3F5F9");
+    t[QStringLiteral("bg")] = QStringLiteral("#F2F4F8");
     t[QStringLiteral("surface")] = QStringLiteral("#FFFFFF");
-    t[QStringLiteral("surface2")] = QStringLiteral("#EDF0F5");
+    t[QStringLiteral("surface2")] = QStringLiteral("#EEF1F6");
     t[QStringLiteral("base")] = QStringLiteral("#FFFFFF");
     t[QStringLiteral("alt")] = QStringLiteral("#F7F9FC");
-    t[QStringLiteral("border")] = QStringLiteral("#DDE2EA");
+    t[QStringLiteral("border")] = QStringLiteral("#E2E6ED");
     t[QStringLiteral("borderStrong")] = QStringLiteral("#C6CEDA");
     t[QStringLiteral("text")] = QStringLiteral("#1D2433");
     t[QStringLiteral("muted")] = QStringLiteral("#667185");
@@ -45,7 +45,7 @@ Tokens lightTokens()
     t[QStringLiteral("successSoft")] = QStringLiteral("#E6F4EC");
     t[QStringLiteral("warningSoft")] = QStringLiteral("#FFF4E0");
     t[QStringLiteral("dangerSoft")] = QStringLiteral("#FCEBEA");
-    t[QStringLiteral("canvas")] = QStringLiteral("#E3E7EE");
+    t[QStringLiteral("canvas")] = QStringLiteral("#E9EDF3");
     t[QStringLiteral("gutter")] = QStringLiteral("#F6F7FA");
     t[QStringLiteral("gutterText")] = QStringLiteral("#9AA2AF");
     t[QStringLiteral("currentLine")] = QStringLiteral("#F1F5FD");
@@ -61,6 +61,11 @@ Tokens lightTokens()
     t[QStringLiteral("scrollHover")] = QStringLiteral("#A5AFBF");
     t[QStringLiteral("tooltip")] = QStringLiteral("#1D2433");
     t[QStringLiteral("tooltipText")] = QStringLiteral("#FFFFFF");
+    t[QStringLiteral("rail")] = QStringLiteral("#FFFFFF");
+    t[QStringLiteral("hover")] = QStringLiteral("#F1F4F9");
+    t[QStringLiteral("grad1")] = QStringLiteral("#4F7CFF");
+    t[QStringLiteral("grad2")] = QStringLiteral("#8B5CF6");
+    t[QStringLiteral("shadow")] = QStringLiteral("#D5DBE5");
     t[QStringLiteral("arrowDown")] = QStringLiteral(":/sgab/theme/chevron-down-light.png");
     t[QStringLiteral("arrowUp")] = QStringLiteral(":/sgab/theme/chevron-up-light.png");
     return t;
@@ -69,12 +74,12 @@ Tokens lightTokens()
 Tokens darkTokens()
 {
     Tokens t;
-    t[QStringLiteral("bg")] = QStringLiteral("#15181E");
-    t[QStringLiteral("surface")] = QStringLiteral("#1C2028");
-    t[QStringLiteral("surface2")] = QStringLiteral("#262B35");
-    t[QStringLiteral("base")] = QStringLiteral("#1A1E25");
+    t[QStringLiteral("bg")] = QStringLiteral("#101217");
+    t[QStringLiteral("surface")] = QStringLiteral("#181B22");
+    t[QStringLiteral("surface2")] = QStringLiteral("#232833");
+    t[QStringLiteral("base")] = QStringLiteral("#14171D");
     t[QStringLiteral("alt")] = QStringLiteral("#20242C");
-    t[QStringLiteral("border")] = QStringLiteral("#2E3440");
+    t[QStringLiteral("border")] = QStringLiteral("#2A303C");
     t[QStringLiteral("borderStrong")] = QStringLiteral("#3E4656");
     t[QStringLiteral("text")] = QStringLiteral("#E3E7EE");
     t[QStringLiteral("muted")] = QStringLiteral("#98A2B3");
@@ -90,7 +95,7 @@ Tokens darkTokens()
     t[QStringLiteral("successSoft")] = QStringLiteral("#1B3328");
     t[QStringLiteral("warningSoft")] = QStringLiteral("#3A2F1B");
     t[QStringLiteral("dangerSoft")] = QStringLiteral("#3D2225");
-    t[QStringLiteral("canvas")] = QStringLiteral("#101318");
+    t[QStringLiteral("canvas")] = QStringLiteral("#0C0E12");
     t[QStringLiteral("gutter")] = QStringLiteral("#181B21");
     t[QStringLiteral("gutterText")] = QStringLiteral("#5F6878");
     t[QStringLiteral("currentLine")] = QStringLiteral("#232935");
@@ -106,6 +111,11 @@ Tokens darkTokens()
     t[QStringLiteral("scrollHover")] = QStringLiteral("#4E5869");
     t[QStringLiteral("tooltip")] = QStringLiteral("#E3E7EE");
     t[QStringLiteral("tooltipText")] = QStringLiteral("#15181E");
+    t[QStringLiteral("rail")] = QStringLiteral("#14171D");
+    t[QStringLiteral("hover")] = QStringLiteral("#20242D");
+    t[QStringLiteral("grad1")] = QStringLiteral("#4F7CFF");
+    t[QStringLiteral("grad2")] = QStringLiteral("#8B5CF6");
+    t[QStringLiteral("shadow")] = QStringLiteral("#07080A");
     t[QStringLiteral("arrowDown")] = QStringLiteral(":/sgab/theme/chevron-down-dark.png");
     t[QStringLiteral("arrowUp")] = QStringLiteral(":/sgab/theme/chevron-up-dark.png");
     return t;
@@ -273,7 +283,7 @@ QString Theme::rules(const Tokens &t, const QString &scope)
         "~QDockWidget::title { background: @bg; padding: 7px 8px 5px 10px; text-align: left; }"
         "~QDockWidget::close-button, ~QDockWidget::float-button { border: none; background: transparent; border-radius: 4px; padding: 1px; }"
         "~QDockWidget::close-button:hover, ~QDockWidget::float-button:hover { background: @surface2; }"
-        "~QMainWindow::separator { background: @bg; width: 5px; height: 5px; }"
+        "~QMainWindow::separator { background: @bg; width: 8px; height: 8px; }"
         "~QMainWindow::separator:hover { background: @accentSoft; }"
         "~QSplitter::handle { background: transparent; }"
         "~QSplitter::handle:hover { background: @accentSoft; }"
@@ -345,6 +355,51 @@ QString Theme::rules(const Tokens &t, const QString &scope)
         "~QLabel[role=\"banner-info\"] { background: @accentSoft; color: @text; border: 1px solid @border; border-radius: 8px; padding: 8px 10px; }"
         "~QLabel[role=\"header\"] { background: @accent; color: @onAccent; font-weight: bold; padding: 7px 9px; border-radius: 6px; }"
         "~QLabel[role=\"title\"] { font-size: 13pt; font-weight: bold; color: @text; }"
+        // ---- modern shell: header bar, navigation rail, cards, palette
+        "~QMenuBar#appMenu { border-bottom: none; padding: 4px 8px 0 8px; }"
+        "~QToolBar#header { background: @surface; border: none; border-bottom: 1px solid @border; padding: 6px 10px; spacing: 4px; }"
+        "~QToolBar#header::separator { background: @border; width: 1px; margin: 9px 8px; }"
+        "~QToolBar#header QToolButton { border: 1px solid transparent; border-radius: 9px; padding: 6px 9px; color: @text; font-weight: 600; }"
+        "~QToolBar#header QToolButton:hover { background: @hover; border-color: @border; }"
+        "~QToolBar#header QToolButton:pressed { background: @accentSoft; }"
+        "~QToolBar#header QToolButton#primaryAction { background: @accent; color: @onAccent; border-color: @accent; padding: 6px 16px 6px 12px; }"
+        "~QToolBar#header QToolButton#primaryAction:hover { background: @accentHover; border-color: @accentHover; }"
+        "~QToolBar#header QToolButton#aiAction { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 @grad1, stop:1 @grad2); color: #FFFFFF; border: none; padding: 7px 16px 7px 12px; }"
+        "~QToolBar#header QToolButton#aiAction:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #6A90FF, stop:1 #A07BFA); }"
+        "~QToolBar#header QToolButton#softAction { background: @accentSoft; color: @accentText; border: 1px solid @accentBorder; }"
+        "~QToolBar#header QToolButton#softAction:hover { border-color: @accent; }"
+        "~QLabel#brandName { font-size: 11pt; font-weight: bold; color: @text; padding-left: 2px; }"
+        "~QLabel#projectChip { color: @muted; background: @surface2; border: 1px solid @border; border-radius: 11px; padding: 2px 10px; margin-left: 6px; }"
+        "~QToolBar#navRail { background: @rail; border: none; border-right: 1px solid @border; padding: 8px 6px; spacing: 6px; }"
+        "~QToolBar#navRail QToolButton { border: none; border-radius: 10px; padding: 7px 2px 6px 2px; color: @muted; font-size: 8pt; font-weight: 600; min-width: 58px; }"
+        "~QToolBar#navRail QToolButton:hover { background: @hover; color: @text; }"
+        "~QToolBar#navRail QToolButton:checked { background: @accentSoft; color: @accentText; }"
+        "~QFrame#card { background: @surface; border: 1px solid @border; border-radius: 12px; }"
+        "~QWidget#dockTitle { background: transparent; }"
+        "~QLabel#dockTitleText { color: @text; font-weight: bold; }"
+        "~QLabel#dockTitleCount { color: @muted; background: @surface2; border-radius: 8px; padding: 0 6px; font-size: 8pt; }"
+        "~QToolButton#dockTitleButton { border: none; border-radius: 6px; padding: 2px; background: transparent; }"
+        "~QToolButton#dockTitleButton:hover { background: @hover; }"
+        "~QDockWidget { titlebar-close-icon: none; }"
+        "~QTreeWidget#palette { background: transparent; border: none; }"
+        "~QTreeWidget#palette::item { border-radius: 8px; padding: 3px 4px; margin: 1px 4px; color: @text; }"
+        "~QTreeWidget#palette::item:hover { background: @hover; }"
+        "~QTreeWidget#palette::item:selected { background: @accentSoft; color: @accentText; }"
+        "~QTreeWidget#palette::branch { background: transparent; border: none; image: none; }"
+        "~QLineEdit#paletteSearch { border-radius: 10px; padding: 6px 10px; background: @bg; border: 1px solid @border; }"
+        "~QLineEdit#paletteSearch:focus { border-color: @accent; background: @base; }"
+        "~QTreeWidget#objectTree, ~QTreeWidget#propertyTree, ~QPlainTextEdit#outputLog { border: none; border-radius: 0; background: @surface; }"
+        "~QTreeWidget#objectTree::item, ~QTreeWidget#propertyTree::item { padding: 2px 0; }"
+        "~QTreeWidget#objectTree::item:hover { background: @hover; }"
+        "~QTreeWidget#objectTree::item:selected { background: @accentSoft; color: @accentText; }"
+        "~QTreeWidget#objectTree::branch, ~QTreeWidget#propertyTree::branch { background: transparent; }"
+        "~QTreeWidget#objectTree::branch:selected { background: @accentSoft; }"
+        "~QLabel#propertyHeader { background: @accentSoft; color: @accentText; font-weight: bold; border-radius: 9px; padding: 8px 10px; margin: 6px 6px 2px 6px; }"
+        "~QStatusBar#appStatus { background: @surface; border-top: 1px solid @border; min-height: 24px; }"
+        "~QStatusBar#appStatus QLabel#statusPill { color: @muted; background: @surface2; border-radius: 9px; padding: 1px 9px; margin: 2px 4px; }"
+        "~QTabWidget#formTabs::pane { border: none; background: transparent; }"
+        "~QTabWidget#formTabs > QTabBar::tab { padding: 8px 16px; }"
+        "~QTabWidget#mainTabs::pane { border: none; }"
         );
     // tokens, longest first so "accentHover" is not read as "accent" + "Hover"
     QStringList keys = t.keys();
@@ -377,8 +432,11 @@ void Theme::apply(Mode m)
     static bool fontSet = false;
     if (!fontSet) {
         fontSet = true;
-        if (QFontDatabase().families().contains(QStringLiteral("Segoe UI"))) {
-            QFont f(QStringLiteral("Segoe UI"));
+        const QStringList fams = QFontDatabase().families();
+        const QString fam = fams.contains(QStringLiteral("Segoe UI Variable Text")) ? QStringLiteral("Segoe UI Variable Text")
+                          : fams.contains(QStringLiteral("Segoe UI")) ? QStringLiteral("Segoe UI") : QString();
+        if (!fam.isEmpty()) {
+            QFont f(fam);
             f.setPointSizeF(9);
             QApplication::setFont(f);
         }

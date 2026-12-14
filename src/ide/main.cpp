@@ -29,6 +29,9 @@
 #include <QDir>
 #include <QFontDatabase>
 #include <QDockWidget>
+#include <QListWidget>
+#include <QScrollBar>
+#include <QTreeWidget>
 #include <QFileInfo>
 #include <QSplitter>
 #include <QStyleFactory>
@@ -89,6 +92,38 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
     }
     QApplication::processEvents();
     save(w.grab().toImage(), dir, QStringLiteral("designer.png"));
+
+    // the modern widgets: the Team form in the designer, the palette showing the Display and Navigation widgets
+    if (DesignerCanvas *tc = w.canvas(QStringLiteral("Team"))) {
+        w.showFormTab(QStringLiteral("Team"));
+        FormModel *f = tc->form();
+        if (FormModel *tf = f) {
+            for (int i = 0; i < tf->widgets.size(); ++i)
+                if (tf->widgets.at(i).name == QLatin1String("listReps")) { tc->setSelection(QStringList() << tf->widgets.at(i).id); break; }
+        }
+        if (QTreeWidget *pal = w.findChild<QTreeWidget *>(QStringLiteral("palette"))) {
+            for (int i = 0; i < pal->topLevelItemCount(); ++i)
+                if (pal->topLevelItem(i)->data(0, Qt::UserRole + 1).toString() == QLatin1String("Display")) {
+                    pal->scrollToItem(pal->topLevelItem(i), QAbstractItemView::PositionAtTop);
+                    break;
+                }
+        }
+        QList<QDockWidget *> bottom;
+        foreach (const QString &n, QStringList() << "dockOutput" << "dockImmediate")
+            if (QDockWidget *d = w.findChild<QDockWidget *>(n)) if (d->isVisible()) { bottom << d; d->hide(); }
+        w.setDesignSplit(900, 0);      // the whole form: output and code panel folded away
+        QApplication::processEvents();
+        tc->verticalScrollBar()->setValue(0);
+        tc->horizontalScrollBar()->setValue(0);
+        QApplication::processEvents();
+        save(w.grab().toImage(), dir, QStringLiteral("designer_team.png"));
+        save(tc->grabForm(), dir, QStringLiteral("team_form.png"));
+        if (QTreeWidget *pal = w.findChild<QTreeWidget *>(QStringLiteral("palette"))) pal->scrollToTop();
+        w.showFormTab(QStringLiteral("Dashboard"));
+        if (DesignerCanvas *c = w.currentCanvas()) c->setSelection(QStringList());
+        w.setDesignSplit(560, 300);
+        foreach (QDockWidget *d, bottom) d->show();
+    }
 
     // code panel focused on a handler
     w.codePanel()->selectModule(w.project().scripts.isEmpty() ? QString() : w.project().scripts.first().name);
@@ -172,6 +207,15 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         rw->resize(1240, 860);
         QApplication::processEvents();
         save(rw->grab().toImage(), dir, QStringLiteral("running_app.png"));
+        // the Team form: click a person in the card list, the cards follow
+        if (rw->runtime()->formNames().contains(QStringLiteral("Team"))) {
+            rw->runtime()->showForm(QStringLiteral("Team"));
+            QApplication::processEvents();
+            if (QListWidget *l = rw->findChild<QListWidget *>(QStringLiteral("listReps"))) l->setCurrentRow(1);
+            QApplication::processEvents();
+            save(rw->grab().toImage(), dir, QStringLiteral("running_team.png"));
+            rw->runtime()->showForm(QStringLiteral("Dashboard"));
+        }
         // Sheets form: workbook shown directly, custom sheet, macro result, pivot, tree
         if (rw->runtime()->formNames().contains(QStringLiteral("Sheets"))) {
             rw->runtime()->showForm(QStringLiteral("Sheets"));

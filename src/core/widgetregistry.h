@@ -1,4 +1,5 @@
 #pragma once
+#include <QColor>
 #include <QIcon>
 #include <QList>
 #include <QSize>
@@ -35,6 +36,8 @@ public:
     const WidgetType *type(const QString &id) const;
     QStringList categories() const;
     static QIcon icon(const WidgetType &t);
+    static QString iconName(const QString &type);        // Lucide icon of a widget type
+    static QColor categoryColor(const QString &category);
 
 private:
     WidgetRegistry();

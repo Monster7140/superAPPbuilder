@@ -269,7 +269,30 @@ QList<Snippet> forLanguage(const QString &lang)
     }
     // ---- UI built by code, spreadsheets, custom sheets, macros
     if (lang == QLatin1String("python")) {
-        l << S("UI by code: create, change, move and remove widgets",
+        l << S("Modern widgets: tags, tabs, card list, rating, badge, ring",
+               "# tags / chips: the selected chips, comma separated\n"
+               "def tags1_changed(value):\n"
+               "    cats = \"', '\".join(value.split(', '))\n"
+               "    grid1.setFilter('' if value == '' else \"Category IN ('%s')\" % cats)\n"
+               "\n"
+               "def tab1_changed(text, index):     # tab bar\n"
+               "    print('tab', index, text)\n"
+               "\n"
+               "# card list from a query: title, subtitle, value [, icon]\n"
+               "list1.set('bindQuery', \"SELECT Sales_Rep, COUNT(*) || ' orders', ROUND(SUM(Amount)) FROM Sales GROUP BY 1 ORDER BY 3 DESC\")\n"
+               "\n"
+               "def list1_selected(title, index, row):\n"
+               "    av1.text = title                # avatar shows the initials\n"
+               "    rate1.value = 4.5               # rating\n"
+               "    ring1.value = 72                # progress ring\n"
+               "    badge1.text = 'Top performer'\n"
+               "    badge1.variant = 'success'      # primary, success, warning, danger, info, neutral, purple, pink\n"
+               "    steps1.current = 2              # steps / wizard\n"
+               "\n"
+               "def bar1_action(text):             # app bar buttons\n"
+               "    if text == 'Refresh':\n"
+               "        app.refresh()\n")
+          << S("UI by code: create, change, move and remove widgets",
                "b = app.createWidget('Button', 'btnNew', 20, 20, 140, 32, {'text': 'Created by code'})\n"
                "b.fontSize = 12\n"
                "b.x = 200                      # move\n"
@@ -333,7 +356,27 @@ QList<Snippet> forLanguage(const QString &lang)
                "    Application.Run \"FillTotals\"\n"
                "End Sub\n");
     } else if (lang == QLatin1String("javascript")) {
-        l << S("UI by code: create, change, move and remove widgets",
+        l << S("Modern widgets: tags, tabs, card list, rating, badge, ring",
+               "// tags / chips: the selected chips, comma separated\n"
+               "function tags1_changed(value) {\n"
+               "    grid1.setFilter(value == '' ? '' : \"Category IN ('\" + value.split(', ').join(\"', '\") + \"')\");\n"
+               "}\n"
+               "// tab bar: switch a view\n"
+               "function tab1_changed(text, index) { print('tab ' + index + ': ' + text); }\n"
+               "// card list from a query: title, subtitle, value [, icon]\n"
+               "list1.set('bindQuery', \"SELECT Sales_Rep, COUNT(*) || ' orders', ROUND(SUM(Amount)) FROM Sales GROUP BY 1 ORDER BY 3 DESC\");\n"
+               "function list1_selected(title, index, row) {\n"
+               "    av1.text = title;                 // avatar shows the initials\n"
+               "    rate1.value = 4.5;                // rating\n"
+               "    ring1.value = 72;                 // progress ring\n"
+               "    badge1.text = 'Top performer';\n"
+               "    badge1.variant = 'success';       // primary, success, warning, danger, info, neutral, purple, pink\n"
+               "    steps1.current = 2;               // steps / wizard\n"
+               "}\n"
+               "// app bar buttons and a closable alert\n"
+               "function bar1_action(text) { if (text == 'Refresh') app.refresh(); }\n"
+               "function alert1_closed() { print('alert closed'); }\n")
+          << S("UI by code: create, change, move and remove widgets",
                "var b = app.createWidget('Button', 'btnNew', 20, 20, 140, 32, { text: 'Created by code' });\n"
                "b.fontSize = 12;\n"
                "b.x = 200;                       // move\n"
@@ -423,7 +466,8 @@ QStringList completionWords(const QString &lang)
       << "report.clear" << "report.title" << "report.heading" << "report.text" << "report.html" << "report.kpi" << "report.table"
       << "report.chart" << "report.analysis" << "report.overview" << "report.show" << "report.showIn" << "report.saveHtml" << "report.savePdf"
       << "text" << "value" << "checked" << "enabled" << "visible" << "items" << "setItems" << "addItem" << "clear" << "selectedRow"
-      << "setQuery" << "setTable" << "setFilter" << "refresh" << "setData" << "setChartType" << "start" << "stop";
+      << "setQuery" << "setTable" << "setFilter" << "refresh" << "setData" << "setChartType" << "start" << "stop"
+      << "title" << "subtitle" << "accent" << "variant" << "icon" << "current" << "selected" << "running" << "bindQuery" << "get" << "set";
     if (lang == QLatin1String("vba"))
         w << "MsgBox" << "InputBox" << "Debug.Print" << "Format" << "Len" << "Left" << "Right" << "Mid" << "InStr" << "Replace" << "Split"
           << "Join" << "UCase" << "LCase" << "Trim" << "CStr" << "CInt" << "CDbl" << "CDate" << "IsNumeric" << "Now" << "DateAdd" << "DateDiff";

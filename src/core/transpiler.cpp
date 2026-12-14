@@ -913,6 +913,30 @@ QString vbaConcat(const QString &seg, VbaState &st, bool comparison)
     return QStringLiteral("__cat(") + out.join(QStringLiteral(", ")) + ')';
 }
 
+// Inside a VBA Function its own name, read without arguments, is the result so far ("total = total + b").
+static QString vbaResultReads(const QString &expr, const QString &fn)
+{
+    QString out;
+    bool inStr = false;
+    for (int i = 0; i < expr.size(); ++i) {
+        const QChar c = expr.at(i);
+        if (c == QLatin1Char('"')) { inStr = !inStr; out += c; continue; }
+        if (!inStr && (c.isLetter() || c == QLatin1Char('_')) && (i == 0 || !(expr.at(i - 1).isLetterOrNumber() || expr.at(i - 1) == QLatin1Char('_') || expr.at(i - 1) == QLatin1Char('.')))) {
+            int j = i;
+            while (j < expr.size() && (expr.at(j).isLetterOrNumber() || expr.at(j) == QLatin1Char('_'))) ++j;
+            const QString word = expr.mid(i, j - i);
+            int k = j;
+            while (k < expr.size() && expr.at(k) == QLatin1Char(' ')) ++k;
+            const bool call = k < expr.size() && (expr.at(k) == QLatin1Char('(') || expr.at(k) == QLatin1Char('.'));
+            out += (!call && word.compare(fn, Qt::CaseInsensitive) == 0) ? QStringLiteral("__r_") + fn : word;
+            i = j - 1;
+            continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
 QString vbaExpr(const QString &in, VbaState &st, bool comparison)
 {
     QString e = in.trimmed();
@@ -1148,6 +1172,7 @@ QString vbaSimpleStatement(const QString &s, VbaState &st)
                 static const QRegularExpression targetRe(QStringLiteral("^[\\w.]+(\\s*\\(.*\\))?$"));
                 if (!targetRe.match(target).hasMatch() && !target.startsWith('.')) break;
                 QString value = t.mid(i + 1).trimmed();
+                if (!st.currentFunction.isEmpty()) value = vbaResultReads(value, st.currentFunction);
                 if (!st.currentFunction.isEmpty() && target.compare(st.currentFunction, Qt::CaseInsensitive) == 0)
                     return QStringLiteral("__r_%1 = %2;").arg(st.currentFunction, vbaExpr(value, st));
                 // a plain identifier assigned for the first time becomes a known variable

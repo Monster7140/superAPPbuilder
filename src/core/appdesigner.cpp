@@ -3,11 +3,13 @@
 #include "database.h"
 
 #include "formcode.h"
+#include "widgetregistry.h"
 
 #include <QElapsedTimer>
 #include <QJSEngine>
 #include <QTextStream>
 #include <QHash>
+#include <QMap>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -108,6 +110,7 @@ struct Analysis {
     QList<Token> tokens;
     QStringList understood;
     QString quoted;      // text in quotes ("call it 'Stock list'")
+    QStringList modern;  // modern widgets named in the request ("tags", "a rating", "progress ring")
     bool has(const QString &kw) const { foreach (const Token &t, tokens) if (t.keyword == kw) return true; return false; }
     int index(const QString &kw, int from = 0) const
     {
@@ -350,6 +353,68 @@ QString chartTypeFrom(const Analysis &a)
     return QString();
 }
 
+// The modern widgets by the words people use for them. Two-word names first.
+struct ModernWord { const char *words; const char *type; };
+const ModernWord kModernWords[] = {
+    {"app bar", "AppBar"}, {"header bar", "AppBar"}, {"top bar", "AppBar"}, {"nav bar", "AppBar"}, {"title bar", "AppBar"},
+    {"tab bar", "TabBar"}, {"segmented control", "TabBar"}, {"card list", "CardList"}, {"progress ring", "ProgressRing"},
+    {"circular progress", "ProgressRing"}, {"progress circle", "ProgressRing"}, {"color picker", "ColorPicker"}, {"colour picker", "ColorPicker"},
+    {"busy indicator", "Spinner"}, {"loading spinner", "Spinner"}, {"status badge", "Badge"}, {"star rating", "Rating"},
+    {"profile picture", "Avatar"}, {"activity feed", "Timeline"}, {"filter chips", "Tags"},
+    {"tags", "Tags"}, {"tag", "Tags"}, {"chips", "Tags"}, {"chip", "Tags"}, {"pills", "Tags"},
+    {"badge", "Badge"}, {"badges", "Badge"}, {"avatar", "Avatar"}, {"avatars", "Avatar"},
+    {"rating", "Rating"}, {"ratings", "Rating"}, {"stars", "Rating"},
+    {"stepper", "Steps"}, {"steps", "Steps"}, {"wizard", "Steps"},
+    {"tabs", "TabBar"}, {"accordion", "Accordion"}, {"faq", "Accordion"}, {"collapsible", "Accordion"},
+    {"alert", "Alert"}, {"banner", "Alert"}, {"notice", "Alert"},
+    {"timeline", "Timeline"}, {"breadcrumb", "Breadcrumb"}, {"breadcrumbs", "Breadcrumb"},
+    {"appbar", "AppBar"}, {"navbar", "AppBar"}, {"tabbar", "TabBar"}, {"cardlist", "CardList"}, {"leaderboard", "CardList"},
+    {"ring", "ProgressRing"}, {"spinner", "Spinner"}, {"icon", "Icon"}, {"colorpicker", "ColorPicker"},
+    {0, 0}};
+
+QStringList modernWidgetsIn(const QString &request, QSet<QString> *consumed)
+{
+    QMap<int, QString> found;   // by position in the request
+    QString unquoted = request;
+    unquoted.remove(QRegularExpression(QStringLiteral("'[^']*'|\"[^\"]*\"")));
+    QStringList ws = AiText::words(unquoted);
+    QVector<bool> used(ws.size(), false);
+    for (int k = 0; kModernWords[k].words; ++k) {
+        const QStringList parts = QString::fromLatin1(kModernWords[k].words).split(QLatin1Char(' '));
+        for (int i = 0; i + parts.size() <= ws.size(); ++i) {
+            bool match = true;
+            for (int j = 0; j < parts.size() && match; ++j) {
+                const QString w = ws.at(i + j), p = parts.at(j);
+                if (used.at(i + j)) match = false;
+                else if (w == p) continue;
+                // a typo in a longer word: "accordian", "timline", "breadcrum"
+                else if (p.size() >= 6 && w.size() >= 5 && w.at(0) == p.at(0) && AiText::editDistance(w, p) <= (p.size() >= 9 ? 2 : 1)) continue;
+                else match = false;
+            }
+            if (!match) continue;
+            const QString type = QLatin1String(kModernWords[k].type);
+            for (int j = 0; j < parts.size(); ++j) { used[i + j] = true; if (consumed) consumed->insert(ws.at(i + j)); }
+            if (!found.values().contains(type)) found.insert(i, type);
+        }
+    }
+    return found.values();
+}
+
+QString joinAnd(const QStringList &l)
+{
+    if (l.size() <= 1) return l.join(QString());
+    return QStringList(l.mid(0, l.size() - 1)).join(QStringLiteral(", ")) + QObject::tr(" and ") + l.last();
+}
+
+// "an app bar", "a rating", "tags"
+QString modernPhrase(const QString &type)
+{
+    if (type == QLatin1String("Tags")) return QObject::tr("tags");
+    const WidgetType *wt = WidgetRegistry::instance().type(type);
+    const QString n = wt ? wt->displayName.toLower() : type;
+    return (QStringLiteral("aeiou").contains(n.at(0)) ? QObject::tr("an %1") : QObject::tr("a %1")).arg(n);
+}
+
 class Planner {
 public:
     Planner(Database *db, const Project &project) : m_voc(db), m_db(db), m_project(project) {}
@@ -365,6 +430,8 @@ private:
     QString groupColumn(const QString &table) const;
     QString calcExpression(const Analysis &a, const QString &table, QString *label) const;
     QString buttonAction(const Analysis &a, int from) const;
+    QJsonObject modernItem(const QString &type, const Analysis &a, const QString &table, const QString &title) const;
+    int addModern(const Analysis &a, QJsonArray &items, const QString &table, const QString &title, QStringList *done) const;
 
     Vocabulary m_voc;
     Database *m_db;
@@ -480,6 +547,133 @@ QString Planner::buttonAction(const Analysis &a, int from) const
     return QString();
 }
 
+QJsonObject Planner::modernItem(const QString &type, const Analysis &a, const QString &table, const QString &title) const
+{
+    QJsonObject it = item("widget");
+    it[QStringLiteral("type")] = type;
+    QJsonObject props;
+    const QString group = table.isEmpty() ? QString() : (byColumn(a, table).isEmpty() ? groupColumn(table) : byColumn(a, table));
+    const QString value = table.isEmpty() ? QString() : valueColumn(a, table, group);
+    QString nameCol, dateCol, textCol;
+    if (!table.isEmpty()) {
+        foreach (const QString &c, m_voc.columns(table)) {
+            const QString t = m_voc.type(table, c).toUpper();
+            if (dateCol.isEmpty() && t.contains(QLatin1String("DATE"))) dateCol = c;
+            if (isNumeric(t) || t.contains(QLatin1String("DATE"))) continue;
+            if (nameCol.isEmpty() && norm(c).contains(QLatin1String("name"))) nameCol = c;
+            if (textCol.isEmpty() && c != group) textCol = c;
+        }
+    }
+    const QString q = table.isEmpty() ? QString() : Database::quoteIdent(table);
+    auto qi = [](const QString &c) { return Database::quoteIdent(c); };
+    if (type == QLatin1String("Tags") || type == QLatin1String("TabBar")) {
+        if (!group.isEmpty()) {
+            props[QStringLiteral("itemsTable")] = table;
+            props[QStringLiteral("itemsColumn")] = group;
+        }
+        if (type == QLatin1String("Tags")) props[QStringLiteral("selectable")] = QStringLiteral("multi");
+        if (type == QLatin1String("TabBar")) props[QStringLiteral("tabStyle")] = QStringLiteral("segmented");
+    } else if (type == QLatin1String("Badge")) {
+        if (!table.isEmpty()) {
+            props[QStringLiteral("bindQuery")] = QStringLiteral("SELECT COUNT(*) FROM %1").arg(q);
+            props[QStringLiteral("format")] = QStringLiteral("{0} ") + table.toLower();
+            props[QStringLiteral("variant")] = QStringLiteral("info");
+            it[QStringLiteral("w")] = 140;
+            it[QStringLiteral("h")] = 26;
+        }
+    } else if (type == QLatin1String("ProgressRing")) {
+        if (!group.isEmpty()) {
+            props[QStringLiteral("title")] = QObject::tr("top %1").arg(pretty(group).toLower());
+            props[QStringLiteral("bindQuery")] = value.isEmpty()
+                ? QStringLiteral("SELECT ROUND(100.0 * MAX(n) / SUM(n), 1) FROM (SELECT COUNT(*) AS n FROM %1 GROUP BY %2)").arg(q, qi(group))
+                : QStringLiteral("SELECT ROUND(100.0 * MAX(n) / SUM(n), 1) FROM (SELECT SUM(%3) AS n FROM %1 GROUP BY %2)").arg(q, qi(group), qi(value));
+            props[QStringLiteral("showPercent")] = false;
+            props[QStringLiteral("suffix")] = QStringLiteral("%");
+            props[QStringLiteral("decimals")] = 1;
+        }
+    } else if (type == QLatin1String("CardList")) {
+        const QString who = nameCol.isEmpty() ? group : nameCol;
+        if (!who.isEmpty()) {
+            props[QStringLiteral("bindQuery")] = value.isEmpty()
+                ? QStringLiteral("SELECT %2, COUNT(*) || ' records', COUNT(*) FROM %1 GROUP BY 1 ORDER BY 3 DESC").arg(q, qi(who))
+                : QStringLiteral("SELECT %2, COUNT(*) || ' records', ROUND(SUM(%3)) FROM %1 GROUP BY 1 ORDER BY 3 DESC").arg(q, qi(who), qi(value));
+            props[QStringLiteral("leading")] = QStringLiteral("avatar");
+            it[QStringLiteral("w")] = 340;
+            it[QStringLiteral("h")] = 300;
+        }
+    } else if (type == QLatin1String("Timeline")) {
+        if (!dateCol.isEmpty()) {
+            const QString head = nameCol.isEmpty() ? (textCol.isEmpty() ? group : textCol) : nameCol;
+            if (!head.isEmpty())
+                props[QStringLiteral("bindQuery")] = QStringLiteral("SELECT %2, %3, %4 FROM %1 ORDER BY %3 DESC LIMIT 5")
+                    .arg(q, qi(head), qi(dateCol), group.isEmpty() || group == head ? QStringLiteral("''") : qi(group));
+            it[QStringLiteral("w")] = 320;
+            it[QStringLiteral("h")] = 240;
+        }
+    } else if (type == QLatin1String("Rating")) {
+        if (!table.isEmpty())
+            foreach (const QString &c, m_voc.columns(table))
+                if (QRegularExpression(QStringLiteral("rating|score|stars"), QRegularExpression::CaseInsensitiveOption).match(c).hasMatch()) {
+                    props[QStringLiteral("bindTable")] = table;
+                    props[QStringLiteral("bindColumn")] = c;
+                    break;
+                }
+    } else if (type == QLatin1String("AppBar")) {
+        props[QStringLiteral("title")] = title;
+        props[QStringLiteral("subtitle")] = table.isEmpty() ? QString() : QObject::tr("%1 records").arg(m_db ? m_db->rowCount(table) : 0);
+        props[QStringLiteral("barStyle")] = QStringLiteral("gradient");
+        it[QStringLiteral("w")] = 760;
+        it[QStringLiteral("h")] = 64;
+    } else if (type == QLatin1String("Breadcrumb")) {
+        props[QStringLiteral("items")] = QJsonArray::fromStringList(QStringList() << m_project.name << title);
+    } else if (type == QLatin1String("Alert")) {
+        props[QStringLiteral("title")] = a.quoted.isEmpty() ? QObject::tr("Heads up") : a.quoted;
+        if (!table.isEmpty()) props[QStringLiteral("text")] = QObject::tr("The data comes from the %1 table.").arg(table);
+        props[QStringLiteral("variant")] = QStringLiteral("info");
+        props[QStringLiteral("closable")] = true;
+        it[QStringLiteral("w")] = 520;
+        it[QStringLiteral("h")] = 60;
+    } else if (type == QLatin1String("Avatar")) {
+        props[QStringLiteral("showName")] = true;
+        it[QStringLiteral("w")] = 220;
+        it[QStringLiteral("h")] = 48;
+    }
+    // quoted text names the tags / tabs / steps: "add tabs 'Open, Done'"
+    if (!a.quoted.isEmpty() && a.quoted.contains(QLatin1Char(',')) &&
+        (type == QLatin1String("Tags") || type == QLatin1String("TabBar") || type == QLatin1String("Steps") || type == QLatin1String("Breadcrumb"))) {
+        QStringList parts;
+        foreach (const QString &p, a.quoted.split(QLatin1Char(','))) if (!p.trimmed().isEmpty()) parts << p.trimmed();
+        props[QStringLiteral("items")] = QJsonArray::fromStringList(parts);
+        props.remove(QStringLiteral("itemsTable"));
+        props.remove(QStringLiteral("itemsColumn"));
+    }
+    if (!props.isEmpty()) it[QStringLiteral("props")] = props;
+    return it;
+}
+
+// Adds the modern widgets the request names; an app bar replaces the heading. Returns how many were added.
+int Planner::addModern(const Analysis &a, QJsonArray &items, const QString &table, const QString &title, QStringList *done) const
+{
+    int n = 0;
+    foreach (const QString &type, a.modern) {
+        bool have = false;
+        foreach (const QJsonValue &v, items) if (v.toObject().value(QStringLiteral("type")).toString() == type) have = true;
+        if (have && (type == QLatin1String("AppBar") || type == QLatin1String("Breadcrumb"))) continue;
+        QJsonObject it = modernItem(type, a, table, title);
+        if (type == QLatin1String("AppBar")) {
+            int at = 0;
+            for (int i = items.size() - 1; i >= 0; --i)
+                if (items.at(i).toObject().value(QStringLiteral("kind")).toString() == QLatin1String("heading")) { items.removeAt(i); at = i; }
+            items.insert(qMin(at, items.size()), it);
+        } else {
+            items << it;
+        }
+        if (done) *done << modernPhrase(type);
+        ++n;
+    }
+    return n;
+}
+
 QJsonObject Planner::newForm(const Analysis &a, QString *reply)
 {
     const QString table = mainTable(a, QString());
@@ -498,6 +692,27 @@ QJsonObject Planner::newForm(const Analysis &a, QString *reply)
         return spec;
     }
     spec[QStringLiteral("table")] = table;
+    if (!a.modern.isEmpty()) {
+        bool other = false;
+        foreach (const Token &t, a.tokens)
+            if (!t.keyword.isEmpty() && t.keyword != QLatin1String("add") && t.keyword != QLatin1String("also") && t.keyword != QLatin1String("with")
+                && t.keyword != QLatin1String("change") && t.keyword != QLatin1String("by") && t.keyword != QLatin1String("filter"))
+                other = true;
+        if (!other) {
+            // only modern widgets asked for: a heading (or app bar) and the widgets, filled from the data
+            const QString title = a.quoted.isEmpty() || a.quoted.contains(QLatin1Char(',')) ? table : a.quoted;
+            QJsonObject h = item("heading");
+            h[QStringLiteral("text")] = title;
+            items << h;
+            QStringList done;
+            addModern(a, items, table, title, &done);
+            spec[QStringLiteral("title")] = title;
+            spec[QStringLiteral("mode")] = QStringLiteral("view");
+            spec[QStringLiteral("items")] = items;
+            *reply = QObject::tr("I made a %1 form with %2. Look at the preview; tell me what to change, or press Apply.").arg(table, joinAnd(done));
+            return spec;
+        }
+    }
     const QString one = singularWord(table.toLower()) == table.toLower() ? table : table.left(table.size() - 1);
     QStringList cols = columnsOf(a, table);
     const bool add = a.has(QStringLiteral("add"));
@@ -694,6 +909,8 @@ QJsonObject Planner::newForm(const Analysis &a, QString *reply)
         items << d;
         mode = QStringLiteral("edit");
     }
+    QStringList modernDone;
+    if (addModern(a, items, table, title, &modernDone) > 0) what += QObject::tr(" with %1").arg(joinAnd(modernDone));
     spec[QStringLiteral("title")] = title;
     spec[QStringLiteral("mode")] = mode;
     spec[QStringLiteral("items")] = items;
@@ -758,7 +975,12 @@ QJsonObject Planner::change(const Analysis &a, const QJsonObject &current, QStri
             {"chart", "chart"}, {"search", "search"}, {"filter", "filter"}, {"kpi", "kpi"}, {"sum", "kpi"}, {"gauge", "gauge"}, {"list", "grid"},
             {"navigator", "navigator"}, {"pivot", "pivot"}, {"tree", "tree"}, {"title", "heading"}, {0, 0}};
         bool removed = false;
-        for (int k = 0; kinds[k].kw; ++k) {
+        foreach (const QString &type, a.modern) {
+            for (int i = items.size() - 1; i >= 0; --i)
+                if (items.at(i).toObject().value(QStringLiteral("type")).toString() == type) { items.removeAt(i); removed = true; }
+            if (removed) done << QObject::tr("removed %1").arg(modernPhrase(type).replace(QRegularExpression(QStringLiteral("^an? ")), QObject::tr("the ")));
+        }
+        for (int k = 0; kinds[k].kw && !removed; ++k) {
             if (!a.has(QLatin1String(kinds[k].kw))) continue;
             for (int i = items.size() - 1; i >= 0; --i)
                 if (items.at(i).toObject().value(QStringLiteral("kind")).toString() == QLatin1String(kinds[k].kind)) { items.removeAt(i); removed = true; }
@@ -843,8 +1065,12 @@ QJsonObject Planner::change(const Analysis &a, const QJsonObject &current, QStri
         if (done.isEmpty()) op = QStringLiteral("add");   // "make a pie chart too"
     }
     if (op == QLatin1String("add")) {
+        QStringList modernDone;
+        const bool modernAdded = addModern(a, items, table, spec.value(QStringLiteral("title")).toString(), &modernDone) > 0;
+        if (modernAdded) done << QObject::tr("added %1").arg(joinAnd(modernDone));
         bool added = false;
         QString act = buttonAction(a, 0);
+        if (modernAdded && !a.has(QStringLiteral("button"))) act.clear();
         if (a.has(QStringLiteral("button")) || (!act.isEmpty() && !a.has(QStringLiteral("chart")))) {
             if (act.isEmpty()) act = QStringLiteral("message");
             if (act == QLatin1String("delete") && kindIndex(QStringLiteral("grid")) < 0 && spec.value(QStringLiteral("mode")).toString() == QLatin1String("add"))
@@ -902,6 +1128,7 @@ QJsonObject Planner::change(const Analysis &a, const QJsonObject &current, QStri
             done << QObject::tr("added a search box");
             added = true;
         }
+        if (modernAdded) added = true;   // "tags by region": the column fills the widget, it is not a filter or a box
         if (!added && (a.has(QStringLiteral("filter")) || a.has(QStringLiteral("by")))) {
             QString by = byColumn(a, table);
             if (by.isEmpty()) { QStringList c = columnsOf(a, table); if (!c.isEmpty()) by = c.first(); }
@@ -970,7 +1197,17 @@ QJsonObject Planner::plan(const QString &request, const QJsonObject &current, QS
 {
     QString prefer = current.value(QStringLiteral("table")).toString();
     Analysis a = m_voc.analyse(request, prefer);
-    if (understood) *understood = a.understood;
+    QSet<QString> consumed;
+    a.modern = modernWidgetsIn(request, &consumed);
+    for (int i = 0; i < a.tokens.size(); ++i)
+        if (consumed.contains(a.tokens.at(i).word)) a.tokens[i].keyword.clear();   // "card list" is not a KPI card and a list
+    if (understood) {
+        *understood = a.understood;
+        foreach (const QString &t, a.modern) {
+            const WidgetType *wt = WidgetRegistry::instance().type(t);
+            *understood << QStringLiteral("widget → %1").arg(wt ? wt->displayName : t);
+        }
+    }
     // "start again / new form" ignores the current form
     bool fresh = current.isEmpty();
     if (!fresh) {
@@ -1053,7 +1290,10 @@ QString AppPlanner::offTopicReason(const QString &request, const QHash<QString, 
                            "filter", "filters", "search", "report", "layout", "label", "labels", "title", "column", "columns", "tab", "tabs", "menu",
                            "kpi", "kpis", "card", "cards", "navigator", "pivot", "tree", "gauge", "calendar", "slider", "dropdown", "combo",
                            "checkbox", "heading", "image", "picture", "widget", "widgets", "assistant", "ai", "chatbot", "record", "records",
-                           "total", "totals", "pie", "bar", "line", "panel", "section", "toolbar", 0};
+                           "total", "totals", "pie", "bar", "line", "panel", "section", "toolbar",
+                           "tag", "tags", "chip", "chips", "badge", "badges", "avatar", "avatars", "rating", "ratings", "stars", "stepper",
+                           "steps", "wizard", "accordion", "faq", "alert", "banner", "timeline", "breadcrumb", "breadcrumbs", "appbar",
+                           "navbar", "header", "ring", "spinner", "icon", "icons", "leaderboard", "picker", 0};
         for (int i = 0; s[i]; ++i) structure.insert(QLatin1String(s[i]));
         const char *d[] = {"add", "remove", "delete", "change", "make", "show", "hide", "move", "rename", "call", "required", "require", "save",
                            "edit", "view", "create", "build", "design", "need", "want", "use", "set", "include", "put", "undo", "new", "bigger",

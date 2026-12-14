@@ -4,6 +4,7 @@
         <file>sgab_bridge.py</file>
         <file>acorn.js</file>
         <file>convert.js</file>
+        <file>icons/lucide.txt</file>
         <file>theme/chevron-down-dark.png</file>
         <file>theme/chevron-down-dark@2x.png</file>
         <file>theme/chevron-down-light.png</file>
