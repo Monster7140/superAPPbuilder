@@ -1,6 +1,7 @@
 #include "pythonbridge.h"
 #include "scriptapi.h"
 #include "winarch.h"
+#include "compat.h"
 
 #include <QCoreApplication>
 #include <QDate>
@@ -23,22 +24,46 @@ PythonBridge::~PythonBridge()
     if (!m_scriptPath.isEmpty()) QFile::remove(m_scriptPath);
 }
 
+// True if the program is a Python 3 (answer cached per path). PATH can hold an old Python 2 that
+// should not be used: for example the MinGW kit of the Qt 5.9 installer ships one for its debugger,
+// and Qt Creator puts that folder on PATH when it runs the app.
+static bool isPython3(const QString &program)
+{
+    static QHash<QString, bool> cache;
+    QHash<QString, bool>::const_iterator it = cache.constFind(program);
+    if (it != cache.constEnd()) return it.value();
+    QProcess p;
+    p.start(program, QStringList() << QStringLiteral("-c") << QStringLiteral("import sys; print(sys.version_info[0])"));
+    bool ok = false;
+    if (p.waitForStarted(5000) && p.waitForFinished(10000))
+        ok = p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 && p.readAllStandardOutput().trimmed() == "3";
+    else
+        p.kill();
+    cache.insert(program, ok);
+    return ok;
+}
+
 QString PythonBridge::findPython()
 {
     QString env = QProcessEnvironment::systemEnvironment().value(QStringLiteral("SGAB_PYTHON"));
     if (!env.isEmpty() && QFile::exists(env)) return env;
+    // A Python shipped next to the app (e.g. python\python.exe from the embeddable package) wins.
     // A 64-bit Python (e.g. the portable one shipped with the 64-bit build) cannot start on 32-bit
     // Windows: such a copy is skipped and the next Python found is used.
-    // A Python shipped next to the app (e.g. python\python.exe from the embeddable package) wins.
     QDir appDir(QCoreApplication::applicationDirPath());
     const char *bundled[] = {"python/python.exe", "python/python3", "python/bin/python3", "python3.exe", 0};
     for (int i = 0; bundled[i]; ++i)
         if (QFile::exists(appDir.filePath(QLatin1String(bundled[i]))) && WinArch::canRun(appDir.filePath(QLatin1String(bundled[i]))))
             return appDir.filePath(QLatin1String(bundled[i]));
+    // every folder on PATH, in order: the first Python 3 this PC can start
+    const QStringList path = QString::fromLocal8Bit(qgetenv("PATH")).split(QDir::listSeparator(), SGAB_SKIP_EMPTY);
     const char *names[] = {"python3", "python", "py", 0};
     for (int i = 0; names[i]; ++i) {
-        QString p = QStandardPaths::findExecutable(QLatin1String(names[i]));
-        if (!p.isEmpty() && !p.contains(QLatin1String("WindowsApps"), Qt::CaseInsensitive) && WinArch::canRun(p)) return p;
+        foreach (const QString &dir, path) {
+            const QString p = QStandardPaths::findExecutable(QLatin1String(names[i]), QStringList() << dir);
+            if (p.isEmpty() || p.contains(QLatin1String("WindowsApps"), Qt::CaseInsensitive)) continue;
+            if (WinArch::canRun(p) && isPython3(p)) return p;
+        }
     }
     return QString();
 }

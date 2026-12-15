@@ -538,6 +538,16 @@ jobs:
           cd build
           $env:QT_QPA_PLATFORM = "offscreen"
           ctest --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            # a test program that crashes can lose its buffered output: run the failed ones again, logging to a file
+            foreach ($t in Get-Content Testing/Temporary/LastTestsFailed.log) {
+              $name = ($t -split ":")[1]
+              & ".\$name.exe" -o "$name.txt,txt" | Out-Null
+              Write-Host "$name exit code $LASTEXITCODE"
+              if (Test-Path "$name.txt") { Get-Content "$name.txt" | Where-Object { $_ -notmatch "^PASS" } | Out-Host }
+            }
+            exit 1
+          }
       - name: Package
         if: matrix.full
         shell: pwsh

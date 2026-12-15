@@ -28,8 +28,7 @@ private:
 
     static bool hasPython()
     {
-        return !QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()
-            || !QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty();
+        return PythonBridge::isAvailable();   // a Python 3 (an old Python 2 on PATH does not count)
     }
     AiSetup mockSetup()
     {

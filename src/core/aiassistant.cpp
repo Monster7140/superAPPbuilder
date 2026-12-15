@@ -1,5 +1,6 @@
 #include "aiassistant.h"
 #include "winarch.h"
+#include "pythonbridge.h"
 #include "analyzer.h"
 #include "compat.h"
 
@@ -448,12 +449,7 @@ bool AiEngine::ensureStarted(const AiSetup &setup, QString *error, int timeoutMs
     QString program = setup.serverProgram;
     if (QFileInfo(program).suffix() == QLatin1String("py")) {
         // tests: a python stand-in for llama-server
-#ifdef Q_OS_WIN
-        program = QStandardPaths::findExecutable(QStringLiteral("python"));
-#else
-        program = QStandardPaths::findExecutable(QStringLiteral("python3"));
-        if (program.isEmpty()) program = QStandardPaths::findExecutable(QStringLiteral("python"));
-#endif
+        program = PythonBridge::findPython();   // a Python 3 (PATH can also hold an old Python 2)
         args.prepend(setup.serverProgram);
     }
     m_proc->start(program, args);
