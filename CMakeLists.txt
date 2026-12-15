@@ -21,6 +21,21 @@ if(MSVC)
 else()
   add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 endif()
+
+# 32-bit and 64-bit Windows are both supported (MinGW or MSVC kits). A 32-bit build runs on 32-bit
+# and 64-bit Windows; let 32-bit programs use up to 4 GB on 64-bit Windows instead of 2 GB.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  if(MSVC)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /LARGEADDRESSAWARE")
+  elseif(MINGW)
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--large-address-aware")
+  endif()
+endif()
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+  message(STATUS "Super GUI App Builder: 32-bit build")
+else()
+  message(STATUS "Super GUI App Builder: 64-bit build")
+endif()
 add_definitions(-DQT_DEPRECATED_WARNINGS -DSGAB_VERSION="${PROJECT_VERSION}")
 
 set(CORE_SOURCES
@@ -57,6 +72,7 @@ set(CORE_SOURCES
   src/core/modernwidgets.cpp
   src/core/auth.cpp
   src/core/loginwidgets.cpp
+  src/core/winarch.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
@@ -110,6 +126,10 @@ target_link_libraries(sgab_player PRIVATE sgab_core)
 add_executable(sgab_launcher WIN32 src/launcher/launcher.cpp)
 if(MSVC)
   target_compile_options(sgab_launcher PRIVATE $<$<CONFIG:Debug>:/MTd> $<$<NOT:$<CONFIG:Debug>>:/MT>)
+elseif(MINGW)
+  # MinGW: the entry point is wWinMain (-municode), and the C/C++ runtime is linked in (-static)
+  # so the launcher needs no libgcc/libstdc++ DLL, like /MT on MSVC.
+  set_property(TARGET sgab_launcher APPEND_STRING PROPERTY LINK_FLAGS " -municode -static")
 endif()
 add_dependencies(SuperGUIAppBuilder sgab_launcher sgab_player)
 endif()

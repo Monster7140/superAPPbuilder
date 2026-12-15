@@ -1,4 +1,6 @@
 #include "aiassistant.h"
+#include "winarch.h"
+#include "pythonbridge.h"
 #include "analyzer.h"
 #include "compat.h"
 
@@ -233,7 +235,13 @@ AiSetup AiSetup::detect()
             const char *cands[] = {"llama-server", "bin/llama-server", 0};
             for (int i = 0; cands[i]; ++i) {
                 QString p = dir.filePath(QLatin1String(cands[i]) + QLatin1String(kExe));
-                if (QFileInfo(p).isFile()) { s.serverProgram = p; break; }
+                if (!QFileInfo(p).isFile()) continue;
+                if (!WinArch::canRun(p)) {   // e.g. the 64-bit engine on 32-bit Windows: look further, then explain
+                    if (s.unrunnableServer.isEmpty()) s.unrunnableServer = p;
+                    continue;
+                }
+                s.serverProgram = p;
+                break;
             }
         }
         QStringList files;
@@ -268,6 +276,14 @@ void AiSetup::choose(AiSetup &s)
 {
     const qint64 ram = s.hw.totalRamMB > 0 ? s.hw.totalRamMB : 8192;
     const QString gb = QString::number(ram / 1024.0, 'f', 1);
+    if (s.serverProgram.isEmpty() && !s.unrunnableServer.isEmpty()) {
+        s.support = NoEngine;
+        s.message = QObject::tr("This PC runs 32-bit Windows, and the AI engine in the AI pack (%1) is a 64-bit program, so it cannot "
+                                "start here. The app works normally without it: the AI assistant's ready-made analyses and the "
+                                "built-in app designer still work. The language model needs 64-bit Windows.")
+                        .arg(QDir::toNativeSeparators(s.unrunnableServer));
+        return;
+    }
     if (s.serverProgram.isEmpty()) {
         s.support = NoEngine;
         s.message = QObject::tr("The AI pack is not installed: the AI engine (llama-server) was not found. Put the \"ai\" folder of the "
@@ -433,12 +449,7 @@ bool AiEngine::ensureStarted(const AiSetup &setup, QString *error, int timeoutMs
     QString program = setup.serverProgram;
     if (QFileInfo(program).suffix() == QLatin1String("py")) {
         // tests: a python stand-in for llama-server
-#ifdef Q_OS_WIN
-        program = QStandardPaths::findExecutable(QStringLiteral("python"));
-#else
-        program = QStandardPaths::findExecutable(QStringLiteral("python3"));
-        if (program.isEmpty()) program = QStandardPaths::findExecutable(QStringLiteral("python"));
-#endif
+        program = PythonBridge::findPython();   // a Python 3 (PATH can also hold an old Python 2)
         args.prepend(setup.serverProgram);
     }
     m_proc->start(program, args);

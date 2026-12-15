@@ -496,7 +496,7 @@ uint64_t rd64(const uint8_t *p) { return uint64_t(rd32(p)) | (uint64_t(rd32(p + 
 bool seekTo(FILE *f, uint64_t pos)
 {
 #ifdef _WIN32
-    return _fseeki64(f, __int64(pos), SEEK_SET) == 0;
+    return _fseeki64(f, static_cast<long long>(pos), SEEK_SET) == 0;
 #else
     return fseeko(f, off_t(pos), SEEK_SET) == 0;
 #endif
