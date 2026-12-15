@@ -1,5 +1,6 @@
 #include "pythonbridge.h"
 #include "scriptapi.h"
+#include "winarch.h"
 
 #include <QCoreApplication>
 #include <QDate>
@@ -26,15 +27,18 @@ QString PythonBridge::findPython()
 {
     QString env = QProcessEnvironment::systemEnvironment().value(QStringLiteral("SGAB_PYTHON"));
     if (!env.isEmpty() && QFile::exists(env)) return env;
+    // A 64-bit Python (e.g. the portable one shipped with the 64-bit build) cannot start on 32-bit
+    // Windows: such a copy is skipped and the next Python found is used.
     // A Python shipped next to the app (e.g. python\python.exe from the embeddable package) wins.
     QDir appDir(QCoreApplication::applicationDirPath());
     const char *bundled[] = {"python/python.exe", "python/python3", "python/bin/python3", "python3.exe", 0};
     for (int i = 0; bundled[i]; ++i)
-        if (QFile::exists(appDir.filePath(QLatin1String(bundled[i])))) return appDir.filePath(QLatin1String(bundled[i]));
+        if (QFile::exists(appDir.filePath(QLatin1String(bundled[i]))) && WinArch::canRun(appDir.filePath(QLatin1String(bundled[i]))))
+            return appDir.filePath(QLatin1String(bundled[i]));
     const char *names[] = {"python3", "python", "py", 0};
     for (int i = 0; names[i]; ++i) {
         QString p = QStandardPaths::findExecutable(QLatin1String(names[i]));
-        if (!p.isEmpty() && !p.contains(QLatin1String("WindowsApps"), Qt::CaseInsensitive)) return p;
+        if (!p.isEmpty() && !p.contains(QLatin1String("WindowsApps"), Qt::CaseInsensitive) && WinArch::canRun(p)) return p;
     }
     return QString();
 }

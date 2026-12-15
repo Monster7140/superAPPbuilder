@@ -9,6 +9,8 @@
 #include <QTemporaryDir>
 
 #include "aiassistant.h"
+#include "pythonbridge.h"
+#include "winarch.h"
 #include "aipanel.h"
 #include "database.h"
 #include "appdesigner.h"
@@ -244,6 +246,105 @@ private slots:
         QVERIFY(!found.contains("Qwen3.5-4B"));                 // incomplete: not offered
         QCOMPARE(s.incomplete.size(), 1);
         QVERIFY(s.incomplete.first().contains("1 of 2"));
+    }
+
+    // 32-bit and 64-bit Windows: a 64-bit program (the AI engine, a portable Python) is recognised
+    // from its PE header and skipped on 32-bit Windows, where it cannot start.
+    static void writeFakeProgram(const QString &path, quint16 machine)
+    {
+        QByteArray b(0x100, '\0');
+        b[0] = 'M'; b[1] = 'Z';
+        b[0x3c] = char(0x80);
+        b[0x80] = 'P'; b[0x81] = 'E';
+        b[0x84] = char(machine & 0xff); b[0x85] = char(machine >> 8);
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(b);
+    }
+
+    void programArchitectures()
+    {
+        QTemporaryDir dir;
+        const QString x64 = dir.filePath("x64.exe"), x86 = dir.filePath("x86.exe"), text = dir.filePath("script.py");
+        writeFakeProgram(x64, WinArch::X64);
+        writeFakeProgram(x86, WinArch::X86);
+        { QFile f(text); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("print('hi')\n"); }
+        QCOMPARE(int(WinArch::programMachine(x64)), int(WinArch::X64));
+        QCOMPARE(int(WinArch::programMachine(x86)), int(WinArch::X86));
+        QCOMPARE(int(WinArch::programMachine(text)), int(WinArch::Unknown));
+        QCOMPARE(int(WinArch::programMachine(dir.filePath("missing.exe"))), int(WinArch::Unknown));
+
+        qputenv("SGAB_FAKE_OS_ARCH", "i386");                 // 32-bit Windows
+        QVERIFY(!WinArch::osIs64Bit());
+        QVERIFY(!WinArch::canRun(x64));
+        QVERIFY(WinArch::canRun(x86));
+        QVERIFY(WinArch::canRun(text));                       // not a Windows program: left to the normal start-up
+        qputenv("SGAB_FAKE_OS_ARCH", "x86_64");               // 64-bit Windows runs both
+        QVERIFY(WinArch::canRun(x64));
+        QVERIFY(WinArch::canRun(x86));
+        qputenv("SGAB_FAKE_OS_ARCH", "arm64");                // ARM64 Windows 11 emulates x86 and x64
+        QVERIFY(WinArch::canRun(x64));
+        QVERIFY(WinArch::canRun(x86));
+        qunsetenv("SGAB_FAKE_OS_ARCH");
+        QVERIFY(WinArch::canRun(x86));
+        QVERIFY(WinArch::thisProgramBits() == QLatin1String("32-bit") || WinArch::thisProgramBits() == QLatin1String("64-bit"));
+    }
+
+    void engineSkippedOn32BitWindows()
+    {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no AI engine program");
+#endif
+        QTemporaryDir dir;
+        QDir d(dir.path());
+        d.mkpath("models");
+#ifdef Q_OS_WIN
+        const QString server = d.filePath("llama-server.exe");
+#else
+        const QString server = d.filePath("llama-server");
+#endif
+        writeFakeProgram(server, WinArch::X64);
+        { QFile f(d.filePath("models/Qwen3.5-2B-Q4_K_M.gguf")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(50, 'x')); }
+        qputenv("SGAB_AI_DIR", d.absolutePath().toLocal8Bit());
+        qputenv("SGAB_AI_FAKE_RAM_MB", "8192");
+        qputenv("SGAB_AI_FAKE_CORES", "4");
+
+        qputenv("SGAB_FAKE_OS_ARCH", "i386");
+        AiSetup s32 = AiSetup::detect();
+        qputenv("SGAB_FAKE_OS_ARCH", "x86_64");
+        AiSetup s64 = AiSetup::detect();
+        qunsetenv("SGAB_FAKE_OS_ARCH");
+        qunsetenv("SGAB_AI_DIR");
+        qunsetenv("SGAB_AI_FAKE_RAM_MB");
+        qunsetenv("SGAB_AI_FAKE_CORES");
+
+        if (!AiSetup::userEnabled()) QSKIP("the AI assistant is turned off in this user's settings");
+        QVERIFY(s32.serverProgram.isEmpty());
+        QCOMPARE(QFileInfo(s32.unrunnableServer), QFileInfo(server));
+        QCOMPARE(int(s32.support), int(AiSetup::NoEngine));
+        QVERIFY2(s32.message.contains("32-bit Windows") && s32.message.contains("64-bit"), qPrintable(s32.message));
+        QVERIFY(!s32.usable());
+
+        QCOMPARE(QFileInfo(s64.serverProgram), QFileInfo(server));   // the same pack on 64-bit Windows is used
+        QVERIFY(s64.unrunnableServer.isEmpty());
+        QVERIFY2(s64.usable(), qPrintable(s64.message));
+    }
+
+    void python64SkippedOn32BitWindows()
+    {
+        const QString found64 = PythonBridge::findPython();
+        qputenv("SGAB_FAKE_OS_ARCH", "i386");
+        const QString found32 = PythonBridge::findPython();
+        qunsetenv("SGAB_FAKE_OS_ARCH");
+        // whatever is found on 32-bit Windows must be startable there
+        if (!found32.isEmpty()) {
+            qputenv("SGAB_FAKE_OS_ARCH", "i386");
+            const bool ok = WinArch::canRun(found32);
+            qunsetenv("SGAB_FAKE_OS_ARCH");
+            QVERIFY2(ok, qPrintable(found32));
+        }
+        // a 64-bit Python found on 64-bit Windows is not offered on 32-bit Windows
+        if (WinArch::programMachine(found64) == WinArch::X64) QVERIFY(found32 != found64);
     }
 
     void pipelineWithMockEngine()

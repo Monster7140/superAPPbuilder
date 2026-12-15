@@ -468,9 +468,141 @@ jobs:
             SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip
             SalesManager-NoLLM-edition-full-example.exe
 
+  windows-arch:
+    # 32-bit and 64-bit Windows with the MinGW and MSVC kits. The 32-bit MinGW build (Qt 5.9, the
+    # kit of the Qt 5.9 installer) is packaged and its exported app run on a clean PC; a 32-bit
+    # program runs on 32-bit and 64-bit Windows. Qt 5.9 has no 64-bit MinGW kit: Qt 5.12 is the
+    # oldest Qt with one.
+    name: Windows (${{ matrix.name }})
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Qt 5.9 MinGW 32-bit, packaged
+            qt: '5.9.9'
+            arch: win32_mingw53
+            tools: 'tools_mingw,qt.tools.win32_mingw530'
+            mingw: mingw530_32
+            bits: '32'
+            full: true
+          - name: Qt 5.12 MinGW 64-bit
+            qt: '5.12.12'
+            arch: win64_mingw73
+            tools: 'tools_mingw,qt.tools.win64_mingw730'
+            mingw: mingw730_64
+            bits: '64'
+            full: false
+          - name: Qt 5.9 MSVC 32-bit
+            qt: '5.9.9'
+            arch: win32_msvc2015
+            tools: ''
+            mingw: ''
+            bits: '32'
+            full: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ matrix.qt }}
+          host: windows
+          target: desktop
+          arch: ${{ matrix.arch }}
+          tools: ${{ matrix.tools }}
+      - name: MinGW compiler of the Qt kit first on PATH
+        if: matrix.mingw != ''
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:IQTA_TOOLS "${{ matrix.mingw }}\bin"
+          if (!(Test-Path "$bin\g++.exe")) { Get-ChildItem $env:IQTA_TOOLS | Out-Host; throw "MinGW not found in $bin" }
+          $bin | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: matrix.mingw == ''
+        with:
+          arch: x86
+      - name: Configure (MinGW)
+        if: matrix.mingw != ''
+        run: |
+          g++ --version
+          cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_SH=CMAKE_SH-NOTFOUND
+      - name: Configure (MSVC)
+        if: matrix.mingw == ''
+        run: cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j 4
+      - name: The programs are ${{ matrix.bits }}-bit
+        run: python tools/check_pe.py ${{ matrix.bits }} build/SuperGUIAppBuilder.exe build/sgab_player.exe build/sgab_launcher.exe
+      - name: Tests
+        run: |
+          cd build
+          $env:QT_QPA_PLATFORM = "offscreen"
+          ctest --output-on-failure
+      - name: Package
+        if: matrix.full
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build/SuperGUIAppBuilder.exe, build/sgab_player.exe, build/sgab_launcher.exe dist/
+          # the launcher must need no DLL but Windows' own (C/C++ runtime linked in)
+          $imports = objdump -p dist/sgab_launcher.exe | Select-String "DLL Name"
+          $imports | Out-Host
+          if ($imports | Where-Object { $_ -match "libgcc|libstdc|libwinpthread" }) { throw "sgab_launcher.exe needs MinGW DLLs" }
+          windeployqt --release --no-translations --compiler-runtime dist/SuperGUIAppBuilder.exe
+          windeployqt --release --no-translations --compiler-runtime dist/sgab_player.exe
+          Copy-Item -Recurse examples dist/examples
+          Copy-Item README.md dist/
+          Get-ChildItem dist | Out-Host
+          if (!(Test-Path dist/libstdc++-6.dll)) { throw "the MinGW runtime was not copied" }
+      - name: Exported app on a clean PC (single .exe and sign-in example)
+        if: matrix.full
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force shots, out, out_secure | Out-Null
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager.sgab", "out/SalesManager.exe"
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--export-exe", "dist/examples/sales_manager_secure.sgab", "out_secure/SalesManager.exe"
+          python tools/check_pe.py 32 out/SalesManager.exe out_secure/SalesManager.exe
+          if ($LASTEXITCODE -ne 0) { throw "the exported apps must be 32-bit" }
+          $clean = "C:\cleanpc32"
+          New-Item -ItemType Directory -Force $clean, "$clean\localappdata", "$clean\secure" | Out-Null
+          Copy-Item out/SalesManager.exe, examples/sales_data.xlsx $clean/
+          Copy-Item out_secure/SalesManager.exe, examples/sales_data.xlsx "$clean\secure"
+          $shots = (Resolve-Path shots).Path
+          $saved = @{ PATH = $env:PATH; LOCALAPPDATA = $env:LOCALAPPDATA }
+          $env:PATH = "C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem"
+          $env:LOCALAPPDATA = "$clean\localappdata"
+          foreach ($v in "QT_PLUGIN_PATH", "QML2_IMPORT_PATH", "Qt5_DIR", "Qt5_Dir", "QT_ROOT_DIR", "QTDIR") { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          $p1 = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", "$shots\exported_app_x86.png"
+          $p2 = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", "$clean\second.png"
+          $p3 = Start-Process -Wait -PassThru -WorkingDirectory "$clean\secure" -FilePath "$clean\secure\SalesManager.exe" -ArgumentList "--login", "demo", "Demo-2024!", "--screenshot", "$shots\exported_signed_in_x86.png" -RedirectStandardOutput "$clean\ok.txt"
+          $env:PATH = $saved.PATH
+          $env:LOCALAPPDATA = $saved.LOCALAPPDATA
+          Write-Host "exit codes: $($p1.ExitCode) $($p2.ExitCode) $($p3.ExitCode)"
+          Get-Content "$clean\ok.txt" | Out-Host
+          if (!(Test-Path "$shots\exported_app_x86.png") -or !(Test-Path "$clean\second.png")) { throw "the 32-bit single-file app did not start on the clean PC" }
+          if (!(Select-String -Quiet -Path "$clean\ok.txt" -Pattern "signed in as demo")) { throw "sign-in failed in the 32-bit app" }
+          # the builder itself, including when it believes it runs on 32-bit Windows
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots", "dist/examples/sales_manager.sgab", "--theme", "light"
+          $env:SGAB_FAKE_OS_ARCH = "i386"
+          New-Item -ItemType Directory -Force shots32 | Out-Null
+          Start-Process -Wait -FilePath dist/SuperGUIAppBuilder.exe -ArgumentList "--screenshots", "shots32", "dist/examples/sales_manager.sgab", "--theme", "light"
+          Remove-Item Env:SGAB_FAKE_OS_ARCH
+          if (!(Test-Path shots/designer.png) -or !(Test-Path shots32/designer.png)) { throw "builder screenshots missing" }
+          Copy-Item shots/designer.png shots/designer_x86.png
+          Copy-Item out/SalesManager.exe SalesManager-example-single-file-x86.exe
+          7z a -tzip -mx=5 SuperGUIAppBuilder-windows-x86.zip ./dist/* | Select-Object -Last 3
+      - uses: actions/upload-artifact@v4
+        if: matrix.full
+        with:
+          name: windows-x86
+          path: |
+            SuperGUIAppBuilder-windows-x86.zip
+            SalesManager-example-single-file-x86.exe
+            shots/*_x86.png
+
   release:
     name: Publish Windows download
-    needs: [windows, windows-nollm]
+    needs: [windows, windows-nollm, windows-arch]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     permissions:
@@ -487,6 +619,6 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full example app as one .exe per edition: SalesManager-LLM-edition-full-example.exe and SalesManager-NoLLM-edition-full-example.exe (copy anywhere and start). Full LLM edition with the 2B model included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens)." \
-            art/windows-zips/*.zip art/windows-zips/*.exe art/windows-nollm-zip/*.zip art/windows-nollm-zip/*.exe \
+            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full example app as one .exe per edition: SalesManager-LLM-edition-full-example.exe and SalesManager-NoLLM-edition-full-example.exe (copy anywhere and start). Full LLM edition with the 2B model included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens). 32-bit Windows: SuperGUIAppBuilder-windows-x86.zip is a 32-bit build (Qt 5.9, MinGW) that runs on 32-bit and 64-bit Windows; apps it exports are 32-bit too (SalesManager-example-single-file-x86.exe). It has no AI pack: on 64-bit Windows the ai folder works with it as well; on 32-bit Windows the language model cannot run (the 64-bit engine is skipped) and the rest of the app works." \
+            art/windows-zips/*.zip art/windows-zips/*.exe art/windows-nollm-zip/*.zip art/windows-nollm-zip/*.exe art/windows-x86/*.zip art/windows-x86/*.exe \
             art/screenshots-windows/*.png art/screenshots-windows/*.md art/screenshots-windows-nollm/*.png art/screenshots-windows-nollm/*.md
