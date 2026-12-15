@@ -17,6 +17,7 @@ import json
 import math
 import os
 import random
+import resource
 import time
 
 import torch
@@ -39,6 +40,18 @@ def encode(tok, chat, max_len):
     return p + a, [-100] * len(p) + a
 
 
+def answer_loss(model, x, y, dev):
+    """Cross-entropy on the answer tokens only. The vocabulary projection (150k words) runs only where an
+    answer token is predicted, not over the whole prompt: much less memory and about a quarter less work."""
+    base = model.get_base_model() if hasattr(model, "get_base_model") else model
+    ids = torch.tensor([x], device=dev)
+    labels = torch.tensor(y[1:], device=dev)
+    pos = (labels != -100).nonzero(as_tuple=True)[0]
+    hidden = base.model(input_ids=ids).last_hidden_state[0, :-1]
+    logits = base.lm_head(hidden[pos]).float()
+    return torch.nn.functional.cross_entropy(logits, labels[pos])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", required=True)
@@ -49,10 +62,11 @@ def main():
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--rank", type=int, default=64)
     ap.add_argument("--accum", type=int, default=16, help="examples per optimizer step")
-    ap.add_argument("--max-len", type=int, default=3072)
+    ap.add_argument("--max-len", type=int, default=2048)
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--limit", type=int, default=0, help="use only this many training examples (quick tests)")
     ap.add_argument("--full", action="store_true", help="train all weights instead of LoRA adapters")
+    ap.add_argument("--checkpoint-every", type=int, default=10, help="optimizer steps between checkpoints (training resumes from the last one)")
     a = ap.parse_args()
     if a.threads:
         torch.set_num_threads(a.threads)
@@ -98,17 +112,30 @@ def main():
         tot, n = 0.0, 0
         with torch.no_grad(), torch.autocast(dev, dtype=torch.bfloat16):
             for x, y in evals:
-                out = model(input_ids=torch.tensor([x], device=dev), labels=torch.tensor([y], device=dev))
+                loss = answer_loss(model, x, y, dev)
                 k = sum(1 for t in y if t != -100)
-                tot += float(out.loss) * k
+                tot += float(loss) * k
                 n += k
         model.train()
         return tot / max(1, n)
 
-    log = open(os.path.join(a.out, "train_log.jsonl"), "w")
-    print("eval loss before training: %s" % evaluate(), flush=True)
+    ckpt = os.path.join(a.out, "checkpoint")
+    step = 0
+    if not a.full and os.path.exists(os.path.join(ckpt, "state.pt")):
+        # a stopped run goes on where it stopped (same data order, optimizer and schedule)
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+        set_peft_model_state_dict(model, load_file(os.path.join(ckpt, "adapter_model.safetensors")))
+        st = torch.load(os.path.join(ckpt, "state.pt"), weights_only=False)
+        opt.load_state_dict(st["opt"])
+        sched.load_state_dict(st["sched"])
+        step = st["step"]
+        print("resumed at step %d" % step, flush=True)
+    log = open(os.path.join(a.out, "train_log.jsonl"), "a")
+    if step == 0:
+        print("eval loss before training: %s" % evaluate(), flush=True)
     model.train()
-    step, seen, t0 = 0, 0, time.time()
+    seen, t0, step0 = 0, time.time(), step
     order = []
     while len(order) < steps_total * a.accum:
         idx = list(range(len(enc)))
@@ -117,11 +144,13 @@ def main():
     order = order[: steps_total * a.accum]
     run_loss, run_n = 0.0, 0
     for i, k in enumerate(order):
+        if i < step0 * a.accum:
+            continue
         x, y = enc[k]
         with torch.autocast(dev, dtype=torch.bfloat16):
-            out = model(input_ids=torch.tensor([x], device=dev), labels=torch.tensor([y], device=dev))
-        (out.loss / a.accum).backward()
-        run_loss += float(out.loss)
+            loss = answer_loss(model, x, y, dev)
+        (loss / a.accum).backward()
+        run_loss += float(loss.detach())
         run_n += 1
         seen += len(x)
         if (i + 1) % a.accum == 0:
@@ -132,15 +161,21 @@ def main():
             step += 1
             el = time.time() - t0
             rec = {"step": step, "of": steps_total, "loss": round(run_loss / run_n, 4), "lr": sched.get_last_lr()[0], "min": round(el / 60, 1),
-                   "eta_min": round(el / step * (steps_total - step) / 60, 1), "tok_s": round(seen / el, 1)}
+                   "eta_min": round(el / (step - step0) * (steps_total - step) / 60, 1), "tok_s": round(seen / el, 1),
+                   "rss_gb": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576.0, 2)}
             run_loss, run_n = 0.0, 0
             if step % 25 == 0 or step == steps_total:
                 rec["eval_loss"] = evaluate()
             print(json.dumps(rec), flush=True)
             log.write(json.dumps(rec) + "\n")
             log.flush()
-            if step % 50 == 0 and not a.full:
-                model.save_pretrained(os.path.join(a.out, "adapter"))
+            if step % a.checkpoint_every == 0 and not a.full and step < steps_total:
+                model.save_pretrained(ckpt + ".tmp")
+                torch.save({"opt": opt.state_dict(), "sched": sched.state_dict(), "step": step}, os.path.join(ckpt + ".tmp", "state.pt"))
+                if os.path.exists(ckpt):
+                    import shutil
+                    shutil.rmtree(ckpt)
+                os.replace(ckpt + ".tmp", ckpt)
     final = os.path.join(a.out, "merged")
     if a.full:
         model = model.to(torch.bfloat16)
