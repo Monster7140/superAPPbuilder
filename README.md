@@ -271,6 +271,8 @@ cd build && ctest --output-on-failure      # on Linux without a display, set QT_
 
 You can also open `CMakeLists.txt` in Qt Creator and build there.
 
+**qmake (.pro), offline, for example Qt 5.9 with MinGW.** No CMake needed: open **`superappbuilder.pro`** in Qt Creator (*File → Open File or Project*), pick your kit (for example *Desktop Qt 5.9 MinGW 32bit*), then *Build* (Ctrl+B) and *Run* (Ctrl+R). The no-LLM edition is **`no-llm-edition/no-llm-edition.pro`**. Nothing is downloaded: the build needs only Qt and the compiler of its kit. The programs end up in the `bin` folder of the build folder (Qt Creator puts the build folder next to the source folder); `SuperGUIAppBuilder` is the one to run, and `sgab_player` and `sgab_launcher` are built next to it. From the command line (the Qt kit's own prompt): `qmake superappbuilder.pro`, then `mingw32-make -j4` (MinGW), `nmake` (MSVC) or `make`; `mingw32-make check` runs the tests. `CONFIG+=sgab_no_tests` on the qmake line skips the test programs for a faster build. The qmake files are in `qmake/` and build exactly the same programs as `CMakeLists.txt`.
+
 The build produces:
 
 * `SuperGUIAppBuilder`: the builder (IDE).

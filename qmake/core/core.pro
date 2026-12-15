@@ -1,0 +1,23 @@
+# sgab_core: the engine shared by the builder, the player and the tests (static library)
+include($$PWD/../sgab.pri)
+TEMPLATE = lib
+CONFIG += staticlib
+TARGET = sgab_core
+DESTDIR = $$SGAB_LIB
+
+S = $$SGAB_ROOT/src/core
+SOURCES += \
+    $$S/zip.cpp $$S/xlsx.cpp $$S/csv.cpp $$S/database.cpp $$S/importer.cpp $$S/analyzer.cpp \
+    $$S/project.cpp $$S/widgetregistry.cpp $$S/widgetfactory.cpp $$S/chartwidget.cpp $$S/databinder.cpp \
+    $$S/transpiler.cpp $$S/scriptapi.cpp $$S/scripthost.cpp $$S/pythonbridge.cpp $$S/report.cpp \
+    $$S/runtime.cpp $$S/payload.cpp $$S/formcode.cpp $$S/extrawidgets.cpp $$S/sheetbuilder.cpp \
+    $$S/onefile.cpp $$S/codeconverter.cpp $$S/aiassistant.cpp $$S/aiactions.cpp $$S/aipanel.cpp \
+    $$S/appspec.cpp $$S/appdesigner.cpp $$S/theme.cpp $$S/iconset.cpp $$S/modernwidgets.cpp \
+    $$S/auth.cpp $$S/loginwidgets.cpp $$S/winarch.cpp
+HEADERS += $$files($$S/*.h)
+RESOURCES += $$SGAB_ROOT/src/resources/resources.qrc
+
+equals(SGAB_NO_LLM, 1) {
+    SOURCES += $$SGAB_ROOT/no-llm-edition/src/smartengine.cpp
+    HEADERS += $$SGAB_ROOT/no-llm-edition/src/smartengine.h
+}
