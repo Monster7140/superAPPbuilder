@@ -105,6 +105,8 @@ set(IDE_SOURCES
   src/ide/importdialog.cpp
   src/ide/exportexedialog.cpp
   src/ide/snippets.cpp
+  src/ide/snippetlibrary.cpp
+  src/ide/apicatalog.cpp
   src/ide/aidesignerdialog.cpp
   src/ide/icons.cpp
 )

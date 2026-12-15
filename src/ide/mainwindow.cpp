@@ -901,6 +901,13 @@ void MainWindow::updateCompletions()
     foreach (const FormModel &f, m_project.forms) names << f.name;
     if (m_db->isOpen()) names << m_db->tables();
     m_code->setCompletionNames(names);
+    QMap<QString, QString> types;
+    QStringList forms;
+    foreach (const FormModel &f, m_project.forms) {
+        forms << f.name;
+        foreach (const WidgetItem &w, f.widgets) types.insert(w.name, w.type);
+    }
+    m_code->setCodeContext(types, forms, m_db->isOpen() ? m_db->tables() : QStringList());
 }
 
 void MainWindow::onCanvasChanged()
