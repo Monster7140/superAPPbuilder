@@ -41,6 +41,9 @@ struct AiModelInfo {
     int needCores = 1;     // CPU threads it needs to answer in reasonable time (bigger models need more)
     bool needAvx2 = false;
     QStringList files;     // every file of the model: just path, or all parts of a split model (-00001-of-0000N.gguf)
+    // "designer" or "analyst": a small model trained for that one job (sgab-designer-*.gguf, sgab-analyst-*.gguf);
+    // empty for a general model. The app writes shorter prompts for them, in the format they were trained on.
+    QString role;
     bool isValid() const { return !path.isEmpty(); }
 };
 
@@ -53,9 +56,15 @@ struct AiSetup {
     QList<AiModelInfo> models;      // every model found, smallest first
     QStringList incomplete;         // split models with parts missing (named in the message)
     AiModelInfo model;              // the one chosen for this PC
+    AiModelInfo designerModel;      // the specialized model of the AI app designer, if installed
+    AiModelInfo analystModel;       // the specialized model of the AI data assistant, if installed
     Support support = NoEngine;
     QString message;                // plain-language explanation for the user
     bool usable() const { return support == Ready || support == Slow; }
+    bool specialized() const { return !model.role.isEmpty(); }
+    // The setup for one job ("designer" or "analyst"): its specialized model when one is installed, fits the
+    // PC and is not turned off; otherwise this setup (the general model) unchanged.
+    AiSetup forRole(const QString &role) const;
 
     static QStringList searchDirs();          // where the AI pack is looked for
     static AiSetup detect();                  // full detection, honours the user's settings
@@ -68,6 +77,9 @@ struct AiSetup {
     static void setUserEnabled(bool on);
     static QString preferredModel();          // QSettings ai/model (empty = automatic)
     static void setPreferredModel(const QString &path);
+    static bool specializedEnabled();         // QSettings ai/specialized (default on); SGAB_AI_GENERAL=1 turns it off
+    static void setSpecializedEnabled(bool on);
+    static QString roleOfFile(const QString &fileName);   // "designer", "analyst" or empty
     static QString aiPackDir();               // the folder that holds the AI pack (first found), or empty
 };
 
@@ -87,6 +99,9 @@ public:
     // One chat completion. schema: JSON schema the answer must follow (empty = free text).
     // Returns the message content, or an empty string and *error.
     QString chat(const QJsonArray &messages, const QJsonObject &schema, int maxTokens, QString *error, int timeoutMs = 240000);
+    // The same with the schema as JSON text: its key order is kept, and the grammar makes the model write
+    // the keys in that order (QJsonObject would sort them).
+    QString chat(const QJsonArray &messages, const QByteArray &schemaJson, int maxTokens, QString *error, int timeoutMs = 240000);
     QString log() const { return m_log; }
 
 signals:
@@ -230,6 +245,22 @@ public:
     // A typed request that means an action ("find red flags", "critical issues in sales"), or none.
     AiAction actionFor(const QString &question);
 
+    // The prompts, as sent to the model (public for "--ai-dataset", which writes training data in exactly
+    // the format the app uses). specialized = the short format of the analyst model.
+    bool specializedPrompts() const;
+    void setForceSpecializedPrompts(bool on) { m_forceSpecialized = on; }
+    QJsonArray planMessages(const QString &question, const QString &understood, const QList<AiText::Correction> &fixes,
+                            const QString &previousSql, const QString &previousError);
+    QJsonArray explainMessages(const QString &question, const QString &context) const;
+    QJsonArray summarizeMessages(const QString &what, const QStringList &facts) const;
+    static QString resultContext(const QString &sql, const QueryResult &r);
+    QStringList analysisFacts(const QString &table);
+    QueryResult runQuery(const QString &sql) { return runSql(sql); }
+    // what the last action asked the model to summarize (also without a model)
+    QString lastSummaryWhat() const { return m_lastSummaryWhat; }
+    QStringList lastSummaryFacts() const { return m_lastSummaryFacts; }
+    AiSetup runSetup() const { return m_setup.forRole(QStringLiteral("analyst")); }
+
 signals:
     void progress(const QString &text);
 
@@ -257,6 +288,9 @@ private:
     QStringList m_scope;
     QHash<QString, TableAnalysis> m_analyses;
     QHash<QString, QList<AiFinding> > m_findings;
+    bool m_forceSpecialized = false;
+    QString m_lastSummaryWhat;
+    QStringList m_lastSummaryFacts;
 public:
     const QList<AiFinding> &findings(const QString &table);   // the red-flag check of a table (cached)
 };

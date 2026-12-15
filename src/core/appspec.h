@@ -41,6 +41,13 @@ QJsonObject jsonSchema();
 // The part of the prompt that explains the spec format, the item kinds and button actions.
 QString guide();
 
+// The specialized designer model (sgab-designer-*.gguf) was trained to write the spec with its keys in one
+// fixed order. designerSchema() is that schema as JSON text (the order is kept, the grammar enforces it),
+// and canonical() writes a spec in the same order and with the same keys, compact: the form shown to the
+// model and the answers it was trained on look exactly alike.
+QByteArray designerSchema();
+QString canonical(const QJsonObject &spec);
+
 // Finds the JSON object in a model answer (code fences, text around it, trailing commas,
 // single quotes and comments are tolerated). Returns an empty object and *error when there is none.
 QJsonObject parse(const QString &text, QString *error = 0);

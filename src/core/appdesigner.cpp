@@ -6,6 +6,7 @@
 #include "widgetregistry.h"
 
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJSEngine>
 #include <QTextStream>
 #include <QHash>
@@ -1398,6 +1399,29 @@ const AiCatalog &AppDesigner::catalog()
 
 QJsonArray AppDesigner::modelMessages(const QString &text, const QJsonObject &draft)
 {
+    if (specializedPrompts()) {
+        // the designer model learned the spec format and its rules: it only needs the data and the request
+        QString system = QStringLiteral("SGAB designer: form spec.\n\nTHE DATA:\n");
+        system += m_db ? catalog().text : QString();
+        if (m_project) {
+            QStringList forms;
+            foreach (const FormModel &f, m_project->forms) if (f.name != m_formName) forms << f.name;
+            if (!forms.isEmpty()) system += QStringLiteral("\nOther forms of the app: %1").arg(forms.join(QStringLiteral(", ")));
+        }
+        QString user = m_spec.isEmpty() ? QStringLiteral("Design a new form: %1").arg(text)
+                                        : QStringLiteral("The form now:\n%1\n\nChange it: %2").arg(AppSpec::canonical(m_spec), text);
+        if (m_db) {
+            QStringList f;
+            foreach (const AiText::Correction &c, AiText::corrections(text, catalog().vocabulary)) f << QStringLiteral("\"%1\" means %2").arg(c.from, c.to);
+            if (!f.isEmpty()) user += QStringLiteral("\n(Spelling: %1.)").arg(f.join(QStringLiteral(", ")));
+        }
+        QJsonObject sys, u;
+        sys[QStringLiteral("role")] = QStringLiteral("system");
+        sys[QStringLiteral("content")] = system;
+        u[QStringLiteral("role")] = QStringLiteral("user");
+        u[QStringLiteral("content")] = user;
+        return QJsonArray() << sys << u;
+    }
     QString system = AppSpec::guide();
     system += QStringLiteral("\n\nThe data (tables, columns, types, example values):\n");
     system += m_db ? catalog().text : QString();
@@ -1563,10 +1587,12 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
     r.request = text;
     r.engine = QStringLiteral("ai");
     AiEngine *engine = m_engine ? m_engine : AiEngine::shared();
-    if (!engine->isRunning() || engine->modelPath() != m_setup.model.path) {
+    const AiSetup setup = runSetup();
+    if (!engine->isRunning() || engine->modelPath() != setup.model.path) {
         connect(engine, &AiEngine::status, this, &AppDesigner::progress, Qt::UniqueConnection);
-        if (!engine->ensureStarted(m_setup, error)) return r;
+        if (!engine->ensureStarted(setup, error)) return r;
     }
+    const bool special = specializedPrompts();
     const Project &project = m_project ? *m_project : m_emptyProject;
     // the built-in planner's answer grounds the small model and fills in what it forgets
     QJsonObject draft = AppPlanner::plan(text, m_spec, m_db, project, 0, 0);
@@ -1575,7 +1601,8 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
     for (int attempt = 0; attempt < 3; ++attempt) {
         emit progress(attempt == 0 ? tr("The AI is designing the form...") : tr("The AI is fixing its answer (try %1)...").arg(attempt + 1));
         QString err;
-        QString answer = engine->chat(messages, AppSpec::jsonSchema(), 2000, &err);
+        QString answer = special ? engine->chat(messages, AppSpec::designerSchema(), 2000, &err)
+                                : engine->chat(messages, AppSpec::jsonSchema(), 2000, &err);
         if (answer.isEmpty()) { *error = err; return r; }
         QString perr;
         QJsonObject spec = AppSpec::parse(answer, &perr);
@@ -1677,8 +1704,9 @@ int aiDesignCommandLine(Database &db, const Project &project, const QStringList 
     QTextStream out(stdout);
     AppDesigner d(&db);
     d.setProject(&project);
-    AiSetup setup = AiSetup::detect();
-    d.setSetup(setup);
+    const AiSetup all = AiSetup::detect();
+    d.setSetup(all);
+    const AiSetup setup = all.forRole(QStringLiteral("designer"));   // what designs: the designer model when installed
     QJsonObject info;
     info[QStringLiteral("setup")] = setup.message;
     info[QStringLiteral("model")] = setup.model.name;
@@ -1733,4 +1761,184 @@ int aiDesignCommandLine(Database &db, const Project &project, const QStringList 
     }
     AiEngine::shared()->stop();
     return rc;
+}
+
+// ---------------------------------------------------------------- training data for the specialized models
+
+static QJsonObject compileReport(const QJsonObject &spec, Database &db, const Project &project, const QString &replacing)
+{
+    QJsonObject o;
+    AppSpec::Compiled c = AppSpec::compile(spec, &db, project, replacing);
+    o[QStringLiteral("ok")] = c.ok;
+    o[QStringLiteral("errors")] = QJsonArray::fromStringList(c.errors);
+    o[QStringLiteral("fixes")] = QJsonArray::fromStringList(c.fixes);
+    o[QStringLiteral("summary")] = QJsonArray::fromStringList(c.summary);
+    o[QStringLiteral("target")] = AppSpec::canonical(spec);
+    if (!c.ok) return o;
+    o[QStringLiteral("clean")] = c.spec;
+    o[QStringLiteral("formName")] = c.form.name;
+    QStringList widgets;
+    foreach (const WidgetItem &w, c.form.widgets) widgets << w.type + QLatin1Char(':') + w.name;
+    o[QStringLiteral("widgets")] = QJsonArray::fromStringList(widgets);
+    // the same checks as --ai-design: layout code, handler code and every query must work
+    bool valid = true;
+    FormModel back = c.form;
+    QString err;
+    if (!FormCode::apply(FormCode::generate(c.form), back, &err)) { valid = false; o[QStringLiteral("layoutError")] = err; }
+    QJSEngine e;
+    QJSValue v = e.evaluate(QStringLiteral("(function(){\n%1\n})").arg(c.code));
+    if (v.isError()) { valid = false; o[QStringLiteral("codeError")] = v.toString(); }
+    foreach (const WidgetItem &w, c.form.widgets) {
+        QString q = w.props.value(QStringLiteral("bindQuery")).toString();
+        if (!q.isEmpty() && !db.query(q).ok()) { valid = false; o[QStringLiteral("queryError")] = q; }
+    }
+    o[QStringLiteral("valid")] = valid;
+    o[QStringLiteral("code")] = c.code;
+    return o;
+}
+
+int aiDatasetCommandLine(Database &db, const Project &projectIn, const QString &inFile)
+{
+    // One JSON request per line in, one JSON answer per line out: the exact prompts of the specialized
+    // models for questions, results, findings and design requests, and compile checks of design answers.
+    QFile f(inFile);
+    if (!f.open(QIODevice::ReadOnly)) { QTextStream(stderr) << "cannot read " << inFile << "\n"; return 2; }
+    QTextStream out(stdout);
+    out.setCodec("UTF-8");
+    AiAssistant ai(&db);
+    ai.setForceSpecializedPrompts(true);
+    QHash<QString, QList<AiAction> > actionCache;
+    AiSetup setup;
+    bool haveSetup = false;
+    AiAssistant *runner = 0;
+    while (!f.atEnd()) {
+        const QByteArray line = f.readLine().trimmed();
+        if (line.isEmpty()) continue;
+        const QJsonObject in = QJsonDocument::fromJson(line).object();
+        const QString task = in.value(QStringLiteral("task")).toString();
+        QJsonObject o;
+        o[QStringLiteral("id")] = in.value(QStringLiteral("id"));
+        Project project = projectIn;
+        foreach (const QJsonValue &n, in.value(QStringLiteral("forms")).toArray()) {
+            FormModel fm;
+            fm.name = n.toString();
+            project.forms << fm;
+        }
+        if (task == QLatin1String("plan")) {
+            const QString q = in.value(QStringLiteral("question")).toString();
+            QList<AiText::Correction> fixes = AiText::corrections(q, ai.catalog().vocabulary);
+            QJsonArray corr;
+            foreach (const AiText::Correction &c, fixes) corr << QStringLiteral("%1 -> %2").arg(c.from, c.to);
+            o[QStringLiteral("corrections")] = corr;
+            o[QStringLiteral("offLimits")] = AiText::offLimitsSubject(q, ai.catalog().vocabulary);
+            o[QStringLiteral("clearlyOffTopic")] = AiText::clearlyOffTopic(q, ai.catalog().vocabulary);
+            o[QStringLiteral("messages")] = ai.planMessages(q, AiText::applyCorrections(q, fixes), fixes, in.value(QStringLiteral("prevSql")).toString(),
+                                                            in.value(QStringLiteral("prevError")).toString());
+            const QString sql = in.value(QStringLiteral("sql")).toString();
+            if (!sql.isEmpty()) {
+                QueryResult r = ai.runQuery(sql);
+                o[QStringLiteral("sqlOk")] = r.ok();
+                o[QStringLiteral("sqlError")] = r.error;
+                o[QStringLiteral("rowCount")] = r.rows.size();
+            }
+        } else if (task == QLatin1String("explain")) {
+            const QString sql = in.value(QStringLiteral("sql")).toString();
+            QueryResult r = ai.runQuery(sql);
+            o[QStringLiteral("sqlOk")] = r.ok();
+            if (!r.ok()) { o[QStringLiteral("sqlError")] = r.error; out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n"; continue; }
+            o[QStringLiteral("messages")] = ai.explainMessages(in.value(QStringLiteral("question")).toString(), AiAssistant::resultContext(sql, r));
+            o[QStringLiteral("columns")] = QJsonArray::fromStringList(r.columns);
+            QJsonArray rows;
+            foreach (const QVariantList &row, r.rows.mid(0, 30)) {
+                QJsonArray cells;
+                foreach (const QVariant &v, row) cells << AiText::formatValue(v);
+                rows << cells;
+            }
+            o[QStringLiteral("rows")] = rows;
+            o[QStringLiteral("rowCount")] = r.rows.size();
+        } else if (task == QLatin1String("analysis")) {
+            const QString t = in.value(QStringLiteral("table")).toString();
+            const QStringList facts = ai.analysisFacts(t);
+            o[QStringLiteral("facts")] = QJsonArray::fromStringList(facts);
+            o[QStringLiteral("messages")] = ai.explainMessages(in.value(QStringLiteral("question")).toString(),
+                                                               QStringLiteral("Findings of the analysis of table %1:\n- %2").arg(t, facts.join(QStringLiteral("\n- "))));
+        } else if (task == QLatin1String("summarize")) {
+            const QString kind = in.value(QStringLiteral("action")).toString(), table = in.value(QStringLiteral("table")).toString();
+            if (!actionCache.contains(QStringLiteral("all"))) actionCache.insert(QStringLiteral("all"), ai.actions(60));
+            AiAction act;
+            foreach (const AiAction &x, actionCache.value(QStringLiteral("all")))
+                if (x.kind == kind && (table.isEmpty() || x.table == table) && !act.isValid()) act = x;
+            if (!act.isValid()) { o[QStringLiteral("error")] = QStringLiteral("no such action"); out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n"; continue; }
+            AiAnswer a = ai.runAction(act);
+            o[QStringLiteral("action")] = act.key();
+            o[QStringLiteral("what")] = ai.lastSummaryWhat();
+            o[QStringLiteral("facts")] = QJsonArray::fromStringList(ai.lastSummaryFacts());
+            if (!ai.lastSummaryFacts().isEmpty()) o[QStringLiteral("messages")] = ai.summarizeMessages(ai.lastSummaryWhat(), ai.lastSummaryFacts());
+        } else if (task == QLatin1String("design")) {
+            AppDesigner d(&db);
+            d.setProject(&project);
+            d.setForceSpecializedPrompts(true);
+            const QJsonObject prev = in.value(QStringLiteral("spec")).toObject();
+            if (!prev.isEmpty()) {
+                QJsonObject rep = compileReport(prev, db, project, QString());
+                if (!rep.value(QStringLiteral("ok")).toBool()) { o[QStringLiteral("error")] = rep; out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n"; continue; }
+                d.setCurrentSpec(rep.value(QStringLiteral("clean")).toObject(), rep.value(QStringLiteral("formName")).toString());
+                o[QStringLiteral("current")] = rep.value(QStringLiteral("clean"));
+                o[QStringLiteral("currentCanonical")] = AppSpec::canonical(rep.value(QStringLiteral("clean")).toObject());
+                o[QStringLiteral("formName")] = rep.value(QStringLiteral("formName"));
+            }
+            o[QStringLiteral("messages")] = d.modelMessages(in.value(QStringLiteral("request")).toString());
+        } else if (task == QLatin1String("compile")) {
+            o = compileReport(in.value(QStringLiteral("spec")).toObject(), db, project, in.value(QStringLiteral("replacing")).toString());
+            o[QStringLiteral("id")] = in.value(QStringLiteral("id"));
+        } else if (task == QLatin1String("run_ask") || task == QLatin1String("run_design")) {
+            // evaluations: the real assistant / designer with the model this PC uses (SGAB_AI_GENERAL=1: the general model)
+            if (!haveSetup) { setup = AiSetup::detect(); haveSetup = true; }
+            QElapsedTimer timer;
+            timer.start();
+            if (task == QLatin1String("run_ask")) {
+                if (!runner) { runner = new AiAssistant(&db); runner->setSetup(setup); }
+                AiAnswer a = runner->ask(in.value(QStringLiteral("question")).toString());
+                o = QJsonObject::fromVariantMap(a.toMap());
+                o[QStringLiteral("model")] = runner->runSetup().model.name;
+            } else {
+                AppDesigner d(&db);
+                d.setProject(&project);
+                d.setSetup(setup);
+                const QJsonObject prev = in.value(QStringLiteral("spec")).toObject();
+                if (!prev.isEmpty()) {
+                    QJsonObject rep = compileReport(prev, db, project, QString());
+                    d.setCurrentSpec(rep.value(QStringLiteral("clean")).toObject(), rep.value(QStringLiteral("formName")).toString());
+                }
+                DesignResult r = d.request(in.value(QStringLiteral("request")).toString());
+                o[QStringLiteral("ok")] = r.ok;
+                o[QStringLiteral("engine")] = r.engine;
+                o[QStringLiteral("reply")] = r.reply;
+                o[QStringLiteral("note")] = r.note;
+                o[QStringLiteral("offTopic")] = r.offTopic;
+                o[QStringLiteral("model")] = d.runSetup().model.name;
+                if (r.ok) {
+                    QJsonObject rep = compileReport(r.compiled.spec, db, project, QString());
+                    o[QStringLiteral("spec")] = r.compiled.spec;
+                    o[QStringLiteral("valid")] = rep.value(QStringLiteral("valid"));
+                    o[QStringLiteral("widgets")] = rep.value(QStringLiteral("widgets"));
+                    o[QStringLiteral("summary")] = QJsonArray::fromStringList(r.compiled.summary);
+                    o[QStringLiteral("fixes")] = QJsonArray::fromStringList(r.compiled.fixes);
+                    o[QStringLiteral("code")] = r.compiled.code;
+                }
+            }
+            o[QStringLiteral("id")] = in.value(QStringLiteral("id"));
+            o[QStringLiteral("seconds")] = timer.elapsed() / 1000.0;
+        } else if (task == QLatin1String("catalog")) {
+            o[QStringLiteral("catalog")] = ai.catalog().text;
+            o[QStringLiteral("tables")] = QJsonArray::fromStringList(ai.catalog().tables);
+        } else {
+            o[QStringLiteral("error")] = QStringLiteral("unknown task");
+        }
+        out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
+        out.flush();
+    }
+    delete runner;
+    AiEngine::shared()->stop();
+    return 0;
 }
