@@ -2,7 +2,15 @@
 SGAB_DEPTH = ../../..   # <build>/qmake/tests/<suite>
 include($$PWD/../sgab.pri)
 TEMPLATE = app
-CONFIG += console testcase no_testcase_installs
+CONFIG += console
+# "make check" runs the test. On Windows qmake's own check target breaks when an sh.exe (e.g. Git's)
+# is on PATH, so there the program is started by its full path, which works from cmd and from sh.
+win32 {
+    check.commands = \"$$SGAB_BIN/$${TARGET}.exe\"
+    QMAKE_EXTRA_TARGETS += check
+} else {
+    CONFIG += testcase no_testcase_installs
+}
 CONFIG -= app_bundle
 QT += testlib
 DESTDIR = $$SGAB_BIN
