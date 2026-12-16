@@ -84,8 +84,9 @@ static bool copyRecursively(const QString &src, const QString &dst, QStringList 
     return true;
 }
 
-// What an exported app gets: the engine, the smallest model (runs on any PC that can run AI at all) and the model
-// this PC uses, if bigger. Other big models stay out, so an export is not many gigabytes bigger than needed.
+// What an exported app gets: the engine and the specialized analyst model (sgab-analyst-*.gguf) when it is installed;
+// otherwise the smallest general model (runs on any PC that can run AI at all) and the model this PC uses, if bigger.
+// Other big models stay out, so an export is not many gigabytes bigger than needed.
 static QStringList aiPackFiles(QString *srcDir)
 {
     QStringList out;
@@ -99,8 +100,14 @@ static QStringList aiPackFiles(QString *srcDir)
     }
     AiSetup s = AiSetup::detect();
     QList<AiModelInfo> take;
-    if (!s.models.isEmpty()) take << s.models.first();
-    if (s.model.isValid() && s.model.path != s.models.value(0).path) take << s.model;
+    const AiSetup analyst = s.forRole(QStringLiteral("analyst"));
+    if (analyst.specialized()) {
+        // the small model trained for the data assistant does the exported app's AI on its own
+        take << analyst.model;
+    } else {
+        if (!s.models.isEmpty()) take << s.models.first();
+        if (s.model.isValid() && s.model.path != s.models.value(0).path && s.model.role.isEmpty()) take << s.model;
+    }
     foreach (const AiModelInfo &m, take) out << m.files;
     return out;
 }

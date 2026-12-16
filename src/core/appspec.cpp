@@ -1950,6 +1950,88 @@ QString guide()
         }());
 }
 
+static const char *const kItemKeys[] = {"kind", "name", "type", "table", "column", "columns", "label", "text", "title", "labelColumn",
+                                          "valueColumn", "columnField", "aggregate", "chartType", "size", "filter", "required", "expression",
+                                          "action", "arg", "code", "props", 0};
+
+QByteArray designerSchema()
+{
+    static QByteArray schema;
+    if (!schema.isEmpty()) return schema;
+    auto str = []() { QJsonObject o; o[QStringLiteral("type")] = QStringLiteral("string"); return o; };
+    auto en = [](const char *const *v) {
+        QJsonArray a;
+        for (int i = 0; v[i]; ++i) a << QLatin1String(v[i]);
+        QJsonObject o;
+        o[QStringLiteral("type")] = QStringLiteral("string");
+        o[QStringLiteral("enum")] = a;
+        return o;
+    };
+    static const char *const kinds[] = {"heading", "text", "field", "fields", "grid", "search", "filter", "chart", "kpi", "gauge", "pivot",
+                                        "tree", "navigator", "button", "calc", "widget", "assistant", "login", "usermenu", "users", 0};
+    static const char *const aggs[] = {"sum", "avg", "count", "min", "max", 0};
+    static const char *const charts[] = {"bar", "hbar", "line", "area", "pie", 0};
+    static const char *const sizes[] = {"half", "full", 0};
+    static const char *const actions[] = {"save", "new", "clear", "delete", "refresh", "export", "import", "report", "showForm", "quit",
+                                          "message", "runMacro", "custom", 0};
+    auto prop = [&](const QString &k) -> QJsonObject {
+        if (k == QLatin1String("kind")) return en(kinds);
+        if (k == QLatin1String("aggregate")) return en(aggs);
+        if (k == QLatin1String("chartType")) return en(charts);
+        if (k == QLatin1String("size")) return en(sizes);
+        if (k == QLatin1String("action")) return en(actions);
+        if (k == QLatin1String("required")) { QJsonObject o; o[QStringLiteral("type")] = QStringLiteral("boolean"); return o; }
+        if (k == QLatin1String("props")) { QJsonObject o; o[QStringLiteral("type")] = QStringLiteral("object"); return o; }
+        if (k == QLatin1String("columns")) { QJsonObject o; o[QStringLiteral("type")] = QStringLiteral("array"); o[QStringLiteral("items")] = str(); return o; }
+        return str();
+    };
+    // written by hand: QJsonObject would sort the keys
+    QByteArray items = "{\"type\":\"object\",\"properties\":{";
+    for (int i = 0; kItemKeys[i]; ++i) {
+        if (i) items += ',';
+        items += '"' + QByteArray(kItemKeys[i]) + "\":" + QJsonDocument(prop(QLatin1String(kItemKeys[i]))).toJson(QJsonDocument::Compact);
+    }
+    items += "},\"required\":[\"kind\"],\"additionalProperties\":false}";
+    schema = "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"table\":{\"type\":\"string\"},\"mode\":"
+             "{\"type\":\"string\",\"enum\":[\"add\",\"edit\",\"view\"]},\"items\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":40,\"items\":" + items +
+             "},\"message\":{\"type\":\"string\"}},\"required\":[\"title\",\"table\",\"mode\",\"items\",\"message\"],\"additionalProperties\":false}";
+    return schema;
+}
+
+static QString jsonText(const QJsonValue &v)
+{
+    QJsonArray a;
+    a << v;
+    QByteArray t = QJsonDocument(a).toJson(QJsonDocument::Compact);
+    return QString::fromUtf8(t.mid(1, t.size() - 2));
+}
+
+QString canonical(const QJsonObject &spec)
+{
+    QStringList items;
+    foreach (const QJsonValue &v, spec.value(QLatin1String("items")).toArray()) {
+        const QJsonObject it = v.toObject();
+        QStringList kv;
+        for (int i = 0; kItemKeys[i]; ++i) {
+            const QString k = QLatin1String(kItemKeys[i]);
+            QJsonValue x = it.value(k);
+            if (x.isUndefined() || x.isNull()) continue;
+            if (k == QLatin1String("columns") && !x.isArray()) continue;
+            if (k == QLatin1String("required") && !x.isBool()) continue;
+            if (k == QLatin1String("props") && !x.isObject()) continue;
+            if (k != QLatin1String("columns") && k != QLatin1String("required") && k != QLatin1String("props")) {
+                if (!x.isString()) x = x.toVariant().toString();
+                if (x.toString().isEmpty() && k != QLatin1String("kind")) continue;
+            }
+            kv << QStringLiteral("\"%1\":%2").arg(k, jsonText(x));
+        }
+        items << QLatin1Char('{') + kv.join(QLatin1Char(',')) + QLatin1Char('}');
+    }
+    auto s = [&](const char *k) { return jsonText(QJsonValue(spec.value(QLatin1String(k)).toVariant().toString())); };
+    return QStringLiteral("{\"title\":%1,\"table\":%2,\"mode\":%3,\"items\":[%4],\"message\":%5}")
+        .arg(s("title"), s("table"), s("mode"), items.join(QLatin1Char(',')), s("message"));
+}
+
 } // namespace AppSpec
 
 AppSpec::Compiled AppSpec::compile(const QJsonObject &spec, Database *db, const Project &project, const QString &replacingForm)

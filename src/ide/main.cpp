@@ -71,6 +71,8 @@ static void usage()
                         << "  SuperGUIAppBuilder --ai-ask project.sgab|data.db [question ...]\n"
                         << "  SuperGUIAppBuilder --ai-design project.sgab [--require-model] request [request|--new ...]\n"
                         << "                       design forms with the AI app designer (JSON lines)\n"
+                        << "  SuperGUIAppBuilder --ai-dataset project.sgab|data.db requests.jsonl\n"
+                        << "                       prompts of the specialized AI models (training data, JSON lines)\n"
                         << "                       check the offline AI assistant on this PC and answer questions (JSON lines)\n";
 }
 
@@ -552,7 +554,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         ai->setAlertPopups(false);
         ai->clearChat();
         QApplication::processEvents();
-        if (!g_skipAiModel && ai->assistant()->setup().usable()) {
+        if (!g_skipAiModel && ai->assistant()->runSetup().usable()) {
             QElapsedTimer t;
             t.start();
             ai->askNow(QStringLiteral("totl amout by regoin"));
@@ -676,6 +678,21 @@ int main(int argc, char *argv[])
         }
         QTextStream(stdout) << "Added user " << args.at(i + 2).trimmed() << " (" << store.user(args.at(i + 2)).role << ")\n";
         return 0;
+    }
+    i = args.indexOf(QStringLiteral("--ai-dataset"));
+    if (i >= 0) {
+        // --ai-dataset data.db|project.sgab requests.jsonl: prompts in the specialized models' format (tools/train_models)
+        if (i + 2 >= args.size()) { usage(); return 1; }
+        Project p;
+        QString dbPath = args.at(i + 1);
+        if (dbPath.endsWith(QLatin1String(".sgab"), Qt::CaseInsensitive)) {
+            QString err;
+            if (!Project::load(dbPath, p, &err)) { QTextStream(stderr) << err << "\n"; return 2; }
+            dbPath = p.databasePath();
+        }
+        Database db;
+        if (!db.open(dbPath)) { QTextStream(stderr) << db.lastError() << "\n"; return 2; }
+        return aiDatasetCommandLine(db, p, args.at(i + 2));
     }
     i = args.indexOf(QStringLiteral("--ai-design"));
     if (i >= 0) {

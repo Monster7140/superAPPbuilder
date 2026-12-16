@@ -247,6 +247,67 @@ private slots:
         QVERIFY(s.incomplete.first().contains("1 of 2"));
     }
 
+    void specializedModels()
+    {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model");
+#endif
+        // sgab-designer-* and sgab-analyst-* files are models trained for one job: never the general model,
+        // but the one each job uses when it is installed
+        QTemporaryDir dir;
+        QDir d(dir.path());
+        d.mkpath("models");
+        auto touch = [&](const QString &name) {
+            QFile f(d.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(100, 'x'));
+        };
+        touch("llama-server");
+        touch("llama-server.exe");
+        touch("models/Qwen3.5-2B-Q4_K_M.gguf");
+        touch("models/sgab-designer-Qwen3-0.6B-Q8_0.gguf");
+        touch("models/sgab-analyst-Qwen3-0.6B-Q8_0.gguf");
+        QCOMPARE(AiSetup::roleOfFile("sgab-analyst-Qwen3-0.6B-Q8_0.gguf"), QStringLiteral("analyst"));
+        QCOMPARE(AiSetup::roleOfFile("Qwen3.5-2B-Q4_K_M.gguf"), QString());
+        qputenv("SGAB_AI_DIR", d.absolutePath().toLocal8Bit());
+        qputenv("SGAB_AI_FAKE_RAM_MB", "8192");
+        qputenv("SGAB_AI_FAKE_CORES", "4");
+        AiSetup s = AiSetup::detect();
+        QCOMPARE(s.models.size(), 1);
+        QCOMPARE(s.model.name, QStringLiteral("Qwen3.5-2B"));
+        QVERIFY(s.designerModel.isValid() && s.analystModel.isValid());
+        QCOMPARE(s.forRole("analyst").model.role, QStringLiteral("analyst"));
+        QCOMPARE(s.forRole("designer").model.role, QStringLiteral("designer"));
+        QVERIFY(s.forRole("analyst").usable());
+        // turned off: the general model does both jobs
+        AiSetup::setSpecializedEnabled(false);
+        QCOMPARE(s.forRole("analyst").model.name, QStringLiteral("Qwen3.5-2B"));
+        AiSetup::setSpecializedEnabled(true);
+        // only the analyst model installed: the assistant works, the designer has no model (built-in designer)
+        QFile::remove(d.filePath("models/Qwen3.5-2B-Q4_K_M.gguf"));
+        QFile::remove(d.filePath("models/sgab-designer-Qwen3-0.6B-Q8_0.gguf"));
+        s = AiSetup::detect();
+        QVERIFY2(s.usable(), qPrintable(s.message));
+        QCOMPARE(s.forRole("analyst").model.role, QStringLiteral("analyst"));
+        QVERIFY(!s.forRole("designer").usable());
+        qunsetenv("SGAB_AI_DIR");
+        qunsetenv("SGAB_AI_FAKE_RAM_MB");
+        qunsetenv("SGAB_AI_FAKE_CORES");
+
+        // the analyst prompt: short, with the data catalog, and the plan schema keeps its key order
+        Database db;
+        QVERIFY(db.open(m_db));
+        AiAssistant ai(&db);
+        ai.setForceSpecializedPrompts(true);
+        QList<AiText::Correction> fixes = AiText::corrections("totl amout by regoin", ai.catalog().vocabulary);
+        QJsonArray m = ai.planMessages("totl amout by regoin", AiText::applyCorrections("totl amout by regoin", fixes), fixes, QString(), QString());
+        const QString sys = m.at(0).toObject().value("content").toString();
+        QVERIFY(sys.startsWith("SGAB analyst: plan."));
+        QVERIFY(sys.contains("\"Amount\"") && !sys.contains("Example:"));
+        QVERIFY(m.at(1).toObject().value("content").toString().contains("Spelling hints"));
+        QVERIFY(ai.explainMessages("q", "c").at(0).toObject().value("content").toString() == QStringLiteral("SGAB analyst: explain."));
+    }
+
     // 32-bit and 64-bit Windows: a 64-bit program (the AI engine, a portable Python) is recognised
     // from its PE header and skipped on 32-bit Windows, where it cannot start.
     static void writeFakeProgram(const QString &path, quint16 machine)

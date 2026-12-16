@@ -45,6 +45,8 @@ QStringList examples(Database *db);
 // the next message ("--new" starts a new form). Prints one JSON line per answer. Exit code 0 when every
 // request gave a working form; with requireModel, also when the local model (not the planner) made them.
 int aiDesignCommandLine(Database &db, const Project &project, const QStringList &requests, bool requireModel);
+// "--ai-dataset data.db|project.sgab requests.jsonl": the exact prompts of the specialized models (training data).
+int aiDatasetCommandLine(Database &db, const Project &project, const QString &inFile);
 
 class AppDesigner : public QObject {
     Q_OBJECT
@@ -64,7 +66,14 @@ public:
     void setSetup(const AiSetup &s) { m_setup = s; }
     const AiSetup &setup() const { return m_setup; }
     void setUseModel(bool on) { m_useModel = on; }
-    bool modelAvailable() const { return m_useModel && m_setup.usable(); }
+    bool modelAvailable() const { return m_useModel && runSetup().usable(); }
+    // The setup the designer runs: the specialized designer model when installed, else the general model.
+    AiSetup runSetup() const { return m_setup.forRole(QStringLiteral("designer")); }
+    // Short prompts in the format the specialized designer model was trained on.
+    bool specializedPrompts() const { return m_forceSpecialized || runSetup().model.role == QLatin1String("designer"); }
+    void setForceSpecializedPrompts(bool on) { m_forceSpecialized = on; }
+    // Sets the form the next request changes, as if it came from an earlier answer ("--ai-dataset").
+    void setCurrentSpec(const QJsonObject &spec, const QString &formName) { m_spec = spec; m_formName = formName; }
     void setEngine(AiEngine *e) { m_engine = e; }
 
     DesignResult request(const QString &text);
@@ -92,6 +101,7 @@ private:
     QList<DesignResult> m_history;
     AiSetup m_setup;
     bool m_useModel = true;
+    bool m_forceSpecialized = false;
     AiEngine *m_engine = 0;
     AiCatalog m_catalog;
     bool m_catalogValid = false;

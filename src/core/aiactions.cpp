@@ -617,20 +617,27 @@ QString AiAssistant::summarize(const QString &what, const QStringList &facts, QS
     Q_UNUSED(error);
     return m_setup.support == AiSetup::Disabled ? QString() : SmartEngine::summarize(what, facts);
 #else
+    m_lastSummaryWhat = what;
+    m_lastSummaryFacts = facts.mid(0, 40);
     if (!m_setup.usable()) return QString();
     if (!m_engine) m_engine = AiEngine::shared();
     emit progress(tr("Preparing the AI engine..."));
-    if (!m_engine->ensureStarted(m_setup, error)) return QString();
+    if (!m_engine->ensureStarted(runSetup(), error)) return QString();
     emit progress(tr("Writing the summary..."));
-    const QString system = QStringLiteral(
+    return m_engine->chat(summarizeMessages(what, facts), QJsonObject(), 260, error);
+#endif
+}
+
+QJsonArray AiAssistant::summarizeMessages(const QString &what, const QStringList &facts) const
+{
+    const QString system = specializedPrompts() ? QStringLiteral("SGAB analyst: summarize.") : QStringLiteral(
         "You write a short summary of findings about the user's own business data for a manager, in 2 or 3 plain sentences. "
         "Start with the most important finding. Use ONLY the facts given and copy every number exactly as written; do not "
         "calculate new numbers, do not round, do not guess and do not add anything that is not given. No markdown, no lists.");
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system)
              << msg(QStringLiteral("user"), QStringLiteral("Summarize: %1\n\nFindings:\n- %2").arg(what, facts.mid(0, 40).join(QStringLiteral("\n- "))));
-    return m_engine->chat(messages, QJsonObject(), 260, error);
-#endif
+    return messages;
 }
 
 AiAnswer AiAssistant::runActionInner(const AiAction &actionIn)

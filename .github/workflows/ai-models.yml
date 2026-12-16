@@ -1,0 +1,40 @@
+name: ai-models
+
+# Puts the small models trained for the app (tools/train_models: sgab-designer, sgab-analyst) into the
+# "ai-pack" release, where the builds and the README's download links get them. The GGUF files are
+# pushed to a claude/** branch in ai-models-upload/ as parts under 100 MB (git's file limit on GitHub)
+# next to their pack lists (pack-model-<role>.json); this job joins the parts, checks each file against
+# the SHA-256 in its pack list and uploads both. The parts are removed from the branch right after and
+# never reach main: the model files live only in the release.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["ai-models-upload/**"]
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  upload:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join, check and upload
+        run: |
+          set -e
+          # the push that removes the parts again has nothing to upload
+          [ -d ai-models-upload ] || { echo "no model parts on this commit"; exit 0; }
+          cd ai-models-upload
+          for pack in pack-model-*.json; do
+            name=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['files'][0]['name'])" "$pack")
+            want=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['files'][0]['sha256'])" "$pack")
+            cat "$name".part-* > "$name"
+            got=$(sha256sum "$name" | cut -d' ' -f1)
+            echo "$name $got"
+            [ "$got" = "$want" ] || { echo "::error::$name does not match its SHA-256"; exit 1; }
+            gh release upload ai-pack "$name" "$pack" --clobber
+          done
+          gh release view ai-pack --json assets --jq '.assets[].name'

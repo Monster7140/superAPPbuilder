@@ -193,14 +193,16 @@ void AiDesignerDialog::setCodeLanguage(const QString &language)
 
 void AiDesignerDialog::refreshSetup()
 {
-    AiSetup setup = AiSetup::detect();
-    m_designer->setSetup(setup);
+    AiSetup all = AiSetup::detect();
+    m_designer->setSetup(all);
+    const AiSetup setup = all.forRole(QStringLiteral("designer"));   // the designer model when installed
     m_designer->setUseModel(m_useModel->isChecked());
     m_useModel->setVisible(setup.usable());
     QString text;
     if (setup.usable() && m_useModel->isChecked())
-        text = tr("<b>AI model:</b> %1, on this PC (no internet).%2").arg(esc(setup.model.name),
-                 setup.support == AiSetup::Slow ? tr(" This PC is a bit slow for it, so answers can take a minute.") : QString());
+        text = tr("<b>AI model:</b> %1%3, on this PC (no internet).%2").arg(esc(setup.model.name),
+                 setup.support == AiSetup::Slow ? tr(" This PC is a bit slow for it, so answers can take a minute.") : QString(),
+                 setup.specialized() ? tr(" (trained for designing forms)") : QString());
     else if (setup.usable())
         text = tr("<b>Built-in designer</b> (the AI model is switched off here). It understands common requests and answers at once.");
     else

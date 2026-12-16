@@ -177,7 +177,7 @@ void AiPanel::refreshSetup()
 
 void AiPanel::updateStatus()
 {
-    const AiSetup &s = m_assistant->setup();
+    const AiSetup s = m_assistant->runSetup();   // the analyst model when installed, else the general model
     QString role, icon;
     switch (s.support) {
     case AiSetup::Ready: role = QStringLiteral("banner-ok"); icon = QStringLiteral("&#10004;"); break;
@@ -237,7 +237,7 @@ void AiPanel::updateSuggestions()
     if (!m_suggestions.isEmpty()) {
         if (!menu->isEmpty()) menu->addSeparator();
         QMenu *qs = menu->addMenu(tr("Example questions"));
-        qs->setEnabled(m_assistant->setup().usable());
+        qs->setEnabled(m_assistant->runSetup().usable());
         foreach (const QString &q, m_suggestions) {
             QAction *act = qs->addAction(q);
             connect(act, &QAction::triggered, this, [this, q]() { if (!m_busy) askNow(q); });
@@ -309,6 +309,20 @@ void AiPanel::buildSettingsMenu()
     connect(autoA, &QAction::triggered, this, [this]() { AiSetup::setPreferredModel(QString()); refreshSetup(); });
     const AiSetup &s = m_assistant->setup();
     const qint64 ram = s.hw.totalRamMB;
+    if (s.analystModel.isValid() || s.designerModel.isValid()) {
+        // small models trained for one job each: faster and better at it than a general model of the same size
+        QAction *sp = m->addAction(tr("Use the models trained for this app (data assistant, app designer)"));
+        sp->setCheckable(true);
+        sp->setChecked(AiSetup::specializedEnabled());
+        connect(sp, &QAction::toggled, this, [this](bool v) { AiSetup::setSpecializedEnabled(v); AiEngine::shared()->stop(); refreshSetup(); });
+        foreach (const AiModelInfo &mi, QList<AiModelInfo>() << s.analystModel << s.designerModel) {
+            if (!mi.isValid()) continue;
+            QAction *x = models->addAction(tr("%1  (%2 MB, trained for the %3)").arg(mi.name).arg(mi.sizeMB)
+                                               .arg(mi.role == QLatin1String("analyst") ? tr("data assistant") : tr("app designer")));
+            x->setEnabled(false);
+        }
+        if (!s.models.isEmpty()) models->addSeparator();
+    }
     foreach (const AiModelInfo &mi, s.models) {
         QString label = mi.needCores > 1
             ? tr("%1  (%2 MB, needs %3 GB RAM and %4 CPU threads)").arg(mi.name).arg(mi.sizeMB).arg(QString::number(mi.needRamMB / 1024.0, 'f', 1)).arg(mi.needCores)

@@ -147,6 +147,47 @@ void AiSetup::setUserEnabled(bool on) { QSettings().setValue(QStringLiteral("ai/
 QString AiSetup::preferredModel() { return QSettings().value(QStringLiteral("ai/model")).toString(); }
 void AiSetup::setPreferredModel(const QString &path) { QSettings().setValue(QStringLiteral("ai/model"), path); }
 
+bool AiSetup::specializedEnabled()
+{
+    if (qgetenv("SGAB_AI_GENERAL") == "1") return false;   // evaluations: compare with the general model
+    return QSettings().value(QStringLiteral("ai/specialized"), true).toBool();
+}
+void AiSetup::setSpecializedEnabled(bool on) { QSettings().setValue(QStringLiteral("ai/specialized"), on); }
+
+QString AiSetup::roleOfFile(const QString &fileName)
+{
+    const QString n = QFileInfo(fileName).fileName().toLower();
+    if (n.startsWith(QLatin1String("sgab-designer"))) return QStringLiteral("designer");
+    if (n.startsWith(QLatin1String("sgab-analyst"))) return QStringLiteral("analyst");
+    return QString();
+}
+
+AiSetup AiSetup::forRole(const QString &role) const
+{
+    AiSetup s = *this;
+    const AiModelInfo &m = role == QLatin1String("designer") ? designerModel : analystModel;
+    const qint64 ram = hw.totalRamMB > 0 ? hw.totalRamMB : 8192;
+    if (!m.isValid() || !specializedEnabled() || serverProgram.isEmpty() || support == Disabled || m.needRamMB > ram || hw.cores < 2) {
+        if (s.model.isValid() && !s.model.role.isEmpty() && s.model.role != role) {
+            // the model chosen for the app is trained for the other job: it cannot do this one
+            s.support = NoModel;
+            s.model = AiModelInfo();
+            s.message = QObject::tr("No AI model for this job is installed. Copy the matching sgab-%1 model (or a general model) into the "
+                                    "\"ai\\models\" folder.").arg(role);
+        }
+        return s;
+    }
+    s.model = m;
+    QStringList slow;
+    if (!hw.avx2) slow << QObject::tr("the CPU has no AVX2");
+    if (hw.cores < 4) slow << QObject::tr("only %1 CPU threads").arg(hw.cores);
+    s.support = slow.isEmpty() ? Ready : Slow;
+    s.message = slow.isEmpty() ? QObject::tr("AI ready: %1, a small model trained for this job, running offline on this PC.").arg(m.name)
+                               : QObject::tr("AI available with %1 (trained for this job), but answers may be slow on this PC (%2).")
+                                     .arg(m.name, slow.join(QStringLiteral(", ")));
+    return s;
+}
+
 qint64 AiSetup::neededRamMB(qint64 modelSizeMB)
 {
     // model weights + context cache + the app and Windows itself; and the model should not take more
@@ -202,6 +243,7 @@ AiModelInfo AiSetup::modelInfo(const QString &ggufPath)
     m.needRamMB = neededRamMB(m.sizeMB);
     m.needCores = neededCores(m.sizeMB);
     m.needAvx2 = m.sizeMB > 2000;
+    m.role = roleOfFile(n);
     n.replace(QRegularExpression(QStringLiteral("[-_.](Q\\d[\\w]*|IQ\\d[\\w]*|F16|BF16|F32)$"), QRegularExpression::CaseInsensitiveOption), QString());
     n.replace(QLatin1Char('_'), QLatin1Char(' '));
     m.name = n;
@@ -259,11 +301,19 @@ AiSetup AiSetup::detect()
                 s.incomplete << QObject::tr("%1 (%2 of %3 parts found)").arg(m.name).arg(m.files.size()).arg(split.captured(3).toInt());
                 continue;
             }
+            // the specialized models only do their own job: they are never picked as the general model
+            if (m.role == QLatin1String("designer")) { if (!s.designerModel.isValid()) s.designerModel = m; continue; }
+            if (m.role == QLatin1String("analyst")) { if (!s.analystModel.isValid()) s.analystModel = m; continue; }
             s.models << m;
         }
     }
     std::sort(s.models.begin(), s.models.end(), modelSmaller);
     choose(s);
+    if ((s.support == NoModel || s.support == TooWeak) && (s.analystModel.isValid() || s.designerModel.isValid())) {
+        // only the specialized models are installed (or the general ones are too big for this PC): they do the work
+        AiSetup a = s.forRole(s.analystModel.isValid() ? QStringLiteral("analyst") : QStringLiteral("designer"));
+        if (a.specialized()) s = a;
+    }
     if (!userEnabled()) {
         s.support = Disabled;
         s.message = QObject::tr("The AI assistant is turned off. Turn it on in the AI menu; the rest of the app works without it.");
@@ -527,6 +577,11 @@ QByteArray AiEngine::httpPost(const QString &path, const QByteArray &body, int *
 
 QString AiEngine::chat(const QJsonArray &messages, const QJsonObject &schema, int maxTokens, QString *error, int timeoutMs)
 {
+    return chat(messages, schema.isEmpty() ? QByteArray() : QJsonDocument(schema).toJson(QJsonDocument::Compact), maxTokens, error, timeoutMs);
+}
+
+QString AiEngine::chat(const QJsonArray &messages, const QByteArray &schemaJson, int maxTokens, QString *error, int timeoutMs)
+{
     if (!isRunning()) { if (error) *error = tr("The AI engine is not running."); return QString(); }
     QJsonObject body;
     body[QStringLiteral("messages")] = messages;
@@ -537,19 +592,15 @@ QString AiEngine::chat(const QJsonArray &messages, const QJsonObject &schema, in
     QJsonObject kw;
     kw[QStringLiteral("enable_thinking")] = false;   // short, direct answers from reasoning models
     body[QStringLiteral("chat_template_kwargs")] = kw;
-    if (!schema.isEmpty()) {
-        QJsonObject js;
-        js[QStringLiteral("name")] = QStringLiteral("answer");
-        js[QStringLiteral("strict")] = true;
-        js[QStringLiteral("schema")] = schema;
-        QJsonObject rf;
-        rf[QStringLiteral("type")] = QStringLiteral("json_schema");
-        rf[QStringLiteral("json_schema")] = js;
-        body[QStringLiteral("response_format")] = rf;
+    QByteArray bodyJson = QJsonDocument(body).toJson(QJsonDocument::Compact);
+    if (!schemaJson.isEmpty()) {
+        // the schema goes in as written, so its key order (= the order the model writes the keys) is kept
+        bodyJson.chop(1);
+        bodyJson += ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"answer\",\"strict\":true,\"schema\":" + schemaJson + "}}}";
     }
     int code = 0;
     QString netErr;
-    QByteArray reply = httpPost(QStringLiteral("/v1/chat/completions"), QJsonDocument(body).toJson(QJsonDocument::Compact), &code, timeoutMs, &netErr);
+    QByteArray reply = httpPost(QStringLiteral("/v1/chat/completions"), bodyJson, &code, timeoutMs, &netErr);
     if (code != 200) {
         if (error) *error = code ? tr("AI engine error %1: %2").arg(code).arg(QString::fromUtf8(reply.left(400))) : netErr;
         return QString();
@@ -572,6 +623,12 @@ bool AiEngine::ensureStarted(const AiSetup &, QString *error, int)
 }
 
 QString AiEngine::chat(const QJsonArray &, const QJsonObject &, int, QString *error, int)
+{
+    if (error) *error = tr("This edition has no language model.");
+    return QString();
+}
+
+QString AiEngine::chat(const QJsonArray &, const QByteArray &, int, QString *error, int)
 {
     if (error) *error = tr("This edition has no language model.");
     return QString();
@@ -1070,10 +1127,19 @@ static QJsonObject msg(const QString &role, const QString &content)
     return o;
 }
 
-QJsonObject AiAssistant::plan(const QString &question, const QString &understood, const QList<AiText::Correction> &fixes,
-                              const QString &previousSql, const QString &previousError, QString *error)
+// The plan of the analyst model, keys in the order it was trained to write them.
+static const char kAnalystPlanSchema[] =
+    "{\"type\":\"object\",\"properties\":{\"understood\":{\"type\":\"string\"},\"intent\":{\"type\":\"string\",\"enum\":"
+    "[\"sql\",\"analysis\",\"off_topic\",\"unanswerable\",\"clarify\"]},\"table\":{\"type\":\"string\"},\"sql\":{\"type\":\"string\"},"
+    "\"reason\":{\"type\":\"string\"}},\"required\":[\"understood\",\"intent\",\"table\",\"sql\",\"reason\"],\"additionalProperties\":false}";
+
+bool AiAssistant::specializedPrompts() const { return m_forceSpecialized || runSetup().model.role == QLatin1String("analyst"); }
+
+QJsonArray AiAssistant::planMessages(const QString &question, const QString &understood, const QList<AiText::Correction> &fixes,
+                                     const QString &previousSql, const QString &previousError)
 {
-    const QString system = QStringLiteral(
+    // the analyst model learned the rules: it only needs the data
+    const QString system = specializedPrompts() ? QStringLiteral("SGAB analyst: plan.\n\nTHE DATA:\n%1").arg(catalog().text) : QStringLiteral(
         "You are the data assistant of a desktop app. You work offline on the user's own Excel data, which is stored in SQLite.\n"
         "You ONLY handle questions about the data described below. Reply with JSON.\n"
         "- \"understood\": the user's question rewritten in clear, correctly spelled English, using the exact table, column and value names "
@@ -1118,7 +1184,15 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
                                "\"unanswerable\" if the data cannot answer it.").arg(previousSql, previousError);
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system) << msg(QStringLiteral("user"), user);
-    QString content = m_engine->chat(messages, planSchema(), 500, error);
+    return messages;
+}
+
+QJsonObject AiAssistant::plan(const QString &question, const QString &understood, const QList<AiText::Correction> &fixes,
+                              const QString &previousSql, const QString &previousError, QString *error)
+{
+    const QJsonArray messages = planMessages(question, understood, fixes, previousSql, previousError);
+    QString content = specializedPrompts() ? m_engine->chat(messages, QByteArray(kAnalystPlanSchema), 500, error)
+                                           : m_engine->chat(messages, planSchema(), 500, error);
     if (content.isEmpty()) return QJsonObject();
     QJsonParseError pe;
     QJsonDocument doc = QJsonDocument::fromJson(content.toUtf8(), &pe);
@@ -1134,16 +1208,21 @@ QJsonObject AiAssistant::plan(const QString &question, const QString &understood
     return doc.object();
 }
 
-QString AiAssistant::explain(const QString &question, const QString &context, QString *error)
+QJsonArray AiAssistant::explainMessages(const QString &question, const QString &context) const
 {
-    const QString system = QStringLiteral(
+    const QString system = specializedPrompts() ? QStringLiteral("SGAB analyst: explain.") : QStringLiteral(
         "You answer the user's question from results of their own data, in 1 or 2 short, plain sentences (up to 4 for an analysis). "
         "Use ONLY the facts and numbers given; copy every number exactly as written (you may add thousands separators). Do not calculate "
         "new numbers, do not round, do not guess, do not add information that is not given, and do not describe the query or how it was "
         "computed. When there are many rows, name the top few and say the full list is in the table. No markdown, no code.");
     QJsonArray messages;
     messages << msg(QStringLiteral("system"), system) << msg(QStringLiteral("user"), QStringLiteral("Question: %1\n\n%2").arg(question, context));
-    return m_engine->chat(messages, QJsonObject(), 300, error);
+    return messages;
+}
+
+QString AiAssistant::explain(const QString &question, const QString &context, QString *error)
+{
+    return m_engine->chat(explainMessages(question, context), QJsonObject(), 300, error);
 }
 
 QString AiAssistant::fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown)
@@ -1257,7 +1336,7 @@ QueryResult AiAssistant::runSql(const QString &sql)
     return m_db->query(QStringLiteral("SELECT * FROM (\n%1\n) LIMIT 1000").arg(sql));
 }
 
-SGAB_LLM_ONLY static QString resultText(const QueryResult &r, int maxRows)
+static QString resultText(const QueryResult &r, int maxRows)
 {
     QStringList lines;
     lines << r.columns.join(QStringLiteral(" | "));
@@ -1268,6 +1347,28 @@ SGAB_LLM_ONLY static QString resultText(const QueryResult &r, int maxRows)
     }
     if (r.rows.size() > maxRows) lines << QStringLiteral("(%1 more rows not shown)").arg(r.rows.size() - maxRows);
     return lines.join(QLatin1Char('\n'));
+}
+
+QString AiAssistant::resultContext(const QString &sql, const QueryResult &r)
+{
+    return QStringLiteral("SQL used:\n%1\n\nResult (%2 rows):\n%3").arg(sql).arg(r.rows.size()).arg(resultText(r, 30));
+}
+
+QStringList AiAssistant::analysisFacts(const QString &t)
+{
+    QStringList facts;
+    if (!m_db) return facts;
+    TableAnalysis an = Analyzer::analyze(*m_db, t);
+    facts << QStringLiteral("Table %1 has %2 rows and %3 duplicate rows.").arg(t).arg(an.rows).arg(an.duplicateRows);
+    foreach (const QString &s, an.insights) facts << s;
+    foreach (const Recommendation &rec, an.recommendations) facts << QStringLiteral("Recommendation (%1): %2").arg(rec.severity, rec.message);
+    foreach (const ColumnStats &cs, an.columns) {
+        if (cs.kind != QLatin1String("numeric")) continue;
+        facts << QStringLiteral("%1: sum %2, average %3, min %4, max %5, %6 outliers.").arg(cs.name, AiText::formatValue(cs.sum),
+                                                                                          AiText::formatValue(cs.mean), AiText::formatValue(cs.min),
+                                                                                          AiText::formatValue(cs.max)).arg(cs.outliers);
+    }
+    return facts;
 }
 
 static void collectNumbers(const QVariant &v, QList<double> &out)
@@ -1418,7 +1519,7 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
     if (!m_engine) m_engine = AiEngine::shared();
     QString err;
     emit progress(tr("Preparing the AI engine..."));
-    if (!m_engine->ensureStarted(m_setup, &err)) { a.status = AiAnswer::Error; a.text = err; return a; }
+    if (!m_engine->ensureStarted(runSetup(), &err)) { a.status = AiAnswer::Error; a.text = err; return a; }
 
     QString sql, prevSql, prevErr;
     QueryResult r;
@@ -1558,7 +1659,7 @@ AiAnswer AiAssistant::askInner(const QString &questionIn)
         return a;
     }
     emit progress(tr("Writing the answer..."));
-    const QString context = QStringLiteral("SQL used:\n%1\n\nResult (%2 rows):\n%3").arg(sql).arg(r.rows.size()).arg(resultText(r, 30));
+    const QString context = resultContext(sql, r);
     QString text = explain(a.understood.isEmpty() ? a.question : a.understood, context, &err);
     QList<double> allowed;
     foreach (const QVariantList &row, r.rows)
@@ -1624,7 +1725,8 @@ QStringList AiAssistant::suggestions()
 int aiCommandLine(Database &db, const QStringList &questions, const QStringList &scope)
 {
     QTextStream out(stdout);
-    AiSetup setup = AiSetup::detect();
+    const AiSetup all = AiSetup::detect();
+    const AiSetup setup = all.forRole(QStringLiteral("analyst"));   // what answers: the analyst model when installed
     QJsonObject info;
     info[QStringLiteral("support")] = int(setup.support);
     info[QStringLiteral("usable")] = setup.usable();
@@ -1634,12 +1736,14 @@ int aiCommandLine(Database &db, const QStringList &questions, const QStringList 
     info[QStringLiteral("model")] = QDir::toNativeSeparators(setup.model.path);
     QJsonArray models;
     foreach (const AiModelInfo &m, setup.models) models << QStringLiteral("%1 (%2 MB, needs %3 MB RAM)").arg(m.name).arg(m.sizeMB).arg(m.needRamMB);
+    foreach (const AiModelInfo &m, QList<AiModelInfo>() << setup.analystModel << setup.designerModel)
+        if (m.isValid()) models << QStringLiteral("%1 (%2 MB, %3 model)").arg(m.name).arg(m.sizeMB).arg(m.role);
     info[QStringLiteral("models")] = models;
     out << QJsonDocument(info).toJson(QJsonDocument::Compact) << "\n";
     out.flush();
     if (questions.isEmpty()) return setup.usable() ? 0 : 1;
     AiAssistant ai(&db);
-    ai.setSetup(setup);
+    ai.setSetup(all);
     ai.setScope(scope);
     int failures = 0;
     foreach (const QString &q, questions) {

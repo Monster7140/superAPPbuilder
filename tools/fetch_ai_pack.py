@@ -3,6 +3,7 @@
 
     python tools/fetch_ai_pack.py --platform win --out dist/ai                     # engine + the 2B model
     python tools/fetch_ai_pack.py --platform win --out dist/ai --models 2B,4B,9B   # stronger models too
+    python tools/fetch_ai_pack.py --platform win --out dist/ai --models 2B,designer,analyst   # + the models trained for the app
     python tools/fetch_ai_pack.py --platform win --out dist/ai --python dist/python
     python tools/fetch_ai_pack.py --platform win --out dist/ai --files D:/ai-pack --offline   # no internet at all
 
@@ -187,7 +188,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--platform", choices=["win", "linux"], required=True)
     ap.add_argument("--out", required=True, help="the ai folder to fill")
-    ap.add_argument("--models", default="2B", help="comma-separated tiers: 2B, 4B, 9B, or none (default 2B)")
+    ap.add_argument("--models", default="2B", help="comma-separated: 2B, 4B, 9B (general models), designer, analyst (the small models "
+                    "trained for the app's AI designer and data assistant, tools/train_models), or none (default 2B)")
     ap.add_argument("--files", default="ai-pack-files", help="local copy of the release files (reused, filled when missing)")
     ap.add_argument("--offline", action="store_true", help="never download; every file must already be in --files")
     ap.add_argument("--python", help="also unpack the portable Windows Python into this folder")
@@ -197,7 +199,8 @@ def main():
     if a.python:
         install_python(files, a.python)
     lines = []
-    for tier in [t.strip().upper() for t in a.models.split(",") if t.strip() and t.strip().lower() != "none"]:
+    tiers = [t.strip() for t in a.models.split(",") if t.strip() and t.strip().lower() != "none"]
+    for tier in [t.upper() if t[0].isdigit() else t.lower() for t in tiers]:
         p = install_model(files, tier, a.out)
         lines.append("Model %s: %s from %s (%s)" % (tier, p["model"], p["source"], p["license"]))
     with io.open(os.path.join(a.out, "AI-PACK.txt"), "w", encoding="utf-8") as f:

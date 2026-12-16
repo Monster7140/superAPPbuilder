@@ -21,17 +21,18 @@ jobs:
         run: cmake --build build -j4
       - name: Unit + designer tests
         run: cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
-      - name: Offline AI pack (llama-server + 2B model) next to the builder, from this repository's ai-pack release
+      - name: Offline AI pack (llama-server, the 2B model and the two models trained for the app) next to the builder, from this repository's ai-pack release
         run: |
-          python3 tools/fetch_ai_pack.py --platform linux --out build/ai --files aipack-files
+          python3 tools/fetch_ai_pack.py --platform linux --out build/ai --models 2B,designer,analyst --files aipack-files
           ls -la build/ai build/ai/models
           # the same again with no internet allowed: everything must come from the local copy
-          python3 tools/fetch_ai_pack.py --platform linux --out offline-check/ai --files aipack-files --offline
+          python3 tools/fetch_ai_pack.py --platform linux --out offline-check/ai --models 2B,designer,analyst --files aipack-files --offline
       - name: Stronger model on a strong PC (4B in two parts, chosen automatically)
         run: |
           python3 tools/fetch_ai_pack.py --platform linux --out strong/ai --models 4B --files aipack-files
           ls -la strong/ai/models
-          export SGAB_AI_DIR=$PWD/strong/ai QT_QPA_PLATFORM=offscreen
+          # the general models only (the trained designer/analyst models would be used for their jobs otherwise)
+          export SGAB_AI_DIR=$PWD/strong/ai QT_QPA_PLATFORM=offscreen SGAB_AI_GENERAL=1
           SGAB_AI_FAKE_CORES=8 python3 tests/check_model_choice.py build/SuperGUIAppBuilder examples/sales_manager.sgab '-4B-.*00001-of-' "totl amout by regoin"
           # a PC with only 4 threads keeps the 2B model
           SGAB_AI_FAKE_CORES=4 python3 tests/check_model_choice.py build/SuperGUIAppBuilder examples/sales_manager.sgab '-2B-'
@@ -141,10 +142,10 @@ jobs:
           Copy-Item -Recurse examples dist/examples
           Copy-Item README.md dist/
           Get-ChildItem dist | Out-Host
-      - name: Offline AI pack (llama-server + 2B model) and portable Python, from this repository's ai-pack release
+      - name: Offline AI pack (llama-server + the designer and data assistant models trained for the app) and portable Python, from this repository's ai-pack release
         shell: pwsh
         run: |
-          python tools/fetch_ai_pack.py --platform win --out dist/ai --python dist/python --files aipack-files
+          python tools/fetch_ai_pack.py --platform win --out dist/ai --python dist/python --models designer,analyst --files aipack-files
           # the engine needs the Visual C++ and OpenMP runtimes too (a clean PC has neither)
           Get-ChildItem -Recurse "$env:VCToolsRedistDir\x64" -Filter *.dll | Where-Object { $_.Directory.Name -like "Microsoft.VC*.CRT" -or $_.Directory.Name -like "Microsoft.VC*.OpenMP" } | Copy-Item -Destination dist/ai/
           Get-ChildItem -Recurse dist/ai | Select-Object FullName, Length | Out-Host
@@ -152,16 +153,18 @@ jobs:
       - name: Stronger model on a strong PC (4B in two parts, chosen automatically)
         shell: pwsh
         run: |
-          python tools/fetch_ai_pack.py --platform win --out strong/ai --models 4B --files aipack-files
+          python tools/fetch_ai_pack.py --platform win --out strong/ai --models 2B,4B --files aipack-files
           Remove-Item strong/ai/*.exe, strong/ai/*.dll
           $env:SGAB_AI_DIR = (Resolve-Path strong/ai).Path
+          # the general models only (the trained designer/analyst models would be used for their jobs otherwise)
+          $env:SGAB_AI_GENERAL = "1"
           $env:SGAB_AI_FAKE_CORES = "8"
           python tests/check_model_choice.py dist/SuperGUIAppBuilder.exe dist/examples/sales_manager.sgab '-4B-.*00001-of-' "totl amout by regoin"
           if ($LASTEXITCODE -ne 0) { throw "the 4B model was not chosen or did not answer" }
           $env:SGAB_AI_FAKE_CORES = "4"
           python tests/check_model_choice.py dist/SuperGUIAppBuilder.exe dist/examples/sales_manager.sgab '-2B-'
           if ($LASTEXITCODE -ne 0) { throw "a 4-thread PC should keep the 2B model" }
-          Remove-Item Env:SGAB_AI_DIR, Env:SGAB_AI_FAKE_CORES
+          Remove-Item Env:SGAB_AI_DIR, Env:SGAB_AI_FAKE_CORES, Env:SGAB_AI_GENERAL
           Remove-Item -Recurse strong
       - name: AI assistant with a real model (misspelled questions, off-topic, unanswerable)
         shell: pwsh
@@ -275,7 +278,7 @@ jobs:
           Copy-Item out_secure/SalesManager.exe SalesManager-LLM-edition-full-example.exe
           if (!(Test-Path shots/running_app.png) -or !(Test-Path shots/exported_app.png)) { throw "screenshots missing" }
           # where users put models they download from the ai-pack release
-          Set-Content -Path dist/ai/models/PUT-MODELS-HERE.txt -Value "Put .gguf model files here (all parts of a split model). Download them from https://github.com/$env:GITHUB_REPOSITORY/releases/tag/ai-pack (2B: any PC with 4 GB RAM, 4B: 8 GB RAM, 9B: 16 GB RAM and 8+ CPU threads). The app picks the best model this PC can run."
+          Set-Content -Path dist/ai/models/PUT-MODELS-HERE.txt -Value "Put .gguf model files here (all parts of a split model). Download them from https://github.com/$env:GITHUB_REPOSITORY/releases/tag/ai-pack (sgab-designer and sgab-analyst, already here: the small models trained for the AI designer and the AI data assistant; general models: 2B: any PC with 4 GB RAM, 4B: 8 GB RAM, 9B: 16 GB RAM and 8+ CPU threads). The app picks the best model this PC can run."
           # the builder zip carries the AI pack (over 1 GB): 7-Zip handles big files faster than Compress-Archive
           7z a -tzip -mx=5 SuperGUIAppBuilder-Qt5.9-windows-x64.zip ./dist/* | Select-Object -Last 3
           # the LLM edition WITHOUT model files (engine included; models come from the ai-pack release)
@@ -657,6 +660,6 @@ jobs:
           gh release delete windows-latest --yes --cleanup-tag || true
           gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
             --title "Windows build (Qt 5.9) - latest" \
-            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full example app as one .exe per edition: SalesManager-LLM-edition-full-example.exe and SalesManager-NoLLM-edition-full-example.exe (copy anywhere and start). Full LLM edition with the 2B model included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI data assistant with the 2B model are included). Stronger AI for good PCs: download the 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens). 32-bit Windows: SuperGUIAppBuilder-windows-x86.zip is a 32-bit build (Qt 5.9, MinGW) that runs on 32-bit and 64-bit Windows; apps it exports are 32-bit too (SalesManager-example-single-file-x86.exe). It has no AI pack: on 64-bit Windows the ai folder works with it as well; on 32-bit Windows the language model cannot run (the 64-bit engine is skipped) and the rest of the app works." \
+            --notes "Built automatically from ${GITHUB_SHA}. Two editions, each one zip: SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip is the LLM edition without model files (put .gguf models from https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack into ai\\models); SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip is the no-LLM edition, whose AI data assistant is a built-in analysis engine (no model, nothing to download). Full example app as one .exe per edition: SalesManager-LLM-edition-full-example.exe and SalesManager-NoLLM-edition-full-example.exe (copy anywhere and start). Full LLM edition with the AI models included: unzip SuperGUIAppBuilder-Qt5.9-windows-x64.zip and run SuperGUIAppBuilder.exe. No installation and no internet needed (Qt, Visual C++ runtime, a portable Python and the offline AI with the two small models trained for this app are included: sgab-designer for the AI app designer and sgab-analyst for the AI data assistant). General models: download the 2B (4 GB RAM), 4B (8 GB RAM) or 9B (16 GB RAM, 8+ CPU threads) model files from the ai-pack release (https://github.com/${GITHUB_REPOSITORY}/releases/tag/ai-pack) into the ai\\models folder; the app picks the best model the PC can run by itself. SalesManager-example-single-file.exe is the example app exported as ONE .exe: copy it anywhere and start it, no DLLs or install needed (the zip adds the Excel file it opens). 32-bit Windows: SuperGUIAppBuilder-windows-x86.zip is a 32-bit build (Qt 5.9, MinGW) that runs on 32-bit and 64-bit Windows; apps it exports are 32-bit too (SalesManager-example-single-file-x86.exe). It has no AI pack: on 64-bit Windows the ai folder works with it as well; on 32-bit Windows the language model cannot run (the 64-bit engine is skipped) and the rest of the app works." \
             art/windows-zips/*.zip art/windows-zips/*.exe art/windows-nollm-zip/*.zip art/windows-nollm-zip/*.exe art/windows-x86/*.zip art/windows-x86/*.exe \
             art/screenshots-windows/*.png art/screenshots-windows/*.md art/screenshots-windows-nollm/*.png art/screenshots-windows-nollm/*.md

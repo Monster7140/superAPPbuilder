@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QTableView>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include "aidesignerdialog.h"
@@ -548,6 +549,83 @@ private slots:
         QVERIFY(r.ok);
         QCOMPARE(r.engine, QStringLiteral("builtin"));
         QVERIFY(!r.note.isEmpty());
+    }
+
+    void specializedDesignerModel()
+    {
+#ifdef SGAB_NO_LLM
+        QSKIP("the no-LLM edition has no language model");
+#endif
+        // the schema of the designer model keeps its key order, and canonical() writes specs in that order
+        QJsonParseError pe;
+        QJsonDocument sd = QJsonDocument::fromJson(AppSpec::designerSchema(), &pe);
+        QVERIFY2(sd.isObject(), qPrintable(pe.errorString()));
+        const QByteArray schema = AppSpec::designerSchema();
+        QVERIFY(schema.indexOf("\"title\"") < schema.indexOf("\"table\"") && schema.indexOf("\"table\"") < schema.indexOf("\"mode\"")
+                && schema.indexOf("\"mode\"") < schema.indexOf("\"items\"") && schema.indexOf("\"items\"") < schema.indexOf("\"message\""));
+        QVERIFY(schema.contains("\"assistant\"") && schema.contains("\"login\""));   // kinds the general schema leaves out
+        QJsonObject spec = AppSpec::parse("{\"message\":\"m\",\"items\":[{\"required\":true,\"column\":\"City\",\"kind\":\"field\",\"x\":5},"
+                                          "{\"kind\":\"grid\",\"name\":\"gridCustomers\",\"target\":\"t\"}],\"mode\":\"add\",\"table\":\"Customers\","
+                                          "\"title\":\"New customer\",\"formName\":\"NewCustomer\"}");
+        QCOMPARE(AppSpec::canonical(spec), QStringLiteral("{\"title\":\"New customer\",\"table\":\"Customers\",\"mode\":\"add\",\"items\":["
+                                                          "{\"kind\":\"field\",\"column\":\"City\",\"required\":true},"
+                                                          "{\"kind\":\"grid\",\"name\":\"gridCustomers\"}],\"message\":\"m\"}"));
+        QCOMPARE(AppSpec::parse(AppSpec::canonical(spec)).value("items").toArray().size(), 2);
+
+        // a model file named sgab-designer-* is the designer model: the designer uses it with the short prompt
+        QString python = QStandardPaths::findExecutable("python3");
+        if (python.isEmpty()) python = QStandardPaths::findExecutable("python");
+        if (python.isEmpty()) QSKIP("no Python for the mock AI server");
+        QString general = m_tmp.filePath("general-model-Q4_K_M.gguf");
+        QString special = m_tmp.filePath("sgab-designer-Qwen3-0.6B-Q8_0.gguf");
+        foreach (const QString &f, QStringList() << general << special) { QFile x(f); QVERIFY(x.open(QIODevice::WriteOnly)); x.write("GGUF"); }
+        const QString log = m_tmp.filePath("mock-special.log");
+        qputenv("MOCK_DESIGNER_LOG", log.toLocal8Bit());
+        AiSetup s;
+        s.hw.totalRamMB = 8192;
+        s.hw.cores = 4;
+        s.hw.avx2 = true;
+        s.serverProgram = QStringLiteral(SGAB_TEST_DATA "/mock_designer_server.py");
+        s.serverPrefixArgs << "--mock";
+        s.model = AiSetup::modelInfo(general);
+        s.designerModel = AiSetup::modelInfo(special);
+        QCOMPARE(s.designerModel.role, QStringLiteral("designer"));
+        s.support = AiSetup::Ready;
+        AiEngine engine;
+        AppDesigner d(&m_db);
+        d.setProject(&m_project);
+        d.setSetup(s);
+        d.setEngine(&engine);
+        QVERIFY(d.modelAvailable());
+        QVERIFY(d.specializedPrompts());
+        DesignResult r = d.request("a form for new custmers please");
+        QVERIFY2(r.ok, qPrintable(r.reply + r.note));
+        QCOMPARE(r.engine, QStringLiteral("ai"));
+        checkValid(r.compiled);
+        QCOMPARE(QFileInfo(engine.modelPath()).fileName(), QFileInfo(special).fileName());
+        QFile lf(log);
+        QVERIFY(lf.open(QIODevice::ReadOnly));
+        QJsonObject req = QJsonDocument::fromJson(lf.readAll().split('\n').first()).object();
+        QJsonArray msgs = req.value("messages").toArray();
+        QVERIFY(msgs.at(0).toObject().value("content").toString().startsWith("SGAB designer: form spec."));
+        QVERIFY(msgs.at(0).toObject().value("content").toString().contains("Credit_Limit"));          // the data catalog
+        QVERIFY(msgs.at(1).toObject().value("content").toString().startsWith("Design a new form: "));
+        QVERIFY(!msgs.at(1).toObject().value("content").toString().contains("first draft"));         // no draft, no long guide
+        QVERIFY(req.value("response_format").toObject().value("json_schema").toObject().value("schema").toObject().value("properties").toObject().contains("items"));
+        lf.close();
+        // a change is asked with the form as it is now, in the canonical form
+        r = d.request("make city required");
+        QVERIFY(r.ok);
+        QVERIFY(lf.open(QIODevice::ReadOnly));
+        QList<QByteArray> lines = lf.readAll().split('\n');
+        lines.removeAll(QByteArray());
+        QJsonObject req2 = QJsonDocument::fromJson(lines.last()).object();
+        QVERIFY(req2.value("messages").toArray().at(1).toObject().value("content").toString().startsWith("The form now:\n{\"title\":"));
+        engine.stop();
+        // turned off in the AI settings: the general model and its prompt
+        AiSetup::setSpecializedEnabled(false);
+        QVERIFY(!d.specializedPrompts());
+        AiSetup::setSpecializedEnabled(true);
     }
 
     void designerWindowPreviewApplyUndo()
