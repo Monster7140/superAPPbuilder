@@ -25,6 +25,8 @@ jobs:
       - name: Join, check and upload
         run: |
           set -e
+          # the push that removes the parts again has nothing to upload
+          [ -d ai-models-upload ] || { echo "no model parts on this commit"; exit 0; }
           cd ai-models-upload
           for pack in pack-model-*.json; do
             name=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['files'][0]['name'])" "$pack")
