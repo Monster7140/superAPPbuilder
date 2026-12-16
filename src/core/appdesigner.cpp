@@ -83,6 +83,27 @@ const char *kKeywords[][2] = {
     {"also", "also"}, {"include", "also"}, {"with", "with"},
     {0, 0}};
 
+// Spelling fixes for a design request. A misspelled design word ("buton", "chrat") is left alone, so it
+// is not "fixed" into a data value that happens to look alike ("buton" -> Boston); table and column
+// names are still fixed ("limt" -> Credit Limit).
+QList<AiText::Correction> designFixes(const QString &text, const QHash<QString, AiText::Correction> &vocabulary)
+{
+    static QStringList designWords;
+    if (designWords.isEmpty())
+        for (int i = 0; kKeywords[i][0]; ++i)
+            if (qstrlen(kKeywords[i][0]) >= 4) designWords << QLatin1String(kKeywords[i][0]);
+    QList<AiText::Correction> out;
+    foreach (const AiText::Correction &c, AiText::corrections(text, vocabulary)) {
+        const QString w = c.from.toLower();
+        bool designWord = false;
+        if (c.kind == QLatin1String("value") && w.size() >= 4 && !vocabulary.contains(w))
+            foreach (const QString &d, designWords)
+                if (d.at(0) == w.at(0) && AiText::editDistance(w, d) <= 1) { designWord = true; break; }
+        if (!designWord) out << c;
+    }
+    return out;
+}
+
 const QSet<QString> &stopWords()
 {
     static QSet<QString> s;
@@ -1412,7 +1433,7 @@ QJsonArray AppDesigner::modelMessages(const QString &text, const QJsonObject &dr
                                         : QStringLiteral("The form now:\n%1\n\nChange it: %2").arg(AppSpec::canonical(m_spec), text);
         if (m_db) {
             QStringList f;
-            foreach (const AiText::Correction &c, AiText::corrections(text, catalog().vocabulary)) f << QStringLiteral("\"%1\" means %2").arg(c.from, c.to);
+            foreach (const AiText::Correction &c, designFixes(text, catalog().vocabulary)) f << QStringLiteral("\"%1\" means %2").arg(c.from, c.to);
             if (!f.isEmpty()) user += QStringLiteral("\n(Spelling: %1.)").arg(f.join(QStringLiteral(", ")));
         }
         QJsonObject sys, u;
@@ -1463,7 +1484,7 @@ QJsonArray AppDesigner::modelMessages(const QString &text, const QJsonObject &dr
                     .arg(QString::fromUtf8(QJsonDocument(d).toJson(QJsonDocument::Compact)));
     }
     if (m_db) {
-        QList<AiText::Correction> fixes = AiText::corrections(text, catalog().vocabulary);
+        QList<AiText::Correction> fixes = designFixes(text, catalog().vocabulary);
         QStringList f;
         foreach (const AiText::Correction &c, fixes) f << QStringLiteral("\"%1\" means %2").arg(c.from, c.to);
         if (!f.isEmpty()) user += QStringLiteral("\n(Spelling: %1.)").arg(f.join(QStringLiteral(", ")));
@@ -1666,7 +1687,7 @@ DesignResult AppDesigner::request(const QString &textIn)
     if (modelAvailable()) {
         r = viaModel(text, &modelError);
         if (r.ok && m_db) {
-            QList<AiText::Correction> fixes = AiText::corrections(text, catalog().vocabulary);
+            QList<AiText::Correction> fixes = designFixes(text, catalog().vocabulary);
             foreach (const AiText::Correction &c, fixes) r.understood << QStringLiteral("%1 → %2").arg(c.from, c.to);
         }
     }

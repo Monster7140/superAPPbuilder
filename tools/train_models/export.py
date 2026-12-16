@@ -38,15 +38,17 @@ def main():
     ap.add_argument("--quant", default="Q8_0")
     ap.add_argument("--base-name", default="Qwen3-0.6B")
     ap.add_argument("--upload", action="store_true")
+    ap.add_argument("--no-convert", action="store_true", help="the GGUF file is already in --out: only write the pack list (and upload)")
     ap.add_argument("--repo", default="monster7140/superappbuilder")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     full = os.path.join(a.out, "sgab-%s-%s-BF16.gguf" % (a.role, a.base_name))
     final = os.path.join(a.out, "sgab-%s-%s-%s.gguf" % (a.role, a.base_name, a.quant))
     env = dict(os.environ, PYTHONPATH=os.path.join(a.llama_src, "gguf-py"))
-    subprocess.check_call([sys.executable, os.path.join(a.llama_src, "convert_hf_to_gguf.py"), a.merged, "--outfile", full, "--outtype", "bf16"], env=env)
-    subprocess.check_call([a.quantize, full, final, a.quant])
-    os.remove(full)
+    if not a.no_convert:
+        subprocess.check_call([sys.executable, os.path.join(a.llama_src, "convert_hf_to_gguf.py"), a.merged, "--outfile", full, "--outtype", "bf16"], env=env)
+        subprocess.check_call([a.quantize, full, final, a.quant])
+        os.remove(full)
     pack = {
         "item": "model-%s" % a.role,
         "model": "SGAB %s (%s fine-tuned for Super GUI App Builder's %s, %s)" % (

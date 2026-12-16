@@ -8,10 +8,11 @@ Built with Qt 5 (Qt 5.7 or newer, C++11). The builder reads and writes `.xlsx` f
 
 | Edition | Download | AI data assistant |
 |---|---|---|
+| **LLM edition, AI models included** (recommended) | [SuperGUIAppBuilder-Qt5.9-windows-x64.zip](https://github.com/monster7140/superappbuilder/releases/download/windows-latest/SuperGUIAppBuilder-Qt5.9-windows-x64.zip) | The whole built app with the two small offline models trained for it (`sgab-designer` for *Design with AI*, `sgab-analyst` for the AI data assistant) already in `ai\models`. Unzip and run `SuperGUIAppBuilder.exe`: no install, no internet. |
 | **LLM edition, without model files** | [SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip](https://github.com/monster7140/superappbuilder/releases/download/windows-latest/SuperGUIAppBuilder-LLM-edition-no-models-windows-x64.zip) | Local language model (llama.cpp). Put the `.gguf` files of a model from the [ai-pack release](https://github.com/monster7140/superappbuilder/releases/tag/ai-pack) into `ai\models`; the app picks the best model the PC can run. |
 | **No-LLM edition** ([folder `no-llm-edition`](no-llm-edition/README.md)) | [SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip](https://github.com/monster7140/superappbuilder/releases/download/windows-latest/SuperGUIAppBuilder-NoLLM-edition-windows-x64.zip) | Built-in analysis engine (statistics, rules, fuzzy matching, trend lines, correlation, outlier detection). No model and nothing to download. *Design with AI* is not included. |
 
-The [windows-latest release](https://github.com/monster7140/superappbuilder/releases/tag/windows-latest) also has the LLM edition with the 2B model included, and the [full-offline release](https://github.com/monster7140/superappbuilder/releases/tag/full-offline) has every model.
+All downloads are in the [windows-latest release](https://github.com/monster7140/superappbuilder/releases/tag/windows-latest). The [full-offline release](https://github.com/monster7140/superappbuilder/releases/tag/full-offline) has everything in one download: the build, every model (the two trained models plus the general 2B, 4B and 9B models) and the source code.
 
 ![Designer](docs/screenshots/designer.png)
 
@@ -198,20 +199,52 @@ Both AIs refuse anything outside their job, before the model is even asked: news
 How it works:
 
 1. **Spelling is fixed first.** Misspelled table, column and value names are matched to the real names in the data (`regoin` becomes Region, `est` becomes East, `eletronics` becomes Electronics). The answer shows what was understood and what was fixed.
-2. **The model writes one query.** A small local model (default Qwen3.5-2B, run by llama.cpp's `llama-server` on 127.0.0.1) gets a description of the tables, columns, value lists and ranges. Its reply is forced into JSON: a SQL query, an analysis request, or a refusal.
+2. **The model writes one query.** A small local model (`sgab-analyst`, trained for this job, see below; or a general Qwen3.5 model, run by llama.cpp's `llama-server` on 127.0.0.1) gets a description of the tables, columns, value lists and ranges. Its reply is forced into JSON: a SQL query, an analysis request, or a refusal.
 3. **The app runs the query itself.** Only one read-only `SELECT` is accepted, wrapped so nothing can change the data. Unknown names are fixed or sent back to the model with the error, up to 3 tries.
 4. **Every number is checked.** The model only words the answer. Every number in its text must appear in the query result. If one does not, the real result is shown instead. The rows behind the answer and the SQL are always shown.
 5. **Only data questions are answered.** General questions ("write a poem", "who won the world cup") are refused. Questions the data cannot answer ("profit margin" without a cost column) and questions with no matching rows get a clear alert. Analysis questions use the built-in analyzer's findings and recommendations.
 
-**Hardware.** The assistant is optional. At start it checks the PC's memory, CPU threads and AVX2, and picks the strongest model the PC runs well: the 2B model (comes with the Windows zip) needs about 4 GB of RAM, the 4B model about 7 GB and 6 CPU threads, the 9B model about 14 GB (a 16 GB PC) and 8 threads; 4B and 9B also need AVX2. PCs that are too weak get a one-time alert, and the rest of the app works normally without the AI. Old CPUs, few threads or little RAM give a "may be slow" note. *AI settings > Model* shows every model found, marks the one chosen for this PC, and can pin another one or turn the assistant off.
+### Two small models trained for this app
 
-**The AI pack.** The engine and models are an `ai` folder next to the program: `llama-server` with its libraries, and `models/*.gguf`. Everything is stored in this repository's [`ai-pack` release](https://github.com/monster7140/superappbuilder/releases/tag/ai-pack): llama-server for Windows and Linux, the portable Python, and the Qwen3.5 2B, 4B and 9B models (Apache 2.0; llama.cpp is MIT, so both may be shipped with your apps). GitHub allows at most 2 GB per release file, so the 4B and 9B models are stored in parts (`Qwen3.5-9B-Q4_K_M-00001-of-00004.gguf`, ...). Put all parts of a model in `ai\models`: the app counts them as one model and the engine loads them together; a model with a missing part is not used and the AI panel says which part is missing.
+Instead of one general model for everything, the app ships **two small models, each trained for one job**: `sgab-designer` designs forms (and their code, which stays in sync with the design) and `sgab-analyst` answers questions about the data. Both are Qwen3-0.6B fine-tuned on this app's own prompts (LoRA, `tools/train_models`), stored as 640 MB GGUF files that llama.cpp runs offline. They are used for their job whenever they are in `ai\models`; *AI settings > Use the models trained for this app* switches back to the general models.
+
+The training data is made by the app itself (`--ai-dataset`), so the prompts are exactly the ones it sends at run time: 30 made-up business databases (shops, clinics, gyms, ...), misspelled requests, off-topic and unanswerable questions, new forms and changes to existing forms. The tests below use **4 other databases the models never saw** (bakery, vet clinic, cinema, bike share), on a 4-thread CPU with no GPU:
+
+| Held-out test | Trained models (0.6B, 2 × 640 MB) | General Qwen3.5-2B (1.28 GB) |
+|---|---|---|
+| 80 questions about the data: right answer | **71 / 80** (89%) | 54 / 80 (68%) |
+| Time per question | **3.2 s** | 15.0 s |
+| 40 forms (20 new, 20 changes): exactly what was asked | **29 / 40** (F1 0.91) | 3 / 40 (F1 0.38) |
+| Time per form | **5.6 s** | 59.6 s |
+| `tests/ai_eval.py` (27 questions on the example data) | 27 / 27 in **84 s** | 27 / 27 in 301 s |
+| `tests/ai_design_eval.py` (8 design requests) | 8 / 8, 3 to 26 s each | 8 / 8, 21 to 51 s each |
+
+The held-out tests are written in the same style as the training data, so they favour the trained models somewhat; the last two rows are the repository's own hand-written tests.
+
+![AI designer with the trained model](docs/screenshots/ai_trained_designer.png)
+
+![AI data assistant with the trained model](docs/screenshots/ai_trained_assistant.png)
+
+**Training them again** (CPU only is fine, about 2 to 3 hours per model):
+
+```
+python3 tools/train_models/make_data.py --app build/SuperGUIAppBuilder --out data      # training + test data, made by the app
+python3 tools/train_models/train.py --base <Qwen3-0.6B folder> --data data/designer_train.jsonl --eval data/designer_eval.jsonl --out models/designer --epochs 1
+python3 tools/train_models/export.py --merged models/designer/merged --role designer --llama-src <llama.cpp source> --quantize <llama-quantize> --out gguf
+python3 tools/train_models/evaluate.py --app build/SuperGUIAppBuilder --data data --ai <ai folder> --label trained --out eval/trained.json
+```
+
+(the same with `analyst`). `evaluate.py --general` runs the same tests on the general model.
+
+**Hardware.** The assistant is optional. At start it checks the PC's memory, CPU threads and AVX2, and picks the strongest model the PC runs well: the two trained models (in the Windows zip) need about 2 GB of RAM each, the 2B model about 4 GB of RAM, the 4B model about 7 GB and 6 CPU threads, the 9B model about 14 GB (a 16 GB PC) and 8 threads; 4B and 9B also need AVX2. PCs that are too weak get a one-time alert, and the rest of the app works normally without the AI. Old CPUs, few threads or little RAM give a "may be slow" note. *AI settings > Model* shows every model found, marks the one chosen for this PC, and can pin another one or turn the assistant off.
+
+**The AI pack.** The engine and models are an `ai` folder next to the program: `llama-server` with its libraries, and `models/*.gguf`. Everything is stored in this repository's [`ai-pack` release](https://github.com/monster7140/superappbuilder/releases/tag/ai-pack): llama-server for Windows and Linux, the portable Python, and the two trained models (`sgab-designer`, `sgab-analyst`) and the Qwen3.5 2B, 4B and 9B models (Apache 2.0; llama.cpp is MIT, so both may be shipped with your apps). GitHub allows at most 2 GB per release file, so the 4B and 9B models are stored in parts (`Qwen3.5-9B-Q4_K_M-00001-of-00004.gguf`, ...). Put all parts of a model in `ai\models`: the app counts them as one model and the engine loads them together; a model with a missing part is not used and the AI panel says which part is missing.
 
 * **Stronger AI on a good PC:** download the 4B or 9B files from the release into `ai\models` next to SuperGUIAppBuilder.exe. Nothing else to set: the app switches to the best model the PC can run.
 * **Build with no internet:** copy the release files once (USB stick) into a folder, then `python tools/fetch_ai_pack.py --platform win --out dist/ai --python dist/python --models 2B,4B --files <that folder> --offline` builds the `ai` folder from it. Without `--offline` missing files are downloaded from the release (github.com only) and kept in `--files` for next time.
 * `tools/mirror_ai_pack.py` (the *ai-pack* workflow) filled the release once from llama.cpp and Hugging Face, with SHA-256 checks for every file; normal builds never contact those sites.
 
-The folder is also found in `SGAB_AI_DIR` and in `%LOCALAPPDATA%\SuperGUIAppBuilder\ai`, where one shared copy serves every app. *Export app as executable* copies the engine, the smallest model and the model this PC uses into a hidden `ai` folder next to the exported program (`--with-ai` on the command line). Copy that folder along with the .exe.
+The folder is also found in `SGAB_AI_DIR` and in `%LOCALAPPDATA%\SuperGUIAppBuilder\ai`, where one shared copy serves every app. *Export app as executable* copies the engine and the trained `sgab-analyst` model (or, without it, the smallest general model and the one this PC uses) into a hidden `ai` folder next to the exported program (`--with-ai` on the command line). Copy that folder along with the .exe.
 
 ---
 

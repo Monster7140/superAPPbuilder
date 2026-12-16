@@ -1,7 +1,7 @@
 name: full-offline
 
 # Builds the "full-offline" release: ONE archive (in parts, because GitHub allows at most 2 GB per file)
-# with the latest Windows build, ALL offline AI models (2B, 4B, 9B) already in ai\models, and the
+# with the latest Windows build, ALL offline AI models (the trained designer and analyst models, 2B, 4B, 9B) already in ai\models, and the
 # source code. Extract-Everything.cmd (with 7zr.exe next to it) unpacks it into a ready-to-run folder.
 # Runs by itself after every successful build of main (it reuses the "windows-latest" release that
 # build published) and can be started by hand: Actions > full-offline > Run workflow.
@@ -57,13 +57,13 @@ jobs:
           rm -rf dl
           test -f "$NAME/SuperGUIAppBuilder.exe"
           ls "$NAME" "$NAME/ai/models"
-      - name: The 4B and 9B models next to the 2B one (checked against their SHA-256)
+      - name: The 2B, 4B and 9B models next to the trained designer and analyst models (checked against their SHA-256)
         run: |
-          python3 tools/fetch_ai_pack.py --platform win --out extra/ai --models 4B,9B --files aipack-files
+          python3 tools/fetch_ai_pack.py --platform win --out extra/ai --models 2B,4B,9B --files aipack-files
           mv extra/ai/models/*.gguf "$NAME/ai/models/"
           rm -rf extra aipack-files
           ls -la "$NAME/ai/models"
-          for m in 2B 4B 9B; do ls "$NAME/ai/models" | grep -q -- "-$m-" || { echo "::error::model $m missing"; exit 1; }; done
+          for m in 2B 4B 9B designer analyst; do ls "$NAME/ai/models" | grep -q -- "-$m-" || { echo "::error::model $m missing"; exit 1; }; done
       - name: Source code
         run: |
           git archive --format=tar --prefix=source/ HEAD | tar -x -C "$NAME"
@@ -74,7 +74,8 @@ jobs:
 
           Start: double-click SuperGUIAppBuilder.exe in this folder. No installation and no internet needed.
 
-          ai\\models      the offline AI models: 2B (any PC), 4B (8 GB RAM, 6+ CPU threads),
+          ai\\models      the offline AI models: sgab-designer and sgab-analyst (small models trained for
+                         the AI designer and the AI data assistant, used first), 2B (any PC), 4B (8 GB RAM, 6+ CPU threads),
                          9B (16 GB RAM, 8+ CPU threads). The app picks the best one this PC can run
                          (AI settings > Model shows or changes the choice).
           examples       the Sales Manager example project.
@@ -159,7 +160,7 @@ jobs:
           foreach ($f in "SuperGUIAppBuilder.exe", "READ-ME-FIRST.txt", "source\CMakeLists.txt", "examples\sales_manager.sgab") {
             if (!(Test-Path "$d\$f")) { throw "missing $f" }
           }
-          foreach ($m in "2B", "4B", "9B") {
+          foreach ($m in "2B", "4B", "9B", "designer", "analyst") {
             if (!(Get-ChildItem "$d\ai\models" -Filter "*-$m-*")) { throw "model $m missing" }
           }
 
@@ -177,7 +178,7 @@ jobs:
           sha=${{ needs.bundle.outputs.sha }}
           total=$(du -cb out/$NAME.7z.* | tail -1 | awk '{printf "%.1f", $1/1e9}')
           cat > notes.md <<EOF
-          **Everything in one go:** the latest Windows build, all offline AI models (2B, 4B and 9B, already in \`ai\\models\`) and the source code. About $total GB.
+          **Everything in one go:** the latest Windows build, all offline AI models (the trained designer and analyst models, 2B, 4B and 9B, already in \`ai\\models\`) and the source code. About $total GB.
 
           GitHub allows at most 2 GB per file, so the archive comes in $n parts. It is still one archive:
 
