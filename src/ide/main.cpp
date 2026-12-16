@@ -44,6 +44,9 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QTextBlock>
 
 #ifndef SGAB_VERSION
 #define SGAB_VERSION "1.0.0"
@@ -135,6 +138,138 @@ static void loginScreenshots(MainWindow &w, const QString &dir, const QString &p
     w.discardChanges();
 }
 
+// Typing into the code editor for the screenshots of suggestions and snippets.
+static void sendKey(QWidget *target, int key, Qt::KeyboardModifiers mods = Qt::NoModifier, const QString &text = QString())
+{
+    // an open suggestion list gets the keys first, as with a real keyboard
+    if (QApplication::activePopupWidget()) target = QApplication::activePopupWidget();
+    QKeyEvent press(QEvent::KeyPress, key, mods, text);
+    QApplication::sendEvent(target, &press);
+    QKeyEvent release(QEvent::KeyRelease, key, mods, text);
+    QApplication::sendEvent(target, &release);
+    QApplication::processEvents();
+}
+
+static void typeText(QWidget *target, const QString &text)
+{
+    foreach (QChar c, text) {
+        int key = c.toUpper().unicode();
+        if (c == '.') key = Qt::Key_Period;
+        else if (c == ' ') key = Qt::Key_Space;
+        else if (c == '(') key = Qt::Key_ParenLeft;
+        else if (c == '\'') key = Qt::Key_Apostrophe;
+        else if (c == '"') key = Qt::Key_QuoteDbl;
+        else if (c == ',') key = Qt::Key_Comma;
+        else if (c == '_') key = Qt::Key_Underscore;
+        // keys go where they would at the keyboard: the suggestion list forwards them to the editor
+        sendKey(target, key, c.isUpper() ? Qt::ShiftModifier : Qt::NoModifier, QString(c));
+    }
+}
+
+// A window grab that also shows the floating suggestion list, its documentation and tooltips.
+static QImage grabWithPopups(QWidget *base)
+{
+    QImage img = base->grab().toImage();
+    QPainter p(&img);
+    const QPoint origin = base->mapToGlobal(QPoint(0, 0));
+    foreach (QWidget *t, QApplication::topLevelWidgets()) {
+        if (!t->isVisible() || t == base || t->window() == base) continue;
+        if (!(t->windowFlags() & (Qt::Popup | Qt::ToolTip))) continue;
+        const QPoint at = t->mapToGlobal(QPoint(0, 0)) - origin;
+        p.drawPixmap(at, t->grab());
+    }
+    return img;
+}
+
+static void codeEditorScreenshots(MainWindow &w, const QString &dir)
+{
+    CodePanel *cp = w.codePanel();
+    CodeEditor *ed = cp->editor();
+    w.setDesignSplit(250, 600);
+    cp->setSnippetPanelVisible(true);
+    struct Demo { const char *module; const char *suffix; };
+    const Demo demos[] = { { "Main", "" }, { "TopProducts", "_python" }, { "DataQuality", "_vba" }, { "Targets", "_csharp" }, { "Editor", "_java" }, { "Insights", "_cpp" } };
+    for (unsigned i = 0; i < sizeof(demos) / sizeof(demos[0]); ++i) {
+        const QString module = QLatin1String(demos[i].module);
+        bool exists = false;
+        foreach (const ScriptModule &m, w.project().scripts) if (m.name == module) exists = true;
+        if (!exists) continue;
+        cp->selectModule(module);
+        const QString original = ed->toPlainText();
+        QTextCursor c = ed->textCursor();
+        c.movePosition(QTextCursor::End);
+        ed->setTextCursor(c);
+        ed->setFocus();
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        ed->centerCursor();
+        // suggestions for an API object with its documentation
+        typeText(ed, QStringLiteral("db.q"));
+        QApplication::processEvents();
+        save(grabWithPopups(&w), dir, QStringLiteral("code_suggest%1.png").arg(QLatin1String(demos[i].suffix)));
+        sendKey(ed, Qt::Key_Escape);
+        ed->setPlainText(original);
+        c = ed->textCursor();
+        c.movePosition(QTextCursor::End);
+        ed->setTextCursor(c);
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        // a snippet: prefix + Tab, then the fields are filled in with Tab
+        typeText(ed, QStringLiteral("dbq"));
+        sendKey(ed, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));
+        typeText(ed, QStringLiteral("Sales"));
+        sendKey(ed, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));
+        ed->centerCursor();
+        QApplication::processEvents();
+        save(grabWithPopups(&w), dir, QStringLiteral("code_snippet%1.png").arg(QLatin1String(demos[i].suffix)));
+        ed->leaveSnippet();
+        ed->setPlainText(original);
+        cp->commit();
+    }
+    // widget members: the data grid of the dashboard
+    cp->selectModule(QStringLiteral("Main"));
+    {
+        const QString original = ed->toPlainText();
+        QTextCursor c = ed->textCursor();
+        c.movePosition(QTextCursor::End);
+        ed->setTextCursor(c);
+        ed->setFocus();
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        typeText(ed, QStringLiteral("gridSales.set"));
+        ed->centerCursor();
+        QApplication::processEvents();
+        save(grabWithPopups(&w), dir, QStringLiteral("code_widget_members.png"));
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        QApplication::processEvents();
+        save(grabWithPopups(&w), dir, QStringLiteral("code_parameter_info.png"));
+        ed->leaveSnippet();
+        // Ctrl+J: every snippet
+        ed->setPlainText(original);
+        c = ed->textCursor();
+        c.movePosition(QTextCursor::End);
+        ed->setTextCursor(c);
+        sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        ed->centerCursor();
+        sendKey(ed, Qt::Key_J, Qt::ControlModifier);
+        save(grabWithPopups(&w), dir, QStringLiteral("code_snippet_list.png"));
+        sendKey(ed, Qt::Key_Escape);
+        ed->setPlainText(original);
+        // find and fold
+        ed->foldAll();
+        if (ed->isFolded(2)) ed->toggleFold(2);
+        ed->moveCursor(QTextCursor::Start);
+        ed->showFind(false);
+        typeText(QApplication::focusWidget(), QStringLiteral("db"));
+        QApplication::processEvents();
+        save(grabWithPopups(&w), dir, QStringLiteral("code_find_fold.png"));
+        ed->hideFind();
+        ed->unfoldAll();
+        ed->setPlainText(original);
+        cp->commit();
+    }
+    w.setDesignSplit(560, 300);
+}
+
 static int screenshots(MainWindow &w, const QString &dir, const QString &projectPath)
 {
     QDir().mkpath(dir);
@@ -198,6 +333,8 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
         QApplication::processEvents();
         save(w.codePanel()->grab().toImage(), dir, QStringLiteral("code_%1.png").arg(m.language));
     }
+
+    codeEditorScreenshots(w, dir);
 
     w.codePanel()->selectModule(QStringLiteral("DataQuality"));
     QApplication::processEvents();

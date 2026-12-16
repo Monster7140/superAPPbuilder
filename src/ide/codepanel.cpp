@@ -7,6 +7,11 @@
 #include "widgetregistry.h"
 
 #include <QComboBox>
+#include <QHeaderView>
+#include <QLineEdit>
+#include <QSettings>
+#include <QSplitter>
+#include <QTreeWidget>
 #include <QKeyEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -77,7 +82,12 @@ CodePanel::CodePanel(QWidget *parent) : QWidget(parent)
     bar->addWidget(new QLabel(tr("Language"), this));
     bar->addWidget(m_language);
     bar->addSpacing(12);
+    m_snippetToggle = toolButton(tr("Snippets"), tr("Show or hide the snippet explorer: every snippet for this language, searchable. "
+                                                     "In the editor, type a snippet prefix (e.g. dbq, fore, msg) and press Tab, or Ctrl+J for the list."), this,
+                                 style()->standardIcon(QStyle::SP_FileDialogListView));
+    m_snippetToggle->setCheckable(true);
     bar->addWidget(m_snippets);
+    bar->addWidget(m_snippetToggle);
     bar->addWidget(m_handlers);
     bar->addStretch(1);
     bar->addWidget(m_translate);
@@ -85,13 +95,84 @@ CodePanel::CodePanel(QWidget *parent) : QWidget(parent)
     bar->addWidget(run);
     v->addLayout(bar);
 
-    m_editor = new CodeEditor(this);
+    m_split = new QSplitter(Qt::Horizontal, this);
+    m_split->setChildrenCollapsible(false);
+    m_editor = new CodeEditor(m_split);
     m_editor->installEventFilter(this);
-    v->addWidget(m_editor, 1);
+    m_split->addWidget(m_editor);
+
+    // snippet explorer
+    m_snippetPanel = new QWidget(m_split);
+    QVBoxLayout *sp = new QVBoxLayout(m_snippetPanel);
+    sp->setContentsMargins(4, 0, 0, 0);
+    sp->setSpacing(3);
+    QLabel *st = new QLabel(tr("<b>SNIPPETS</b>"), m_snippetPanel);
+    Theme::setRole(st, QStringLiteral("muted"));
+    sp->addWidget(st);
+    m_snippetSearch = new QLineEdit(m_snippetPanel);
+    m_snippetSearch->setPlaceholderText(tr("Search snippets (name, prefix, API)"));
+    m_snippetSearch->setClearButtonEnabled(true);
+    sp->addWidget(m_snippetSearch);
+    QSplitter *vs = new QSplitter(Qt::Vertical, m_snippetPanel);
+    m_snippetTree = new QTreeWidget(vs);
+    m_snippetTree->setColumnCount(2);
+    m_snippetTree->setHeaderLabels(QStringList() << tr("Snippet") << tr("Prefix"));
+    m_snippetTree->setRootIsDecorated(true);
+    m_snippetTree->setUniformRowHeights(true);
+    m_snippetTree->header()->setStretchLastSection(false);
+    m_snippetTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_snippetTree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    m_snippetTree->header()->resizeSection(1, 78);
+    m_snippetTree->setToolTip(tr("Double-click (or Enter) inserts the snippet at the cursor. Tab moves to the next field."));
+    QWidget *pv = new QWidget(vs);
+    QVBoxLayout *pvl = new QVBoxLayout(pv);
+    pvl->setContentsMargins(0, 0, 0, 0);
+    pvl->setSpacing(2);
+    m_snippetInfo = new QLabel(pv);
+    m_snippetInfo->setWordWrap(true);
+    m_snippetInfo->setTextFormat(Qt::RichText);
+    pvl->addWidget(m_snippetInfo);
+    m_snippetPreview = new CodeEditor(pv);
+    m_snippetPreview->setReadOnly(true);
+    pvl->addWidget(m_snippetPreview, 1);
+    QPushButton *ins = new QPushButton(tr("Insert at cursor"), pv);
+    ins->setToolTip(tr("Inserts the snippet in the editor; Tab / Shift+Tab move between its fields, Esc leaves them"));
+    pvl->addWidget(ins);
+    vs->addWidget(m_snippetTree);
+    vs->addWidget(pv);
+    vs->setStretchFactor(0, 3);
+    vs->setStretchFactor(1, 2);
+    sp->addWidget(vs, 1);
+    m_split->addWidget(m_snippetPanel);
+    m_split->setStretchFactor(0, 1);
+    m_split->setStretchFactor(1, 0);
+    m_split->setSizes(QList<int>() << 900 << 300);
+    v->addWidget(m_split, 1);
+
+    QHBoxLayout *status = new QHBoxLayout;
+    status->setContentsMargins(0, 0, 0, 0);
     m_hint = new QLabel(this);
     Theme::setRole(m_hint, QStringLiteral("muted")); m_hint->setContentsMargins(6, 1, 6, 1);
     m_hint->setWordWrap(true);
-    v->addWidget(m_hint);
+    m_cursorStatus = new QLabel(this);
+    Theme::setRole(m_cursorStatus, QStringLiteral("muted"));
+    m_cursorStatus->setContentsMargins(6, 1, 8, 1);
+    m_cursorStatus->setToolTip(tr("Ctrl+Space suggestions, Ctrl+J snippets, Ctrl+/ comment, Alt+Up/Down move line, Ctrl+F find, Ctrl+H replace, Ctrl+Shift+[ fold"));
+    status->addWidget(m_hint, 1);
+    status->addWidget(m_cursorStatus, 0, Qt::AlignRight | Qt::AlignTop);
+    v->addLayout(status);
+
+    connect(m_snippetSearch, &QLineEdit::textChanged, this, &CodePanel::filterSnippets);
+    connect(m_snippetTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *cur) { snippetChosen(cur); });
+    connect(m_snippetTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *it) { if (it && it->parent()) insertChosenSnippet(); });
+    connect(ins, &QPushButton::clicked, this, &CodePanel::insertChosenSnippet);
+    connect(m_snippetToggle, &QToolButton::toggled, this, [this](bool on) {
+        m_snippetPanel->setVisible(on);
+        QSettings().setValue(QStringLiteral("code/snippetPanel"), on);
+    });
+    connect(m_editor, &QPlainTextEdit::cursorPositionChanged, this, &CodePanel::updateCursorStatus);
+    m_snippetToggle->setChecked(QSettings().value(QStringLiteral("code/snippetPanel"), true).toBool());
+    m_snippetPanel->setVisible(m_snippetToggle->isChecked());
 
     connect(m_modules, SIGNAL(currentIndexChanged(int)), this, SLOT(moduleChosen(int)));
     connect(m_language, SIGNAL(currentIndexChanged(int)), this, SLOT(languageChosen(int)));
@@ -178,6 +259,8 @@ void CodePanel::loadEditor()
     Theme::setRole(m_hint, QStringLiteral("muted"));
     m_notice.clear();
     m_loading = false;
+    rebuildSnippetTree();
+    updateCursorStatus();
 }
 
 void CodePanel::languageChosen(int index)
@@ -434,4 +517,142 @@ void CodePanel::showError(const QString &moduleName, int line)
 void CodePanel::setCompletionNames(const QStringList &names)
 {
     m_editor->setExtraCompletions(names);
+}
+
+void CodePanel::setCodeContext(const QMap<QString, QString> &widgetTypes, const QStringList &forms, const QStringList &tables)
+{
+    const bool changed = widgetTypes != m_widgetTypes;
+    m_widgetTypes = widgetTypes;
+    m_editor->setWidgetTypes(widgetTypes);
+    m_editor->setNamedItems(forms, tables);
+    if (changed) rebuildSnippetTree();
+}
+
+void CodePanel::setSnippetPanelVisible(bool on)
+{
+    m_snippetToggle->setChecked(on);
+    m_snippetPanel->setVisible(on);
+}
+
+bool CodePanel::snippetPanelVisible() const
+{
+    return m_snippetPanel->isVisible();
+}
+
+void CodePanel::rebuildSnippetTree()
+{
+    const QString lang = m_editor->language();
+    const QString keep = m_snippetTree->currentItem() ? m_snippetTree->currentItem()->text(1) : QString();
+    m_snippetTree->clear();
+    QMap<QString, QTreeWidgetItem *> groups;
+    const QStringList order = QStringList() << "Handlers" << "Language" << "Dialogs" << "Database" << "Excel" << "Widgets" << "Report" << "Sign-in" << "Code blocks";
+    foreach (const QString &g, order) {
+        QTreeWidgetItem *gi = new QTreeWidgetItem(m_snippetTree, QStringList() << tr(qPrintable(g)));
+        QFont f = gi->font(0);
+        f.setBold(true);
+        gi->setFont(0, f);
+        gi->setFirstColumnSpanned(true);
+        groups.insert(g, gi);
+    }
+    QList<CodeSnippet> all;
+    for (QMap<QString, QString>::const_iterator it = m_widgetTypes.constBegin(); it != m_widgetTypes.constEnd(); ++it)
+        all += Snippets::forWidget(lang, it.key(), it.value());
+    all += Snippets::library(lang);
+    QTreeWidgetItem *select = 0;
+    foreach (const CodeSnippet &s, all) {
+        QTreeWidgetItem *g = groups.value(s.category);
+        if (!g) { g = new QTreeWidgetItem(m_snippetTree, QStringList() << s.category); groups.insert(s.category, g); }
+        QTreeWidgetItem *it = new QTreeWidgetItem(g, QStringList() << s.title << s.prefix);
+        it->setData(0, Qt::UserRole, s.body);
+        it->setData(0, Qt::UserRole + 1, s.description);
+        it->setData(0, Qt::UserRole + 2, s.category);
+        it->setToolTip(0, s.description);
+        if (s.prefix == keep) select = it;
+    }
+    foreach (QTreeWidgetItem *g, groups) {
+        if (!g->childCount()) delete g;
+        else g->setExpanded(g->text(0) != tr("Code blocks") && g->text(0) != tr("Handlers"));
+    }
+    filterSnippets(m_snippetSearch->text());
+    if (!select) {
+        // show the first language snippet so the preview is never empty
+        for (int i = 0; i < m_snippetTree->topLevelItemCount() && !select; ++i)
+            if (m_snippetTree->topLevelItem(i)->isExpanded() && m_snippetTree->topLevelItem(i)->childCount())
+                select = m_snippetTree->topLevelItem(i)->child(0);
+    }
+    if (select) m_snippetTree->setCurrentItem(select);
+    else snippetChosen(0);
+}
+
+void CodePanel::filterSnippets(const QString &text)
+{
+    const QString t = text.trimmed();
+    for (int i = 0; i < m_snippetTree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *g = m_snippetTree->topLevelItem(i);
+        int shown = 0;
+        for (int j = 0; j < g->childCount(); ++j) {
+            QTreeWidgetItem *it = g->child(j);
+            const bool ok = t.isEmpty() || it->text(0).contains(t, Qt::CaseInsensitive) || it->text(1).contains(t, Qt::CaseInsensitive)
+                            || it->data(0, Qt::UserRole + 1).toString().contains(t, Qt::CaseInsensitive)
+                            || it->data(0, Qt::UserRole).toString().contains(t, Qt::CaseInsensitive);
+            it->setHidden(!ok);
+            if (ok) ++shown;
+        }
+        g->setHidden(shown == 0);
+        if (!t.isEmpty() && shown) g->setExpanded(true);
+    }
+}
+
+void CodePanel::snippetChosen(QTreeWidgetItem *item)
+{
+    if (!item || !item->parent()) {
+        m_snippetInfo->setText(tr("<span style='color:%1'>Pick a snippet to see its code. In the editor: type its prefix and press Tab, "
+                                  "or Ctrl+J for the list.</span>").arg(Theme::hex(QStringLiteral("muted"))));
+        m_snippetPreview->setLanguage(m_editor->language());
+        m_snippetPreview->setPlainText(QString());
+        return;
+    }
+    m_snippetInfo->setText(QStringLiteral("<b>%1</b> &nbsp;<code>%2</code><br>%3")
+                               .arg(item->text(0).toHtmlEscaped(), item->text(1).toHtmlEscaped(), item->data(0, Qt::UserRole + 1).toString().toHtmlEscaped()));
+    m_snippetPreview->setLanguage(m_editor->language());
+    m_snippetPreview->setPlainText(Snippets::plainBody(item->data(0, Qt::UserRole).toString()));
+}
+
+void CodePanel::insertChosenSnippet()
+{
+    QTreeWidgetItem *item = m_snippetTree->currentItem();
+    if (!item || !item->parent() || !module()) return;
+    const QString body = item->data(0, Qt::UserRole).toString();
+    // a snippet of several lines goes on its own line
+    QTextCursor c = m_editor->textCursor();
+    if (body.contains('\n') && !c.block().text().trimmed().isEmpty()) {
+        c.movePosition(QTextCursor::EndOfBlock);
+        m_editor->setTextCursor(c);
+        m_editor->insertPlainText(QStringLiteral("\n"));
+    }
+    m_editor->insertSnippet(body);
+    m_editor->setFocus();
+}
+
+bool CodePanel::insertSnippetByPrefix(const QString &prefix)
+{
+    QList<QTreeWidgetItem *> found = m_snippetTree->findItems(prefix, Qt::MatchExactly | Qt::MatchRecursive, 1);
+    if (found.isEmpty()) return false;
+    m_snippetTree->setCurrentItem(found.first());
+    insertChosenSnippet();
+    return true;
+}
+
+QString CodePanel::cursorStatus() const
+{
+    return m_cursorStatus->text();
+}
+
+void CodePanel::updateCursorStatus()
+{
+    const QTextCursor c = m_editor->textCursor();
+    QString s = tr("Ln %1, Col %2").arg(c.blockNumber() + 1).arg(c.positionInBlock() + 1);
+    if (c.hasSelection()) s += tr(" (%1 selected)").arg(c.selectionEnd() - c.selectionStart());
+    s += QStringLiteral("    ") + tr("Spaces: 4") + QStringLiteral("    ") + Project::languageLabel(m_editor->language());
+    m_cursorStatus->setText(s);
 }

@@ -52,6 +52,7 @@ struct AiSetup {
     enum Support { Ready, Slow, TooWeak, NoEngine, NoModel, Disabled };
     AiHardware hw;
     QString serverProgram;          // llama-server executable
+    QString unrunnableServer;       // a llama-server that this PC cannot start (64-bit engine on 32-bit Windows)
     QStringList serverPrefixArgs;   // arguments put before the normal ones (tests run a mock server via python)
     QList<AiModelInfo> models;      // every model found, smallest first
     QStringList incomplete;         // split models with parts missing (named in the message)

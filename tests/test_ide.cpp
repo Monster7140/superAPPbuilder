@@ -29,6 +29,11 @@
 #include "theme.h"
 #include "auth.h"
 #include "snippets.h"
+#include "apicatalog.h"
+#include <QJSEngine>
+#include <QLineEdit>
+#include <QTreeWidget>
+#include <QStandardPaths>
 
 class TestIde : public QObject {
     Q_OBJECT
@@ -570,6 +575,339 @@ private slots:
                 QVERIFY2(r.ok(), qPrintable(lang + ": " + r.errors.join("; ")));
             }
         }
+    }
+
+    // ------------------------------------------------------------ VS Code style editor
+
+    static bool isDeclaration(const QString &code, const QString &lang)
+    {
+        QString first = code.trimmed().section('\n', 0, 0).trimmed();
+        if (lang == "python") return first.startsWith("def ");
+        if (lang == "vba") return first.startsWith("Sub ") || first.startsWith("Function ");
+        if (lang == "javascript") return first.startsWith("function ");
+        QRegExp decl("^(void|double|int|bool|auto|string|String|std::string)\\s+\\w+\\s*\\(.*\\)\\s*\\{?$");
+        return decl.exactMatch(first);
+    }
+
+    static QString wrapStatements(const QString &code, const QString &lang)
+    {
+        QString body = code;
+        QString ind = lang == "python" ? "    " : "    ";
+        body.replace("\n", "\n" + ind);
+        body = ind + body;
+        if (lang == "python") return "def snippet_test():\n" + body + "\n    pass\n";
+        if (lang == "vba") return "Sub SnippetTest()\n" + body + "\nEnd Sub\n";
+        if (lang == "javascript") return "function snippetTest() {\n" + body + "\n}\n";
+        return "void snippetTest() {\n" + body + "\n}\n";
+    }
+
+    // Every snippet of every language is valid code: it translates (VBA, C#, Java, C++) and the
+    // result parses as JavaScript; Python snippets parse with Python when it is installed.
+    void snippetsValidInEveryLanguage()
+    {
+        const QStringList names = QStringList() << "cbo1" << "grid1" << "chart1" << "lblTotal" << "timer1" << "Label1" << "btnSave"
+                                                << "btnNew" << "gridSales" << "btnDelete" << "txtUser" << "txtPassword" << "lblError"
+                                                << "cboRegion" << "lblGrade" << "ss1" << "chartRegion" << "console1";
+        const QString python = QStandardPaths::findExecutable("python3").isEmpty() ? QStandardPaths::findExecutable("python") : QStandardPaths::findExecutable("python3");
+        int checked = 0;
+        foreach (const QString &lang, Project::languages()) {
+            QList<CodeSnippet> all = Snippets::library(lang);
+            all += Snippets::forWidget(lang, "btnSave", "Button");
+            all += Snippets::forWidget(lang, "gridSales", "DataGrid");
+            QVERIFY2(all.size() > 25, qPrintable(lang));
+            QSet<QString> prefixes;
+            foreach (const CodeSnippet &s, all) {
+                QVERIFY2(!prefixes.contains(s.prefix), qPrintable(lang + ": duplicate prefix " + s.prefix));
+                prefixes.insert(s.prefix);
+                QVERIFY2(!s.title.isEmpty() && !s.category.isEmpty(), qPrintable(s.prefix));
+                const QString plain = Snippets::plainBody(s.body);
+                QVERIFY2(!plain.contains("${") && !plain.contains("$0") && !plain.contains("$1"), qPrintable(lang + " " + s.prefix + ": " + plain));
+                const QString code = isDeclaration(plain, lang) ? plain : wrapStatements(plain, lang);
+                if (lang == "python") {
+                    if (python.isEmpty()) continue;
+                    QProcess p;
+                    p.start(python, QStringList() << "-c" << "import ast,sys; ast.parse(sys.stdin.read())");
+                    QVERIFY(p.waitForStarted());
+                    p.write(code.toUtf8());
+                    p.closeWriteChannel();
+                    QVERIFY(p.waitForFinished());
+                    QVERIFY2(p.exitCode() == 0, qPrintable(s.prefix + ":\n" + code + "\n" + QString::fromUtf8(p.readAllStandardError())));
+                } else {
+                    Transpiler::Result r = Transpiler::toJavaScript(code, lang, names);
+                    QVERIFY2(r.ok(), qPrintable(lang + " " + s.prefix + ":\n" + code + "\n" + r.errors.join("; ")));
+                    QJSEngine js;
+                    QJSValue v = js.evaluate("(function () {\n" + r.js + "\n})");
+                    QVERIFY2(!v.isError(), qPrintable(lang + " " + s.prefix + ": " + v.toString() + "\n" + r.js));
+                }
+                ++checked;
+            }
+        }
+        QVERIFY(checked > 150);
+    }
+
+    void apiCatalogMatchesTheApi()
+    {
+        ApiCatalog::Member m;
+        QVERIFY(ApiCatalog::find("db", "query", "javascript", &m));
+        QCOMPARE(m.signature, QString("query(sql, params?)"));
+        QVERIFY(!m.doc.isEmpty());
+        QVERIFY(ApiCatalog::find("db", "Query", "vba", &m));
+        QCOMPARE(m.name, QString("Query"));
+        QVERIFY(ApiCatalog::find("app", "createWidget", "javascript", &m));
+        QVERIFY(m.signature.startsWith("createWidget(type, name?"));
+        QStringList names;
+        foreach (const ApiCatalog::Member &x, ApiCatalog::members("auth", "javascript")) names << x.name;
+        QVERIFY(names.contains("hasRole") && names.contains("fullName") && !names.contains("HasRole"));
+        names.clear();
+        foreach (const ApiCatalog::Member &x, ApiCatalog::widgetMembers("Chart", "javascript")) names << x.name;
+        QVERIFY(names.contains("setData") && names.contains("text") && !names.contains("setFilter") && !names.contains("getText"));
+        names.clear();
+        foreach (const ApiCatalog::Member &x, ApiCatalog::widgetMembers("DataGrid", "csharp")) names << x.name;
+        QVERIFY(names.contains("SetFilter") && names.contains("SelectedRow") && !names.contains("SetData"));
+        names.clear();
+        foreach (const ApiCatalog::Member &x, ApiCatalog::widgetMembers("LineEdit", "java")) names << x.name;
+        QVERIFY(names.contains("setText") && names.contains("getText"));
+        // every API object has documentation for each method
+        foreach (const QString &o, ApiCatalog::objects())
+            foreach (const ApiCatalog::Member &x, ApiCatalog::members(o, "javascript"))
+                QVERIFY2(!x.doc.isEmpty(), qPrintable(o + "." + x.name));
+    }
+
+    void editorSuggestions()
+    {
+        CodeEditor e;
+        e.resize(700, 400);
+        e.show();
+        QMap<QString, QString> types;
+        types.insert("gridSales", "DataGrid");
+        types.insert("chartRegion", "Chart");
+        e.setWidgetTypes(types);
+        e.setNamedItems(QStringList() << "Dashboard", QStringList() << "Sales");
+        foreach (const QString &lang, Project::languages()) {
+            e.setLanguage(lang);
+            e.setPlainText(QString());
+            e.setFocus();
+            QTest::keyClicks(&e, "db.");
+            QVERIFY2(e.completionVisible(), qPrintable(lang));
+            const QStringList l = e.completionLabels();
+            const bool pascal = lang == "vba" || lang == "csharp";
+            QVERIFY2(l.contains(pascal ? "Query" : "query") && l.contains(pascal ? "Scalar" : "scalar"), qPrintable(lang + ": " + l.join(",")));
+            QTest::keyClicks(&e, "sca");
+            QCOMPARE(e.completionLabels().first(), QString(pascal ? "Scalar" : "scalar"));
+            e.acceptCompletion();
+            QVERIFY2(e.toPlainText() == QString("db.%1(sql)").arg(pascal ? "Scalar" : "scalar"), qPrintable(e.toPlainText()));
+            QCOMPARE(e.textCursor().selectedText(), QString("sql"));   // the parameter is a field
+            QVERIFY(e.snippetActive());
+            QVERIFY2(e.parameterHint().contains("sql"), qPrintable(e.parameterHint()));
+            QTest::keyClick(&e, Qt::Key_Escape);   // first closes the parameter info, then leaves the fields
+            QTest::keyClick(&e, Qt::Key_Escape);
+            QVERIFY(!e.snippetActive());
+            // widget members follow the widget type
+            e.setPlainText(QString());
+            QTest::keyClicks(&e, "gridSales.");
+            QStringList g = e.completionLabels();
+            QVERIFY2(g.contains(pascal ? "SetFilter" : "setFilter") && !g.contains(pascal ? "SetData" : "setData"), qPrintable(lang + ": " + g.join(",")));
+            e.setPlainText(QString());
+            QTest::keyClicks(&e, "chartRegion.");
+            QVERIFY(e.completionLabels().contains(pascal ? "SetData" : "setData"));
+            // words: widgets, objects, keywords, snippets, tables
+            e.setPlainText(QString());
+            QTest::keyClicks(&e, "gri");
+            QVERIFY(e.completionLabels().contains("gridSales"));
+            e.setPlainText(QString());
+            QTest::keyClicks(&e, "dbq");
+            QVERIFY2(e.completionLabels().first() == "dbq", qPrintable(e.completionLabels().join(",")));
+            e.acceptCompletion();
+            QVERIFY2(e.toPlainText().contains("SELECT * FROM Sales WHERE Amount > ?"), qPrintable(e.toPlainText()));
+            QCOMPARE(e.textCursor().selectedText(), QString("Sales"));
+            e.leaveSnippet();
+            // nothing pops up inside strings and comments
+            e.setPlainText(QString());
+            QTest::keyClicks(&e, lang == "vba" ? "x = \"gri" : (lang == "python" ? "# gri" : "// gri"));
+            QVERIFY2(!e.completionVisible(), qPrintable(lang));
+            QTest::keyClick(&e, Qt::Key_Escape);
+        }
+        // Ctrl+J lists every snippet
+        e.setLanguage("javascript");
+        e.setPlainText(QString());
+        QTest::keyClick(&e, Qt::Key_J, Qt::ControlModifier);
+        QVERIFY(e.completionVisible());
+        QVERIFY(e.completionLabels().contains("fore") && e.completionLabels().contains("gridSales_selected"));
+        e.acceptCompletion(e.completionLabels().indexOf("fore"));
+        QVERIFY2(e.toPlainText().startsWith("items.forEach(function (item) {"), qPrintable(e.toPlainText()));
+    }
+
+    void editorSnippetFields()
+    {
+        CodeEditor e;
+        e.resize(700, 400);
+        e.show();
+        e.setLanguage("javascript");
+        e.setFocus();
+        e.insertSnippet("for (var ${1:i} = 0; $1 < ${2:10}; $1++) {\n    $0\n}");
+        QCOMPARE(e.textCursor().selectedText(), QString("i"));
+        QTest::keyClicks(&e, "row");
+        QCOMPARE(e.toPlainText().section('\n', 0, 0), QString("for (var row = 0; row < 10; row++) {"));   // mirrors follow
+        QTest::keyClick(&e, Qt::Key_Tab);
+        QCOMPARE(e.textCursor().selectedText(), QString("10"));
+        QTest::keyClick(&e, Qt::Key_Backtab);
+        QCOMPARE(e.textCursor().selectedText(), QString("row"));
+        QTest::keyClick(&e, Qt::Key_Tab);
+        QTest::keyClick(&e, Qt::Key_Tab);   // to $0: inside the loop
+        QVERIFY(!e.snippetActive());
+        QCOMPARE(e.textCursor().blockNumber(), 1);
+        QCOMPARE(e.textCursor().positionInBlock(), 4);
+        // the indentation of the line is kept on every line of the snippet
+        e.setPlainText("function f() {\n    \n}");
+        QTextCursor c(e.document()->findBlockByNumber(1));
+        c.movePosition(QTextCursor::EndOfBlock);
+        e.setTextCursor(c);
+        e.insertSnippet("if (${1:ok}) {\n    $0\n}");
+        QCOMPARE(e.toPlainText(), QString("function f() {\n    if (ok) {\n        \n    }\n}"));
+        e.leaveSnippet();
+        // prefix + Tab expands in every language
+        foreach (const QString &lang, Project::languages()) {
+            e.setLanguage(lang);
+            e.setPlainText(QString());
+            QTest::keyClicks(&e, "fore");
+            QTest::keyClick(&e, Qt::Key_Escape);   // close the list: Tab alone expands the prefix too
+            QTest::keyClick(&e, Qt::Key_Tab);
+            QVERIFY2(e.snippetActive(), qPrintable(lang + ": " + e.toPlainText()));
+            QCOMPARE(e.textCursor().selectedText(), QString("items"));
+            QVERIFY(!e.toPlainText().contains("$"));
+            e.leaveSnippet();
+        }
+    }
+
+    void editorCommands()
+    {
+        CodeEditor e;
+        e.resize(700, 400);
+        e.show();
+        e.setFocus();
+        e.setLanguage("javascript");
+        // auto-closing pairs, typing over the closing character, deleting a pair
+        e.setPlainText(QString());
+        QTest::keyClicks(&e, "f(");
+        QCOMPARE(e.toPlainText(), QString("f()"));
+        QTest::keyClicks(&e, "'a");
+        QCOMPARE(e.toPlainText(), QString("f('a')"));
+        QTest::keyClicks(&e, "')");
+        QCOMPARE(e.toPlainText(), QString("f('a')"));
+        QCOMPARE(e.textCursor().position(), 6);
+        e.setPlainText("x");
+        e.moveCursor(QTextCursor::End);
+        QTest::keyClicks(&e, "[");
+        QTest::keyClick(&e, Qt::Key_Backspace);
+        QCOMPARE(e.toPlainText(), QString("x"));
+        // Enter between braces
+        e.setPlainText(QString());
+        QTest::keyClicks(&e, "if (a) {");
+        QTest::keyClick(&e, Qt::Key_Return);
+        QCOMPARE(e.toPlainText(), QString("if (a) {\n    \n}"));
+        // surround a selection
+        e.setPlainText("abc");
+        e.selectAll();
+        QTest::keyClicks(&e, "(");
+        QCOMPARE(e.toPlainText(), QString("(abc)"));
+        // comment toggling in each comment style
+        struct C { const char *lang, *code, *commented; };
+        const C cs[] = { { "javascript", "a();\n  b();", "// a();\n//   b();" }, { "python", "a()\nb()", "# a()\n# b()" }, { "vba", "a\nb", "' a\n' b" } };
+        for (unsigned i = 0; i < sizeof(cs) / sizeof(cs[0]); ++i) {
+            e.setLanguage(cs[i].lang);
+            e.setPlainText(cs[i].code);
+            e.selectAll();
+            QTest::keyClick(&e, Qt::Key_Slash, Qt::ControlModifier);
+            QCOMPARE(e.toPlainText(), QString(cs[i].commented));
+            e.selectAll();
+            QTest::keyClick(&e, Qt::Key_Slash, Qt::ControlModifier);
+            QCOMPARE(e.toPlainText(), QString(cs[i].code));
+        }
+        // move, copy and delete lines
+        e.setLanguage("javascript");
+        e.setPlainText("one\ntwo\nthree");
+        e.moveCursor(QTextCursor::Start);
+        QTest::keyClick(&e, Qt::Key_Down, Qt::AltModifier);
+        QCOMPARE(e.toPlainText(), QString("two\none\nthree"));
+        QCOMPARE(e.textCursor().blockNumber(), 1);
+        QTest::keyClick(&e, Qt::Key_Up, Qt::AltModifier);
+        QCOMPARE(e.toPlainText(), QString("one\ntwo\nthree"));
+        QTest::keyClick(&e, Qt::Key_Down, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(e.toPlainText(), QString("one\none\ntwo\nthree"));
+        QCOMPARE(e.textCursor().blockNumber(), 1);
+        QTest::keyClick(&e, Qt::Key_K, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(e.toPlainText(), QString("one\ntwo\nthree"));
+        e.undo();
+        QCOMPARE(e.toPlainText(), QString("one\none\ntwo\nthree"));
+        // find and replace
+        e.setPlainText("db.query(a)\ndb.query(b)\nx");
+        e.showFind(false);
+        QLineEdit *find = e.findChildren<QLineEdit *>().first();
+        find->setText("query");
+        QCOMPARE(e.findMatchCount(), 2);
+        QVERIFY(e.findNext());
+        QCOMPARE(e.textCursor().selectedText(), QString("query"));
+        QCOMPARE(e.replaceAll("query", "rows"), 2);
+        QCOMPARE(e.toPlainText(), QString("db.rows(a)\ndb.rows(b)\nx"));
+        e.hideFind();
+        // folding by indentation (every language)
+        e.setPlainText("function f() {\n    a();\n    if (x) {\n        b();\n    }\n}\nnext();");
+        QVERIFY(e.isFoldable(0) && e.isFoldable(2) && !e.isFoldable(1) && !e.isFoldable(6));
+        e.toggleFold(0);
+        QVERIFY(e.isFolded(0));
+        QVERIFY(!e.document()->findBlockByNumber(3).isVisible());
+        QVERIFY(e.document()->findBlockByNumber(5).isVisible());   // the closing brace stays
+        e.toggleFold(0);
+        QVERIFY(!e.isFolded(0) && e.document()->findBlockByNumber(3).isVisible());
+        e.foldAll();
+        QVERIFY(e.isFolded(0));
+        // moving into folded lines opens them
+        QTextCursor c(e.document()->findBlockByNumber(3));
+        e.setTextCursor(c);
+        QVERIFY(e.document()->findBlockByNumber(3).isVisible());
+        e.setLanguage("python");
+        e.setPlainText("def f():\n    if a:\n        b()\n    c()\nd()");
+        QVERIFY(e.isFoldable(0) && e.isFoldable(1));
+        e.toggleFold(0);
+        QVERIFY(!e.document()->findBlockByNumber(3).isVisible() && e.document()->findBlockByNumber(4).isVisible());
+        e.unfoldAll();
+        QVERIFY(e.document()->findBlockByNumber(3).isVisible());
+    }
+
+    void codePanelSnippetExplorer()
+    {
+        MainWindow w;
+        w.show();
+        CodePanel *cp = w.codePanel();
+        cp->setSnippetPanelVisible(true);
+        QVERIFY(cp->snippetPanelVisible());
+        foreach (const QString &lang, Project::languages()) {
+            ScriptModule m;
+            m.name = "Snip_" + lang;
+            m.language = lang;
+            w.project().scripts << m;
+        }
+        cp->setProject(&w.project());
+        foreach (const QString &lang, Project::languages()) {
+            cp->selectModule("Snip_" + lang);
+            QCOMPARE(cp->editor()->language(), lang);
+            QTreeWidget *t = cp->snippetTree();
+            int n = 0;
+            for (int i = 0; i < t->topLevelItemCount(); ++i) n += t->topLevelItem(i)->childCount();
+            QVERIFY2(n >= 25, qPrintable(lang));
+            cp->snippetSearch()->setText("insert a row");
+            int shown = 0;
+            for (int i = 0; i < t->topLevelItemCount(); ++i)
+                for (int j = 0; j < t->topLevelItem(i)->childCount(); ++j) if (!t->topLevelItem(i)->child(j)->isHidden()) ++shown;
+            QCOMPARE(shown, 1);
+            cp->snippetSearch()->clear();
+            cp->editor()->setPlainText(QString());
+            QVERIFY(cp->insertSnippetByPrefix("msg"));
+            QVERIFY2(cp->editor()->toPlainText().contains("Saved"), qPrintable(cp->editor()->toPlainText()));
+            QVERIFY(cp->cursorStatus().startsWith("Ln 1, Col"));
+            QVERIFY(cp->cursorStatus().endsWith(Project::languageLabel(lang)));
+        }
+        w.discardChanges();
     }
 
     // Light and dark mode: the builder follows the theme, user forms keep their light design,
