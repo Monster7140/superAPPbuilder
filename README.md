@@ -350,6 +350,72 @@ The build produces:
 * The **AI engine** (`llama-server`) and the **portable Python** in the AI pack are 64-bit programs. They also work with a 32-bit builder on 64-bit Windows (they run as their own processes). On 32-bit Windows the app recognises them as 64-bit programs and does not try to start them: the AI panel says that the language model needs 64-bit Windows, the ready-made analyses and the built-in app designer keep working, and Python modules use a 32-bit Python from PATH (or `SGAB_PYTHON`). `SGAB_FAKE_OS_ARCH=i386` simulates 32-bit Windows for testing.
 * CI builds and tests all four kinds; the 32-bit MinGW build (Qt 5.9) is also packaged, exported and run on a clean PC, and published as `SuperGUIAppBuilder-windows-x86.zip` in the [windows-latest release](https://github.com/monster7140/superappbuilder/releases/tag/windows-latest).
 
+### Step by step: build offline on Windows with Qt Creator (Qt 5.9, MinGW 32-bit)
+
+This is the build that needs nothing but the Qt installer: no CMake, no internet, no other downloads. It also works with any other Qt 5.7 to 5.15 kit (see the notes after the steps).
+
+**What you need, copied once to the offline PC (for example on a USB stick):**
+
+| File | Where to get it | Used for |
+|---|---|---|
+| `qt-opensource-windows-x86-5.9.9.exe` (about 2.4 GB) | Qt archive: `download.qt.io/archive/qt/5.9/5.9.9/` | Qt 5.9, the MinGW 5.3 compiler and Qt Creator, all in one installer |
+| The source code | *Code > Download ZIP* on this repository, or `source/` in the [full-offline release](https://github.com/monster7140/superappbuilder/releases/tag/full-offline) | what you build |
+| `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` (optional) | [windows-latest release](https://github.com/monster7140/superappbuilder/releases/download/windows-latest/SuperGUIAppBuilder-Qt5.9-windows-x64.zip) | its `ai` folder (AI engine + the two trained models) and its `python` folder (portable Python) |
+| More models (optional) | [ai-pack release](https://github.com/monster7140/superappbuilder/releases/tag/ai-pack): `sgab-designer-...gguf`, `sgab-analyst-...gguf`, `Qwen3.5-2B/4B/9B-...gguf` | stronger or general AI models |
+
+**1. Install Qt 5.9.9 (offline).**
+1. Run `qt-opensource-windows-x86-5.9.9.exe`. If it asks for a Qt account, unplug the network (or turn Wi-Fi off) and start it again: offline, the installer skips the account page.
+2. Install folder: keep `C:\Qt\Qt5.9.9` (a short path with no spaces avoids MinGW trouble).
+3. On *Select Components* tick **Qt 5.9.9 > MinGW 5.3.0 32 bit** and **Tools > MinGW 5.3.0**. Qt Creator is always installed. Nothing else is needed (the app uses Core, Gui, Widgets, Sql, Qml, PrintSupport and Test, all part of that kit).
+4. Finish. Start menu now has *Qt Creator* and the prompt *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)*.
+
+**2. Put the source in a short folder,** for example unzip it to `C:\src\superappbuilder` (no spaces, no accents in the path).
+
+**3. Open the project in Qt Creator.**
+1. *File > Open File or Project...* and pick **`C:\src\superappbuilder\superappbuilder.pro`** (the main edition, with the offline language model). The no-LLM edition is **`no-llm-edition\no-llm-edition.pro`**.
+2. On *Configure Project* tick the kit **Desktop Qt 5.9.9 MinGW 32bit** and click *Configure Project*. If the kit shows a red or yellow mark, open *Tools > Options > Kits* and check that its compiler is *MinGW 5.3.0 32bit* and its Qt version is *Qt 5.9.9 MinGW 32bit*.
+3. Bottom-left, set the build type to **Release** (the computer icon above the green Run arrow).
+
+**4. Build.** *Build > Build All* (Ctrl+Shift+B). The first build takes a few minutes. The programs are in the build folder Qt Creator made next to the source, in `bin`, for example `C:\src\build-superappbuilder-Desktop_Qt_5_9_9_MinGW_32bit-Release\bin`: `SuperGUIAppBuilder.exe` (the builder), `sgab_player.exe` (the runtime of exported apps) and `sgab_launcher.exe` (the start-up part of single-file apps). Keep the three together.
+
+**5. Run the tests (optional).** In the *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)* prompt: `cd` to the build folder and run `mingw32-make check`. Every suite must print `0 failed`. To build faster without tests, add `CONFIG+=sgab_no_tests` under *Projects > Build > qmake > Additional arguments*.
+
+**6. Run it.** Ctrl+R in Qt Creator starts `SuperGUIAppBuilder`. Open `examples\sales_manager.sgab` from the source folder to try it.
+
+**7. Make the `bin` folder run anywhere (deploy).** In the *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)* prompt:
+```
+cd C:\src\build-superappbuilder-Desktop_Qt_5_9_9_MinGW_32bit-Release\bin
+windeployqt --release --no-translations SuperGUIAppBuilder.exe
+windeployqt --release --no-translations sgab_player.exe
+```
+This copies the Qt DLLs, the plugins (`platforms`, `sqldrivers`, ...) and the MinGW runtime (`libgcc_s_dw2-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`) next to the programs. Now `SuperGUIAppBuilder.exe` starts by double-click, and *Export app as executable* can pack this runtime into the apps it exports.
+
+**8. Add the offline AI (main edition).** Copy the **`ai`** folder from `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` into the `bin` folder, so you have `bin\ai\llama-server.exe` and `bin\ai\models\sgab-designer-...gguf`, `sgab-analyst-...gguf`. That is all: the AI panel shows *AI ready: sgab-analyst...* and *Design with AI* uses `sgab-designer`. Model files you download from the [ai-pack release](https://github.com/monster7140/superappbuilder/releases/tag/ai-pack) go into `bin\ai\models` too (all parts of a split model). Without the zip, `python tools\fetch_ai_pack.py --platform win --out bin\ai --models designer,analyst --files <folder with the release files> --offline` builds the same folder from release files you copied. The no-LLM edition needs no `ai` folder.
+
+**9. Python modules (optional).** Copy the **`python`** folder from the same zip into `bin` (a portable Python 3.11), or install Python 3 on the PC. Without it everything else works; only modules written in Python need it.
+
+**10. Export an app.** In the builder: *Export .exe*, or from the prompt `SuperGUIAppBuilder.exe --export-exe examples\sales_manager.sgab C:\out\SalesManager.exe` (add `--with-ai` to copy the AI next to it). The exported .exe runs on any Windows PC with no installation. Apps exported by a 32-bit build are 32-bit and also run on 32-bit Windows.
+
+**Other kits.**
+* **MinGW 64-bit** needs Qt 5.12 or newer (Qt 5.9 has no 64-bit MinGW kit): install *Qt 5.12.x > MinGW 7.3.0 64-bit* and *Tools > MinGW 7.3.0 64-bit*, pick that kit in step 3, and run `windeployqt` from that kit's prompt.
+* **MSVC (32 or 64-bit)**: install Visual Studio 2015 or newer (or its Build Tools) with *Desktop development with C++*, and the Qt kit *msvc2015* / *msvc2015_64* (or *msvc2017_64* in Qt 5.12+). Build in Qt Creator the same way; on the command line use `nmake` instead of `mingw32-make`. On a PC without Visual Studio the exported apps also need the Visual C++ runtime DLLs next to them: `windeployqt --compiler-runtime` copies them.
+* **CMake** builds the same programs (`CMakeLists.txt`); see above.
+
+**Common problems.**
+
+| Message | Fix |
+|---|---|
+| `undefined reference to ApiCatalog::...` or `Snippets::plainBody` | Old `qmake\ide\ide.pro`: take the current source (it lists `snippetlibrary.cpp` and `apicatalog.cpp`). Then *Build > Run qmake* and *Rebuild All*. |
+| `cannot find -lsgab_core` (or `-lsgab_ide`) | A part was built in another configuration. *Build > Clean All*, *Build > Run qmake*, then *Build All* again. |
+| `mingw32-make: *** ... Error 2` with a path that has spaces or accents | Move the source and the build folder to a short plain path such as `C:\src`. |
+| *The program can't start because Qt5Core.dll (or libgcc_s_dw2-1.dll) is missing* | Run step 7 (`windeployqt`) from the kit's own prompt, not from a plain cmd. |
+| *This application failed to start because it could not find or load the Qt platform plugin "windows"* | Same: `windeployqt` adds the `platforms` folder. |
+| Qt Creator says the kit has no compiler, or `g++` is not found | *Tools > Options > Kits*: pick *MinGW 5.3.0 32bit* as the C and C++ compiler of the kit (it is in `C:\Qt\Qt5.9.9\Tools\mingw530_32\bin`). |
+| AI panel: *The AI pack is not installed: the AI engine (llama-server) was not found* | The `ai` folder is not next to `SuperGUIAppBuilder.exe`. Check `bin\ai\llama-server.exe` exists. `SGAB_AI_DIR` can point to another folder. |
+| AI panel: *This PC runs 32-bit Windows, and the AI engine ... is a 64-bit program* | The engine is a 64-bit program, so it cannot run on 32-bit Windows. Everything else works there (ready-made analyses, the built-in designer), or use the no-LLM edition. |
+| AI panel: *No AI model for this job is installed* | Copy the matching `sgab-designer-...gguf` / `sgab-analyst-...gguf` from the ai-pack release into `bin\ai\models`. |
+| Antivirus blocks `llama-server.exe` | Allow it. It only listens on 127.0.0.1 and never goes on the internet. |
+
 ### Command line
 
 ```
