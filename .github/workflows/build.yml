@@ -96,6 +96,12 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j4
           cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
+      - name: qmake project files (both editions, Qt 5.9)
+        run: |
+          mkdir -p qbuild qbuild-nollm
+          (cd qbuild && qmake ../superappbuilder.pro && make -j4 && QT_QPA_PLATFORM=offscreen make check)
+          (cd qbuild-nollm && qmake ../no-llm-edition/no-llm-edition.pro && make -j4 && QT_QPA_PLATFORM=offscreen make check)
+          ls qbuild/bin qbuild-nollm/bin
 
   windows:
     name: Windows (Qt 5.9 MSVC, packaged offline build)
@@ -547,6 +553,28 @@ jobs:
               if (Test-Path "$name.txt") { Get-Content "$name.txt" | Where-Object { $_ -notmatch "^PASS" } | Out-Host }
             }
             exit 1
+          }
+      - name: qmake project files (superappbuilder.pro and no-llm-edition.pro, as in Qt Creator)
+        if: matrix.mingw != ''
+        shell: pwsh
+        run: |
+          foreach ($pro in "superappbuilder.pro", "no-llm-edition/no-llm-edition.pro") {
+            $dir = "qbuild-" + [IO.Path]::GetFileNameWithoutExtension($pro)
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Push-Location $dir
+            qmake "../$pro" "CONFIG+=release"
+            if ($LASTEXITCODE -ne 0) { throw "qmake failed for $pro" }
+            mingw32-make -j4
+            if ($LASTEXITCODE -ne 0) { throw "the qmake build of $pro failed" }
+            $env:QT_QPA_PLATFORM = "offscreen"
+            mingw32-make check
+            if ($LASTEXITCODE -ne 0) { throw "the tests of the qmake build of $pro failed" }
+            Remove-Item Env:QT_QPA_PLATFORM
+            python ../tools/check_pe.py ${{ matrix.bits }} bin/SuperGUIAppBuilder.exe bin/sgab_player.exe bin/sgab_launcher.exe
+            if ($LASTEXITCODE -ne 0) { throw "wrong program type in the qmake build of $pro" }
+            $imports = objdump -p bin/sgab_launcher.exe | Select-String "DLL Name"
+            if ($imports | Where-Object { $_ -match "libgcc|libstdc|libwinpthread" }) { throw "the qmake sgab_launcher.exe needs MinGW DLLs" }
+            Pop-Location
           }
       - name: Package
         if: matrix.full
