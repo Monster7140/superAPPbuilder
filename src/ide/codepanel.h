@@ -1,11 +1,16 @@
 #pragma once
 #include "project.h"
+#include <QMap>
 #include <QWidget>
 
 class CodeEditor;
 class QComboBox;
 class QLabel;
+class QLineEdit;
+class QSplitter;
 class QToolButton;
+class QTreeWidget;
+class QTreeWidgetItem;
 
 // The code panel: script modules (each in its own language), code blocks, event handler
 // generation, translation preview and syntax check.
@@ -18,6 +23,15 @@ public:
     QString currentModule() const;
     void selectModule(const QString &name);
     void setCompletionNames(const QStringList &names);
+    // What the editor suggests: widgets (name -> type), forms and tables of the project.
+    void setCodeContext(const QMap<QString, QString> &widgetTypes, const QStringList &forms, const QStringList &tables);
+    // The snippet explorer beside the editor (searchable list of every snippet).
+    void setSnippetPanelVisible(bool on);
+    bool snippetPanelVisible() const;
+    QTreeWidget *snippetTree() const { return m_snippetTree; }
+    QLineEdit *snippetSearch() const { return m_snippetSearch; }
+    bool insertSnippetByPrefix(const QString &prefix);   // as a double click in the explorer
+    QString cursorStatus() const;
     void insertHandler(const QString &widget, const QString &event);
     void showError(const QString &module, int line);
     CodeEditor *editor() const { return m_editor; }
@@ -44,6 +58,11 @@ private slots:
     void showTranslation();
     void buildSnippetMenu();
     void buildHandlerMenu();
+    void rebuildSnippetTree();
+    void filterSnippets(const QString &text);
+    void snippetChosen(QTreeWidgetItem *item);
+    void insertChosenSnippet();
+    void updateCursorStatus();
 
 private:
     ScriptModule *module();
@@ -61,6 +80,15 @@ private:
 
     CodeEditor *m_editor;
     QLabel *m_hint;
+    QLabel *m_cursorStatus;
+    QSplitter *m_split;
+    QWidget *m_snippetPanel;
+    QLineEdit *m_snippetSearch;
+    QTreeWidget *m_snippetTree;
+    CodeEditor *m_snippetPreview;
+    QLabel *m_snippetInfo;
+    QToolButton *m_snippetToggle;
+    QMap<QString, QString> m_widgetTypes;
     QString m_notice;
     void setNotice(const QString &text, bool warning);
     struct UndoConvert { bool valid = false; QString module, language, code, converted; } m_undoConvert;

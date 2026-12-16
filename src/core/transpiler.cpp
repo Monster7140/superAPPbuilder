@@ -684,7 +684,7 @@ Result fromCFamily(const QString &code, const QString &language, const QStringLi
     t.replace(catchAll, QStringLiteral("catch (__e)"));
     static const QRegularExpression catchTypeOnly(QStringLiteral("\\bcatch\\s*\\(\\s*(?:[\\w]+(?:\\.|::))*[A-Z][\\w]*\\s*\\)"));
     t.replace(catchTypeOnly, QStringLiteral("catch (__e)"));
-    static const QRegularExpression catchTyped(QStringLiteral("\\bcatch\\s*\\(\\s*(?:const\\s+)?[\\w.:<>|\\s]*?[\\w>]\\s*[&*]?\\s+(\\w+)\\s*\\)"));
+    static const QRegularExpression catchTyped(QStringLiteral("\\bcatch\\s*\\(\\s*(?:const\\s+)?[\\w.:<>|\\s]*?[\\w>](?:\\s*[&*]\\s*|\\s+)(\\w+)\\s*\\)"));
     t.replace(catchTyped, QStringLiteral("catch (\\1)"));
     static const QRegularExpression catchBare(QStringLiteral("\\bcatch\\s*(?=\\{)"));
     t.replace(catchBare, QStringLiteral("catch (__e) "));
@@ -1308,6 +1308,15 @@ QString vbaStatement(const QString &stmtIn, VbaState &st)
         st.selVars << var;
         st.blocks << QStringLiteral("select");
         return QStringLiteral("var %1 = %2; if (false) {").arg(var, vbaExpr(m.captured(1), st));
+    }
+    // "Case 1: x = 2" / "Case Else: x = 0": the case, then the statements after the colon
+    if (caseRe.match(t).hasMatch()) {
+        QStringList parts = splitTopLevel(t, ':');
+        if (parts.size() > 1 && !parts.at(1).trimmed().isEmpty() && !parts.at(1).startsWith('=')) {
+            QString head = vbaStatement(parts.first().trimmed(), st);
+            QString tail = vbaStatement(parts.mid(1).join(QStringLiteral(":")).trimmed(), st);
+            return head + QLatin1Char(' ') + tail;
+        }
     }
     if (caseElse.match(t).hasMatch()) return QStringLiteral("} else {");
     if ((m = caseRe.match(t)).hasMatch()) return QStringLiteral("} else if (%1) {").arg(vbaCaseCondition(m.captured(1), st));
