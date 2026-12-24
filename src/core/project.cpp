@@ -52,6 +52,20 @@ WidgetItem *FormModel::find(const QString &id)
     return i < 0 ? 0 : &widgets[i];
 }
 
+static QJsonArray intsToJson(const QList<int> &l)
+{
+    QJsonArray a;
+    foreach (int v, l) a << v;
+    return a;
+}
+
+static QList<int> intsFromJson(const QJsonValue &v)
+{
+    QList<int> l;
+    foreach (const QJsonValue &i, v.toArray()) if (i.isDouble()) l << i.toInt();
+    return l;
+}
+
 QJsonObject FormModel::toJson() const
 {
     QJsonObject o;
@@ -61,6 +75,12 @@ QJsonObject FormModel::toJson() const
     o["height"] = height;
     o["background"] = background;
     if (!roles.trimmed().isEmpty()) o["roles"] = roles.trimmed();
+    if (!guidesX.isEmpty() || !guidesY.isEmpty()) {
+        QJsonObject g;
+        g["x"] = intsToJson(guidesX);
+        g["y"] = intsToJson(guidesY);
+        o["guides"] = g;
+    }
     QJsonArray arr;
     foreach (const WidgetItem &w, widgets) arr << w.toJson();
     o["widgets"] = arr;
@@ -76,6 +96,8 @@ FormModel FormModel::fromJson(const QJsonObject &o)
     f.height = o.value("height").toInt(600);
     f.background = o.value("background").toString();
     f.roles = o.value("roles").toString();
+    f.guidesX = intsFromJson(o.value("guides").toObject().value("x"));
+    f.guidesY = intsFromJson(o.value("guides").toObject().value("y"));
     foreach (const QJsonValue &v, o.value("widgets").toArray()) f.widgets << WidgetItem::fromJson(v.toObject());
     return f;
 }
@@ -276,7 +298,7 @@ QString Project::uniqueWidgetName(const QString &type) const
         {"DateTimeEdit", "dtm"}, {"ToggleSwitch", "tgl"}, {"FilePicker", "file"}, {"Hyperlink", "link"},
         {"Tags", "tags"}, {"Badge", "badge"}, {"Avatar", "av"}, {"Icon", "ico"}, {"Alert", "alert"}, {"ProgressRing", "ring"},
         {"Spinner", "busy"}, {"Timeline", "tl"}, {"Card", "card"}, {"AppBar", "bar"}, {"TabBar", "tab"}, {"Steps", "steps"},
-        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"},
+        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"}, {"QrCode", "qrc"}, {"QrScanner", "scan"},
         {"LoginPanel", "loginPanel"}, {"UserManager", "userManager"}, {"UserMenu", "userMenu"}, {0, 0}};
     QString prefix = QStringLiteral("w");
     for (int i = 0; prefixes[i][0]; ++i)
@@ -308,7 +330,7 @@ QString Project::newId()
 
 QStringList Project::languages()
 {
-    return QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp";
+    return QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp" << "r";
 }
 
 QString Project::languageLabel(const QString &id)
@@ -319,6 +341,7 @@ QString Project::languageLabel(const QString &id)
     if (id == QLatin1String("csharp")) return QStringLiteral("C#");
     if (id == QLatin1String("java")) return QStringLiteral("Java");
     if (id == QLatin1String("cpp")) return QStringLiteral("C++");
+    if (id == QLatin1String("r")) return QStringLiteral("R");
     return id;
 }
 

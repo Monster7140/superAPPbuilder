@@ -2,7 +2,7 @@
 #include <QString>
 #include <QStringList>
 
-// Source-to-source translators that let users script the app in VBA, C#, Java and C++.
+// Source-to-source translators that let users script the app in VBA, C#, Java, C++ and R.
 // Every translator produces ES5 JavaScript that runs in the same QJSEngine as JavaScript
 // modules, keeps the line numbering of the source (error messages point at the user's line)
 // and relies on the runtime shims in prelude() (MsgBox, Console.WriteLine, System.out.println,
@@ -26,6 +26,10 @@ struct Result {
 Result toJavaScript(const QString &code, const QString &language, const QStringList &knownNames = QStringList());
 Result fromVba(const QString &code, const QStringList &knownNames = QStringList());
 Result fromCFamily(const QString &code, const QString &language, const QStringList &knownNames = QStringList());
+Result fromR(const QString &code, const QStringList &knownNames = QStringList());
+
+// The R functions that can be used in modules, as "name(argument,argument,...)" (rlang.js has the code).
+QStringList rFunctionList();
 
 // ES5 runtime shims shared by all translated languages.
 QString prelude();

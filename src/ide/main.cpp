@@ -256,7 +256,7 @@ static void codeEditorScreenshots(MainWindow &w, const QString &dir)
     w.setDesignSplit(250, 600);
     cp->setSnippetPanelVisible(true);
     struct Demo { const char *module; const char *suffix; };
-    const Demo demos[] = { { "Main", "" }, { "TopProducts", "_python" }, { "DataQuality", "_vba" }, { "Targets", "_csharp" }, { "Editor", "_java" }, { "Insights", "_cpp" } };
+    const Demo demos[] = { { "Main", "" }, { "TopProducts", "_python" }, { "DataQuality", "_vba" }, { "Targets", "_csharp" }, { "Editor", "_java" }, { "Insights", "_cpp" }, { "Statistics", "_r" } };
     for (unsigned i = 0; i < sizeof(demos) / sizeof(demos[0]); ++i) {
         const QString module = QLatin1String(demos[i].module);
         bool exists = false;
@@ -272,7 +272,7 @@ static void codeEditorScreenshots(MainWindow &w, const QString &dir)
         sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
         ed->centerCursor();
         // suggestions for an API object with its documentation
-        typeText(ed, QStringLiteral("db.q"));
+        typeText(ed, ed->language() == QLatin1String("r") ? QStringLiteral("db$q") : QStringLiteral("db.q"));
         QApplication::processEvents();
         save(grabWithPopups(&w), dir, QStringLiteral("code_suggest%1.png").arg(QLatin1String(demos[i].suffix)));
         sendKey(ed, Qt::Key_Escape);
@@ -356,6 +356,43 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
     }
     QApplication::processEvents();
     save(w.grab().toImage(), dir, QStringLiteral("designer.png"));
+
+    // rulers in centimeters, guide lines and a measured distance
+    if (DesignerCanvas *c = w.currentCanvas()) {
+        const RulerUnit::Unit unit = c->rulerUnit();
+        const bool rulers = c->rulersVisible();
+        const QList<int> gx = c->form()->guidesX, gy = c->form()->guidesY;
+        const QStringList sel = c->selection();
+        c->setRulersVisible(true);
+        c->setRulerUnit(RulerUnit::Centimeters);
+        c->form()->guidesX = QList<int>() << 24 << 304;
+        c->form()->guidesY = QList<int>() << 84;
+        w.setDesignSplit(900, 0);
+        QApplication::processEvents();
+        save(w.grab().toImage(), dir, QStringLiteral("rulers.png"));
+        c->setMeasuring(true);
+        QWidget *surface = c->widget()->childAt(c->widget()->rect().topLeft() + QPoint(40, 40));
+        while (surface && surface->parentWidget() != c->widget()) surface = surface->parentWidget();
+        if (surface) {
+            const QPoint from(284, 176), to(584, 350);
+            QMouseEvent press(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QMouseEvent move(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(surface, &press);
+            QApplication::sendEvent(surface, &move);
+            QApplication::sendEvent(surface, &release);
+        }
+        QApplication::processEvents();
+        save(w.grab().toImage(), dir, QStringLiteral("rulers_measure.png"));
+        c->setMeasuring(false);
+        c->form()->guidesX = gx;
+        c->form()->guidesY = gy;
+        c->setRulerUnit(unit);
+        c->setRulersVisible(rulers);
+        c->setSelection(sel);
+        w.setDesignSplit(560, 300);
+        QApplication::processEvents();
+    }
 
     // the modern widgets: the Team form in the designer, the palette showing the Display and Navigation widgets
     if (DesignerCanvas *tc = w.canvas(QStringLiteral("Team"))) {

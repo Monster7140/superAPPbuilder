@@ -55,7 +55,7 @@ class SgabError(RuntimeError):
 def _call(target, method, *args):
     _next_id[0] += 1
     my_id = _next_id[0]
-    _send({"type": "call", "id": my_id, "target": target, "method": method, "args": list(args)})
+    _send({"type": "call", "id": my_id, "target": target, "method": method, "args": _args(target, method, args)})
     while True:
         msg = _recv()
         if msg.get("type") == "result" and msg.get("id") == my_id:
@@ -79,8 +79,67 @@ class Row(dict):
         self[name] = value
 
 
+class RVector(list):
+    """A result of js.RLang.*: a vector with names (q["75%"]) or a table (sales["Amount"], sales[0]["Amount"])."""
+
+    _meta = None
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            if self._meta["__r"] == "table":
+                return [row[key] for row in self]
+            return list.__getitem__(self, (self._meta.get("names") or []).index(key))
+        return list.__getitem__(self, key)
+
+
+class RDate(str):
+    """A date of js.RLang.*, shown as 2026-01-31."""
+
+    _meta = None
+
+
+def _r_value(v):
+    kind = v["__r"]
+    if kind == "object":
+        return Row((k, _wrap(x)) for k, x in zip(v["keys"], v["values"]))
+    if kind == "date":
+        out = RDate(v["text"])
+    elif kind == "table":
+        out = RVector(Row((c, _wrap(x)) for c, x in zip(v["cols"], r)) for r in v["rows"])
+    else:
+        out = RVector(_wrap(x) for x in v["items"])
+    out._meta = dict((k, x) for k, x in v.items() if k not in ("items", "rows"))
+    return out
+
+
+def _args(target, method, args):
+    if target == "js" and method.startswith("RLang."):
+        return [_plain(a) for a in args]
+    return list(args)
+
+
+def _plain(v):
+    """The arguments of a call as JSON: js.RLang.mean stays a function, vectors keep their names."""
+    if isinstance(v, _JsPath):
+        return {"__js": object.__getattribute__(v, "_path")}
+    if isinstance(v, RDate):
+        return v._meta
+    if isinstance(v, RVector):
+        if v._meta["__r"] == "table":
+            return dict(v._meta, rows=[[_plain(r.get(c)) for c in v._meta["cols"]] for r in v])
+        names = v._meta.get("names")
+        return dict(v._meta, items=[_plain(x) for x in v], names=names if names and len(names) == len(v) else None)
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, dict):
+        return dict((k, _plain(x)) for k, x in v.items())
+    return v
+
+
 def _wrap(v):
     if isinstance(v, dict):
+        if "__r" in v:
+            return _r_value(v)
         return Row((k, _wrap(x)) for k, x in v.items())
     if isinstance(v, list):
         return [_wrap(x) for x in v]
@@ -294,9 +353,10 @@ excel = _Excel("excel")
 analysis = _Api("analysis")
 report = _Api("report")
 auth = Auth("auth")
+qr = _Api("qr")
 
 _ns = {"__name__": "__sgab__", "app": app, "db": db, "excel": excel, "analysis": analysis,
-       "report": report, "auth": auth, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
+       "report": report, "auth": auth, "qr": qr, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
        "Worksheets": Worksheets, "Sheets": Sheets, "Worksheet": Worksheet, "MsgBox": MsgBox,
        "xlUp": xlUp, "xlDown": xlDown, "xlToLeft": xlToLeft, "xlToRight": xlToRight,
        "vbCrLf": vbCrLf, "vbNewLine": vbNewLine, "vbLf": vbLf, "vbCr": vbCr, "vbTab": vbTab,

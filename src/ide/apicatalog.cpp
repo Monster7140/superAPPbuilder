@@ -1,5 +1,7 @@
 #include "apicatalog.h"
+#include "compat.h"
 #include "scriptapi.h"
+#include "transpiler.h"
 #include "widgetregistry.h"
 
 #include <QHash>
@@ -7,6 +9,7 @@
 #include <QMetaObject>
 #include <QMetaProperty>
 #include <QSet>
+
 
 namespace ApiCatalog {
 
@@ -37,6 +40,7 @@ const Doc kDocs[] = {
     { "app.today", "date", "Today's date." },
     { "app.appDir", "path", "Folder of the app's executable." },
     { "app.dataDir", "path", "Folder where the app keeps its data." },
+    { "app.tempDir", "text", "Folder for files that are needed for a moment only." },
     { "app.name", "text", "Name of the app." },
     { "app.processEvents", "", "Lets the window repaint during a long loop." },
     { "app.createWidget", "widget", "Creates a widget at run time: type, name, x, y, width, height, {properties}, form." },
@@ -154,6 +158,12 @@ const Doc kDocs[] = {
     { "auth.hasFace", "bool", "True when the user (empty = the signed-in one) set up face sign-in on this PC." },
     { "auth.hasFingerprint", "bool", "True when the user (empty = the signed-in one) set up fingerprint sign-in on this PC." },
     { "auth.lastError", "text", "Why the last call failed." },
+    // qr
+    { "qr.read", "text", "Text of the QR code in a picture file, black and white or coloured; '' when there is none." },
+    { "qr.readAll", "list", "Texts of all QR codes in a picture file." },
+    { "qr.scan", "text", "Opens a window that scans a QR code with the webcam or from a picture; '' when cancelled." },
+    { "qr.save", "bool", "Saves a text as a QR code (.png, .jpg, .pdf): text, path, 'blackWhite' / 'color' / 'layers' or {colorMode, codeColor, codeColor2, eyeColor, backColor, shape, logo, level, size}." },
+    { "qr.lastError", "text", "Why the last call failed." },
     // widgets
     { "widget.name", "text", "Name of the widget." },
     { "widget.type", "text", "Widget type, e.g. Button or DataGrid." },
@@ -220,7 +230,7 @@ const Doc kDocs[] = {
     { "widget.formula", "text", "Formula of a cell, e.g. formula('B3') is '=SUM(B1:B2)'." },
     { "widget.shiftFormula", "text", "The formula as it reads after copying it some rows down and columns right, e.g. shiftFormula('A1*2', 1, 0) is 'A2*2'." },
     { "widget.setFormat", "", "Format of cells, e.g. setFormat('B2:B9', '#,##0.00') or setFormat('A1:C1', {bold: true, background: '#FFF2B3'})." },
-    { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab)." },
+    { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab), or reads a picture in a QR Scanner." },
     { "widget.sheets", "list", "Sheet names of a spreadsheet." },
     { "widget.currentSheet", "text", "Name of the sheet that is shown." },
     { "widget.selectSheet", "", "Shows a sheet by name or index." },
@@ -230,13 +240,13 @@ const Doc kDocs[] = {
     { "widget.columnCount", "number", "Number of columns of a sheet." },
     { "widget.sheetRows", "list", "All rows of a sheet." },
     { "widget.addSheet", "", "Adds a sheet, optionally with rows." },
-    { "widget.save", "bool", "Saves the spreadsheet as .xlsx." },
+    { "widget.save", "bool", "Saves the spreadsheet as .xlsx, or a QR Code as .png, .jpg or .pdf." },
     { "widget.toTable", "table", "Copies a sheet into a database table." },
     { "widget.files", "list", "Files loaded into the spreadsheet." },
     { "widget.setData", "", "Sets chart data: rows like [['Label', value], ...] or db.rows(...)." },
     { "widget.setChartType", "", "bar, line, pie, area, scatter, ..." },
-    { "widget.start", "", "Starts a timer (interval in ms)." },
-    { "widget.stop", "", "Stops a timer." },
+    { "widget.start", "", "Starts a timer (interval in ms) or the camera of a QR Scanner." },
+    { "widget.stop", "", "Stops a timer or the camera of a QR Scanner." },
     { "widget.setStyle", "", "Sets a Qt style sheet." },
     { "widget.setColor", "", "Sets the text color." },
     { "widget.setBackground", "", "Sets the background color." },
@@ -266,6 +276,7 @@ const QMetaObject *metaOf(const QString &object)
     if (object == QLatin1String("analysis")) return &AnalysisApi::staticMetaObject;
     if (object == QLatin1String("report")) return &ReportApi::staticMetaObject;
     if (object == QLatin1String("auth")) return &AuthApi::staticMetaObject;
+    if (object == QLatin1String("qr")) return &QrApi::staticMetaObject;
     if (object == QLatin1String("widget")) return &WidgetProxy::staticMetaObject;
     return 0;
 }
@@ -358,7 +369,9 @@ bool typeUses(const WidgetType *t, const QString &id, const QString &group)
     if (group == QLatin1String("cells")) return id == QLatin1String("DataGrid") || id == QLatin1String("TableManager") || id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("sheet")) return id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("chart")) return id == QLatin1String("Chart") || id.contains(QLatin1String("Spark"));
-    if (group == QLatin1String("timer")) return id == QLatin1String("Timer");
+    if (group == QLatin1String("timer")) return id == QLatin1String("Timer") || id == QLatin1String("QrScanner");
+    if (group == QLatin1String("load")) return id == QLatin1String("Spreadsheet") || id == QLatin1String("QrScanner");
+    if (group == QLatin1String("save")) return id == QLatin1String("Spreadsheet") || id == QLatin1String("QrCode");
     if (group == QLatin1String("modern"))
         return t->prop(QStringLiteral("subtitle")) || t->prop(QStringLiteral("accent")) || t->prop(QStringLiteral("variant"))
                || t->prop(QStringLiteral("icon")) || t->prop(QStringLiteral("running"));
@@ -373,17 +386,19 @@ QString groupOf(const QString &member)
         const char *list[] = { "items", "currentIndex", "currentText", "addItem", "setItems", "count", 0 };
         const char *grid[] = { "selectedRow", "selectedIndex", "rows", "setTable", "setFilter", "next", "previous", 0 };
         const char *query[] = { "setQuery", 0 };
-        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "shiftFormula", "rowCount", "columnCount",
-                                "sheetRows", "addSheet", "save", "toTable", "files", 0 };
+        const char *sheet[] = { "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "shiftFormula", "rowCount", "columnCount",
+                                "sheetRows", "addSheet", "toTable", "files", 0 };
         const char *cells[] = { "cell", "setCell", 0 };
         const char *datagrid[] = { "selectedRows", "sortBy", "filterColumn", "clearFilters", "column", "setColumn", "highlight", "total", "addRow",
                                    "deleteSelected", "undo", "redo", "find", "replaceAll", "exportTo", 0 };
         const char *chart[] = { "setData", "setChartType", 0 };
         const char *timer[] = { "start", "stop", 0 };
         const char *modern[] = { "subtitle", "accent", "variant", "icon", "current", "selected", "running", 0 };
+        const char *load[] = { "load", 0 };
+        const char *save[] = { "save", 0 };
         const char *click[] = { "click", 0 };
         struct { const char *name; const char **m; } groups[] = { { "list", list }, { "grid", grid }, { "query", query }, { "sheet", sheet }, { "cells", cells }, { "datagrid", datagrid },
-                                                                 { "chart", chart }, { "timer", timer }, { "modern", modern }, { "click", click } };
+                                                                 { "chart", chart }, { "timer", timer }, { "modern", modern }, { "click", click }, { "load", load }, { "save", save } };
         for (unsigned i = 0; i < sizeof(groups) / sizeof(groups[0]); ++i)
             for (const char **m = groups[i].m; *m; ++m) g.insert(QString::fromLatin1(*m).toLower(), QString::fromLatin1(groups[i].name));
     }
@@ -405,7 +420,7 @@ Member fn(const char *name, const char *sig, const char *ret, const char *doc)
 
 QStringList objects()
 {
-    return QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth";
+    return QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth" << "qr";
 }
 
 QString objectDoc(const QString &object)
@@ -417,6 +432,7 @@ QString objectDoc(const QString &object)
     if (o == QLatin1String("analysis")) return QStringLiteral("Statistics, insights and recommendations about a table.");
     if (o == QLatin1String("report")) return QStringLiteral("Build a report with titles, KPIs, tables and charts; show, print or save it.");
     if (o == QLatin1String("auth")) return QStringLiteral("Sign-in and user accounts of the running app.");
+    if (o == QLatin1String("qr")) return QStringLiteral("QR codes: read pictures, scan with the webcam, save codes in black and white or colour.");
     return QString();
 }
 
@@ -492,6 +508,109 @@ QList<Member> globals(const QString &language)
           << fn("std::stod", "std::stod(text)", "double", "Converts a text to a number.")
           << fn("std::vector", "std::vector<T>", "", "A list.")
           << fn("std::map", "std::map<K, V>", "", "A dictionary.");
+    } else if (language == QLatin1String("r")) {
+        l << fn("print", "print(x)", "", "Writes a value to the output panel, as R prints it.")
+          << fn("cat", "cat(..., sep?)", "", "Writes texts and numbers to the output panel, without quotes.")
+          << fn("message", "message(...)", "", "Writes one line to the output panel.")
+          << fn("paste", "paste(..., sep?, collapse?)", "text", "Joins values with spaces. collapse joins a vector into one text.")
+          << fn("paste0", "paste0(..., collapse?)", "text", "Joins values without spaces.")
+          << fn("sprintf", "sprintf(format, ...)", "text", "Puts values into a text: sprintf(\"%s: %.2f\", name, total).")
+          << fn("format", "format(x, nsmall?, big.mark?)", "text", "A number or date as text: format(1234.5, nsmall = 2, big.mark = \",\"), format(Sys.Date(), \"%d/%m/%Y\").")
+          << fn("formatC", "formatC(x, format?, digits?, big.mark?)", "text", "A number as text: formatC(x, format = \"f\", digits = 2, big.mark = \",\").")
+          << fn("c", "c(...)", "vector", "Puts values into a vector.")
+          << fn("list", "list(...)", "list", "A list, with names or without: list(name = \"Ann\", age = 30).")
+          << fn("length", "length(x)", "number", "Number of items.")
+          << fn("nchar", "nchar(x)", "number", "Number of characters of a text.")
+          << fn("seq_len", "seq_len(n)", "vector", "1, 2, ... n (nothing when n is 0).")
+          << fn("seq_along", "seq_along(x)", "vector", "The positions of x: 1, 2, ... length(x).")
+          << fn("seq", "seq(from, to, by?, length.out?)", "vector", "A sequence of numbers: seq(0, 1, by = 0.25).")
+          << fn("rep", "rep(x, times?, each?)", "vector", "Repeats values.")
+          << fn("rev", "rev(x)", "vector", "The items from last to first.")
+          << fn("sort", "sort(x, decreasing?)", "vector", "The sorted values.")
+          << fn("order", "order(x, decreasing?)", "vector", "The positions that sort x: df[order(df$Amount), ].")
+          << fn("unique", "unique(x)", "vector", "Every value once.")
+          << fn("which", "which(x)", "vector", "The positions where a condition is TRUE.")
+          << fn("which.max", "which.max(x)", "number", "The position of the largest value.")
+          << fn("which.min", "which.min(x)", "number", "The position of the smallest value.")
+          << fn("ifelse", "ifelse(test, yes, no)", "vector", "Chooses for every item: ifelse(x > 0, \"in\", \"out\").")
+          << fn("sum", "sum(x, na.rm?)", "number", "The sum.")
+          << fn("mean", "mean(x, na.rm?)", "number", "The average.")
+          << fn("median", "median(x, na.rm?)", "number", "The middle value.")
+          << fn("sd", "sd(x, na.rm?)", "number", "The standard deviation.")
+          << fn("var", "var(x, na.rm?)", "number", "The variance.")
+          << fn("min", "min(..., na.rm?)", "number", "The smallest value.")
+          << fn("max", "max(..., na.rm?)", "number", "The largest value.")
+          << fn("range", "range(x)", "vector", "The smallest and the largest value.")
+          << fn("quantile", "quantile(x, probs?)", "vector", "Quantiles: 0%, 25%, 50%, 75% and 100%.")
+          << fn("cor", "cor(x, y)", "number", "The correlation of two vectors, from -1 to 1.")
+          << fn("round", "round(x, digits?)", "number", "Rounds to a number of decimals.")
+          << fn("abs", "abs(x)", "number", "Without the sign.")
+          << fn("sqrt", "sqrt(x)", "number", "The square root.")
+          << fn("floor", "floor(x)", "number", "Rounds down.")
+          << fn("ceiling", "ceiling(x)", "number", "Rounds up.")
+          << fn("cumsum", "cumsum(x)", "vector", "Running totals.")
+          << fn("diff", "diff(x)", "vector", "The differences between neighbours.")
+          << fn("sapply", "sapply(x, fun)", "vector", "Calls a function for every item and collects the results in a vector.")
+          << fn("lapply", "lapply(x, fun)", "list", "Calls a function for every item and collects the results in a list.")
+          << fn("Filter", "Filter(f, x)", "list", "The items for which the function returns TRUE.")
+          << fn("Reduce", "Reduce(f, x)", "value", "Combines the items one after another.")
+          << fn("tapply", "tapply(x, index, fun)", "vector", "Calls a function for every group: tapply(df$Amount, df$Region, sum).")
+          << fn("do.call", "do.call(fun, args)", "value", "Calls a function with a list of arguments.")
+          << fn("data.frame", "data.frame(...)", "data frame", "A table: data.frame(name = c(\"a\", \"b\"), value = c(1, 2)).")
+          << fn("as.data.frame", "as.data.frame(x)", "data frame", "Query rows as a data frame: as.data.frame(db$query(sql)).")
+          << fn("head", "head(x, n?)", "same type", "The first items or rows (6).")
+          << fn("tail", "tail(x, n?)", "same type", "The last items or rows (6).")
+          << fn("nrow", "nrow(x)", "number", "Number of rows.")
+          << fn("ncol", "ncol(x)", "number", "Number of columns.")
+          << fn("names", "names(x)", "vector", "The names of a list, or the columns of a data frame.")
+          << fn("colnames", "colnames(x)", "vector", "The columns of a data frame.")
+          << fn("summary", "summary(x)", "summary", "Minimum, quartiles, mean and maximum.")
+          << fn("aggregate", "aggregate(formula, data, FUN)", "data frame", "Totals per group: aggregate(Amount ~ Region, data = df, FUN = sum).")
+          << fn("merge", "merge(x, y, by?)", "data frame", "Joins two data frames on a common column.")
+          << fn("subset", "subset(x, condition, select?)", "data frame", "The rows that match: subset(df, Amount > 100).")
+          << fn("table", "table(x)", "counts", "Counts how often every value occurs.")
+          << fn("split", "split(x, f)", "list", "Splits a vector or data frame into groups.")
+          << fn("rbind", "rbind(...)", "data frame", "Puts rows below each other.")
+          << fn("cbind", "cbind(...)", "data frame", "Puts columns beside each other.")
+          << fn("unlist", "unlist(x)", "vector", "A list as a plain vector.")
+          << fn("toupper", "toupper(x)", "text", "Upper case.")
+          << fn("tolower", "tolower(x)", "text", "Lower case.")
+          << fn("trimws", "trimws(x)", "text", "Removes spaces at both ends.")
+          << fn("substr", "substr(x, start, stop)", "text", "A part of a text, counted from 1.")
+          << fn("strsplit", "strsplit(x, split, fixed?)", "list", "Splits a text: strsplit(\"a,b\", \",\")[[1]].")
+          << fn("gsub", "gsub(pattern, replacement, x, fixed?)", "text", "Replaces every match.")
+          << fn("sub", "sub(pattern, replacement, x, fixed?)", "text", "Replaces the first match.")
+          << fn("grepl", "grepl(pattern, x, fixed?)", "TRUE / FALSE", "Does the text contain the pattern?")
+          << fn("startsWith", "startsWith(x, prefix)", "TRUE / FALSE", "Does the text start with the prefix?")
+          << fn("endsWith", "endsWith(x, suffix)", "TRUE / FALSE", "Does the text end with the suffix?")
+          << fn("as.numeric", "as.numeric(x)", "number", "Converts to a number (NA when it is not one).")
+          << fn("as.character", "as.character(x)", "text", "Converts to text.")
+          << fn("as.integer", "as.integer(x)", "number", "Converts to a whole number.")
+          << fn("as.Date", "as.Date(x, format?)", "date", "Converts a text to a date: as.Date(\"2026-01-31\").")
+          << fn("Sys.Date", "Sys.Date()", "date", "Today.")
+          << fn("Sys.time", "Sys.time()", "date and time", "Now.")
+          << fn("is.null", "is.null(x)", "TRUE / FALSE", "Is there no value?")
+          << fn("is.na", "is.na(x)", "TRUE / FALSE", "Is the value missing (NA)?")
+          << fn("tryCatch", "tryCatch({ code }, error = function(e) ...)", "value", "Runs code and handles its errors.")
+          << fn("conditionMessage", "conditionMessage(e)", "text", "The text of an error in tryCatch.")
+          << fn("stop", "stop(message)", "", "Ends with an error.")
+          << fn("switch", "switch(value, a = ..., b = ..., other)", "value", "Chooses by the value.")
+          << fn("Worksheets", "Worksheets(name)", "sheet", "A table as an Excel-like worksheet: Cells, Range, Rows.");
+        // the other functions of R that the app has
+        QSet<QString> known;
+        foreach (const Member &m, l) known.insert(m.name);
+        foreach (const QString &f, Transpiler::rFunctionList()) {
+            const int open = f.indexOf('('), close = f.indexOf(')');
+            if (known.contains(f.left(open))) continue;
+            QStringList args = f.mid(open + 1, close - open - 1).split(',', SGAB_SKIP_EMPTY);
+            for (int i = 1; i < args.size(); ++i) if (args.at(i) != QLatin1String("...")) args[i] += '?';
+            Member m;
+            m.name = f.left(open);
+            m.kind = Function;
+            m.signature = m.name + '(' + args.join(QStringLiteral(", ")) + ')';
+            m.doc = QStringLiteral("A function of R.");
+            l << m;
+        }
     } else {
         l << fn("print", "print(value)", "", "Writes to the output panel.")
           << fn("Worksheets", "Worksheets(name)", "sheet", "A table as an Excel-like worksheet: Cells, Range, Rows.")

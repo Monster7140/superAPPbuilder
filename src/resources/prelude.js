@@ -18,6 +18,7 @@ function __str(a) {
     if (a === null || a === undefined) return '';
     if (a instanceof Date) return __fmtDate(a);
     if (typeof a === 'object') {
+        if (a instanceof Error) return String(a.message);
         if (a.__items) return '[' + a.__items.map(__str).join(', ') + ']';
         try { return JSON.stringify(a); } catch (e) { return String(a); }
     }
@@ -25,6 +26,7 @@ function __str(a) {
 }
 
 function print() {
+    __flush();
     var parts = [];
     for (var i = 0; i < arguments.length; i++) parts.push(__str(arguments[i]));
     app.print(parts.join(' '));
@@ -335,6 +337,30 @@ Object.defineProperty(Number.prototype, 'ToString', { value: function (spec) { r
 Object.defineProperty(Boolean.prototype, 'ToString', { value: function () { return this ? 'True' : 'False'; }, enumerable: false });
 if (!Date.now) Date.now = function () { return new Date().getTime(); };
 
+// The text of an error: ex.Message (C#), ex.getMessage() (Java), e.what() (C++)
+Object.defineProperty(Error.prototype, 'Message', { get: function () { return String(this.message); }, enumerable: false, configurable: true });
+Object.defineProperty(Error.prototype, 'getMessage', { value: function () { return String(this.message); }, enumerable: false, writable: true });
+Object.defineProperty(Error.prototype, 'what', { value: function () { return String(this.message); }, enumerable: false, writable: true });
+
+// VBA: the error that On Error GoTo / On Error Resume Next caught
+var Err = {
+    Number: 0, Description: '', Source: '',
+    Clear: function () { this.Number = 0; this.Description = ''; this.Source = ''; },
+    Raise: function (number, source, description) {
+        var e = new Error(description === undefined || description === null ? 'Error ' + number : String(description));
+        e.vbaNumber = number;
+        e.vbaSource = source;
+        throw e;
+    },
+    Caught: function (e) {
+        if (e === null || e === undefined) return;
+        this.Number = e.vbaNumber || 1004;
+        this.Description = e.message !== undefined ? String(e.message) : String(e);
+        this.Source = e.vbaSource || '';
+    }
+};
+var vbObjectError = -2147221504;
+
 // ------------------------------------------------------------------ C# / .NET
 var Console = {
     WriteLine: function (f) { if (arguments.length === 0) { print(''); return; } print(arguments.length > 1 ? __format.apply(null, arguments) : __str(f)); },
@@ -364,12 +390,13 @@ var long = int;
 var double = { Parse: function (s) { var n = parseFloat(String(s).replace(/,/g, '')); if (isNaN(n)) throw new Error('Input string was not in a correct format: ' + s); return n; },
                MaxValue: Number.MAX_VALUE, MinValue: -Number.MAX_VALUE };
 var decimal = double, float = double;
-var string = {
+var string = function (v) { return __str(v); };       // string("") + x (C++)
+(function (members) { for (var k in members) string[k] = members[k]; })({
     IsNullOrEmpty: function (s) { return s === null || s === undefined || String(s) === ''; },
     IsNullOrWhiteSpace: function (s) { return s === null || s === undefined || String(s).trim() === ''; },
     Join: function (sep, arr) { return (__isArray(arr) ? arr : Array.prototype.slice.call(arguments, 1)).map(__str).join(sep); },
     Format: __format, Empty: '', Concat: function () { return __cat.apply(null, arguments); }
-};
+});
 String.IsNullOrEmpty = string.IsNullOrEmpty;
 String.IsNullOrWhiteSpace = string.IsNullOrWhiteSpace;
 String.Join = string.Join;
@@ -540,7 +567,10 @@ function DateDiff(interval, a, b) {
     default: return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
     }
 }
-function Round(x, d) { var p = Math.pow(10, d || 0); return Math.round(Number(x) * p) / p; }
+function Round(x, d) {                       // a tie goes to the even digit, as in VBA: Round(2.5) = 2
+    var p = Math.pow(10, d || 0), y = Number(x) * p, low = Math.floor(y);
+    return (y - low === 0.5 ? (low % 2 === 0 ? low : low + 1) : Math.round(y)) / p;
+}
 function Abs(x) { return Math.abs(x); }
 function Int(x) { return Math.floor(Number(x)); }
 function Fix(x) { return __int(x); }
@@ -621,6 +651,7 @@ function __Row() {}
     def('getOrDefault', function (k, d) { return Object.prototype.hasOwnProperty.call(this, k) ? this[k] : d; });
     def('containsKey', function (k) { return Object.prototype.hasOwnProperty.call(this, k); });
     def('ContainsKey', function (k) { return Object.prototype.hasOwnProperty.call(this, k); });
+    def('count', function (k) { return Object.prototype.hasOwnProperty.call(this, k) ? 1 : 0; });
     def('keySet', function () { return Object.keys(this); });
     def('Item', function (k) { return this[k]; });
 })();
@@ -630,6 +661,12 @@ function __rowify(o, cols) {
     if (cols) for (var i = 0; i < cols.length; i++) if (Object.prototype.hasOwnProperty.call(o, cols[i])) r[cols[i]] = o[cols[i]];   // the order of the query
     for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k];
     return r;
+}
+// one row or a list of rows that came from the app (grid1.selectedRow(), the row of an event)
+function __rows(v) {
+    if (v === null || typeof v !== 'object' || v instanceof __Row) return v;
+    if (__isArray(v)) return v.length && Object.prototype.toString.call(v[0]) === '[object Object]' ? v.map(function (o) { return __rowify(o); }) : v;
+    return Object.prototype.toString.call(v) === '[object Object]' && Object.getPrototypeOf(v) === Object.prototype ? __rowify(v) : v;
 }
 (function () {
     if (typeof db === 'undefined' || db === null) return;
@@ -658,6 +695,7 @@ function __rowify(o, cols) {
                              'write', 'sources', 'lastError']).forEach(function (n) {
         if (!wrapped[n] && typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); };
     });
+    wrapped.readObjects = function () { return __rows(raw.readObjects.apply(raw, arguments)); };
     wrapped.writeSheets = function (path, sheets) {
         if (sheets && typeof sheets === 'object' && !__isArray(sheets)) sheets = Object.keys(sheets).map(function (k) { return [k, sheets[k]]; });
         return raw.writeSheets(path, sheets);
@@ -668,7 +706,7 @@ function __rowify(o, cols) {
 // Used by the host to call handlers: returns undefined, or the error the handler threw.
 function __sgabInvoke(f, args) {
     try {
-        f.apply(null, args);
+        f.apply(null, args.map(__rows));          // row.get("Name") works for the row of an event too
     } catch (e) {
         if (e instanceof Error) return e;
         var err = new Error(String(e));

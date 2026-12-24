@@ -13,6 +13,7 @@
 #include <QSettings>
 #include <QTimer>
 #include "modernwidgets.h"
+#include "qrwidgets.h"
 #include <QDateTimeEdit>
 #include <QDial>
 #include <QTimeEdit>
@@ -23,6 +24,7 @@
 #include "chartwidget.h"
 #include "databinder.h"
 #include "importer.h"
+#include "scriptapi.h"
 #include "scripthost.h"
 #include "sheetbuilder.h"
 #include "widgetfactory.h"
@@ -183,9 +185,9 @@ void AppRuntime::placeForm(const QString &name)
 
     // Types that show more when they get more height, containers that may follow, and types that keep their size.
     static const QSet<QString> tall = QSet<QString>() << "DataGrid" << "Spreadsheet" << "PivotTable" << "TreeView" << "Chart" << "TextEdit" << "ListBox"
-        << "CardList" << "Timeline" << "ReportView" << "Console" << "AiAssistant" << "UserManager" << "Accordion";
+        << "CardList" << "Timeline" << "ReportView" << "Console" << "AiAssistant" << "UserManager" << "Accordion" << "QrScanner";
     static const QSet<QString> container = QSet<QString>() << "Card" << "Panel" << "GroupBox";
-    static const QSet<QString> fixedWidth = QSet<QString>() << "Icon" << "Avatar" << "ToggleSwitch" << "CheckBox" << "RadioButton" << "Spinner" << "ColorPicker";
+    static const QSet<QString> fixedWidth = QSet<QString>() << "Icon" << "Avatar" << "ToggleSwitch" << "CheckBox" << "RadioButton" << "Spinner" << "ColorPicker" << "QrCode";
 
     QList<QPair<QWidget *, WidgetItem> > items;
     bool stretch = false;
@@ -313,7 +315,7 @@ static QString contentProperty(const QString &type)
 {
     static const QHash<QString, QString> keys = []() {
         QHash<QString, QString> h;
-        foreach (const char *t, QList<const char *>() << "LineEdit" << "TextEdit" << "FilePicker") h.insert(QLatin1String(t), QStringLiteral("text"));
+        foreach (const char *t, QList<const char *>() << "LineEdit" << "TextEdit" << "FilePicker" << "QrCode") h.insert(QLatin1String(t), QStringLiteral("text"));
         foreach (const char *t, QList<const char *>() << "SpinBox" << "DoubleSpinBox" << "Slider" << "Dial" << "ProgressBar" << "Rating" << "ColorPicker"
                                                       << "TimeEdit" << "DateTimeEdit" << "ProgressRing" << "Gauge" << "LcdNumber")
             h.insert(QLatin1String(t), QStringLiteral("value"));
@@ -378,7 +380,9 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
         }
         w->blockSignals(true);
     }
+    const QRect shown = w->geometry();              // as stretched to the window
     WidgetFactory::applyProperties(w, item, false);
+    w->setGeometry(shown);
     if (!visible && !(wt && wt->prop(key) && key == QLatin1String("visible"))) w->setVisible(false);
     if (key.startsWith(QLatin1String("bind")) || key == QLatin1String("filter") || key == QLatin1String("labelColumn") ||
         key == QLatin1String("valueColumn") || key == QLatin1String("aggregate") || key == QLatin1String("targetGrid") ||
@@ -627,6 +631,23 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
 
 void AppRuntime::connectModernEvents(QWidget *w, const QString &name)
 {
+    if (QrScannerWidget *qs = qobject_cast<QrScannerWidget *>(w)) {
+        connect(qs, &QrScannerWidget::scanned, this, [this, name](const QString &text) {
+            const QString target = widgetProperty(name, QStringLiteral("target")).toString().trimmed();
+            if (!target.isEmpty() && target.compare(name, Qt::CaseInsensitive) != 0) {
+                QWidget *to = widget(target);
+                if (!to) reportError(QStringLiteral("%1: there is no widget named '%2' (property target)").arg(name, target));
+                else if (DataGridView *g = qobject_cast<DataGridView *>(to)) {
+                    if (!g->find(text)) setStatus(QStringLiteral("Not in the table: %1").arg(text));
+                } else if (WidgetProxy *p = m_scripts ? m_scripts->proxy(target) : 0) {
+                    p->setValue(text);
+                } else WidgetAdapter::setValue(to, text);
+            }
+            dispatch(name, QStringLiteral("scanned"), QVariantList() << text);
+        });
+        connect(qs, &QrScannerWidget::failed, this, [this, name](const QString &why) { dispatch(name, QStringLiteral("failed"), QVariantList() << why); });
+        return;
+    }
     if (ChipsWidget *c = qobject_cast<ChipsWidget *>(w)) {
         connect(c, &ChipsWidget::changed, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("changed"), QVariantList() << v); });
         connect(c, &ChipsWidget::chipClicked, this, [this, name](const QString &v) { dispatch(name, QStringLiteral("clicked"), QVariantList() << v); });
@@ -1311,6 +1332,13 @@ QString AppRuntime::saveFile(const QString &filter, const QString &defaultName)
 {
     if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
     return QFileDialog::getSaveFileName(m_dialogParent, QStringLiteral("Save"), defaultName, filter);
+}
+
+QString AppRuntime::scanQr(const QString &title)
+{
+    if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
+    QrScanDialog d(title, m_dialogParent);
+    return d.exec() == QDialog::Accepted ? d.text() : QString();
 }
 
 void AppRuntime::setStatus(const QString &text)

@@ -34,12 +34,18 @@ static bool callJs(void *ctx, const QString &path, const QVariantList &args, QVa
         return true;
     }
     QJSValueList jsArgs;
-    foreach (const QVariant &a, args) jsArgs << e->toScriptValue(a);
+    // R functions: names, tables, dates and functions keep their meaning on the way (see rlang.js)
+    const QJSValue rlang = path.startsWith(QLatin1String("RLang.")) ? self : QJSValue();
+    foreach (const QVariant &a, args) {
+        const QJSValue x = e->toScriptValue(a);
+        jsArgs << (rlang.isObject() ? rlang.property(QStringLiteral("fromPython")).call(QJSValueList() << x) : x);
+    }
     QJSValue r = v.callWithInstance(self, jsArgs);
     if (r.isError()) {
         *error = r.toString();
         return false;
     }
+    if (rlang.isObject()) r = rlang.property(QStringLiteral("toPython")).call(QJSValueList() << r);
     *result = r.toVariant();
     return true;
 }
@@ -55,6 +61,7 @@ ScriptHost::ScriptHost(AppRuntime *runtime, QObject *parent) : QObject(parent), 
     m_analysis = new AnalysisApi(runtime, this);
     m_report = new ReportApi(runtime, this);
     m_auth = new AuthApi(runtime, this);
+    m_qr = new QrApi(runtime, this);
     QJSValue g = m_engine->globalObject();
     g.setProperty(QStringLiteral("app"), m_engine->newQObject(m_app));
     g.setProperty(QStringLiteral("db"), m_engine->newQObject(m_db));
@@ -62,6 +69,7 @@ ScriptHost::ScriptHost(AppRuntime *runtime, QObject *parent) : QObject(parent), 
     g.setProperty(QStringLiteral("analysis"), m_engine->newQObject(m_analysis));
     g.setProperty(QStringLiteral("report"), m_engine->newQObject(m_report));
     g.setProperty(QStringLiteral("auth"), m_engine->newQObject(m_auth));
+    g.setProperty(QStringLiteral("qr"), m_engine->newQObject(m_qr));
     QJSValue r = m_engine->evaluate(Transpiler::prelude(), QStringLiteral("prelude.js"));
     if (r.isError()) qWarning("SGAB prelude error: %s", qPrintable(formatJsError(r)));
 }
@@ -118,6 +126,7 @@ QObject *ScriptHost::apiObject(const QString &target)
     if (target == QLatin1String("analysis")) return m_analysis;
     if (target == QLatin1String("report")) return m_report;
     if (target == QLatin1String("auth")) return m_auth;
+    if (target == QLatin1String("qr")) return m_qr;
     if (target.startsWith(QLatin1String("w:"))) return m_rt->widget(target.mid(2)) ? proxy(target.mid(2)) : 0;
     return 0;
 }
@@ -319,6 +328,7 @@ QString ScriptHost::evaluate(const QString &code, const QString &language, bool 
     }
     if (r.isUndefined()) return QString();
     QJSValue strFn = m_engine->globalObject().property(QStringLiteral("__str"));
+    if (language == QLatin1String("r")) strFn = m_engine->globalObject().property(QStringLiteral("RLang")).property(QStringLiteral("show"));   // [1] 1 2 3
     return strFn.isCallable() ? strFn.call(QJSValueList() << r).toString() : r.toString();
 }
 
@@ -341,11 +351,12 @@ QList<QPair<QString, QString> > ScriptHost::macros(const QList<ScriptModule> &mo
         if (m.language == QLatin1String("vba")) re = QRegExp(QStringLiteral("^\\s*(?:Public\\s+|Private\\s+)?(?:Sub|Function)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\(\\s*\\))?\\s*(?:As\\s+\\w+)?\\s*$"), Qt::CaseInsensitive);
         else if (m.language == QLatin1String("python")) re = QRegExp(QStringLiteral("^def\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*\\)\\s*:"));
         else if (m.language == QLatin1String("javascript")) re = QRegExp(QStringLiteral("^\\s*function\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*\\)"));
+        else if (m.language == QLatin1String("r")) re = QRegExp(QStringLiteral("^([A-Za-z.][A-Za-z0-9._]*)\\s*(?:<-|=)\\s*(?:function\\s*|\\\\)\\(\\s*\\)"));
         else re = QRegExp(QStringLiteral("^\\s*(?:public\\s+|static\\s+|private\\s+)*void\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*\\)"));
         foreach (const QString &line, m.code.split('\n')) {
             QString l = line;
             if (l.endsWith('\r')) l.chop(1);
-            if (re.indexIn(l) >= 0 && !re.cap(1).startsWith(QLatin1String("__"))) out << qMakePair(m.name, re.cap(1));
+            if (re.indexIn(l) >= 0 && !re.cap(1).startsWith(QLatin1String("__"))) out << qMakePair(m.name, m.language == QLatin1String("r") ? re.cap(1).replace('.', '_') : re.cap(1));
         }
     }
     return out;

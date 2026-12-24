@@ -1112,6 +1112,21 @@
                     }
                 },
                 {
+                    "id": "5a7c15b1c0de",
+                    "type": "Button",
+                    "name": "btnStatistics",
+                    "x": 600,
+                    "y": 16,
+                    "w": 200,
+                    "h": 32,
+                    "props": {
+                        "text": "Statistics",
+                        "variant": "secondary",
+                        "icon": "activity",
+                        "toolTip": "Spread, typical range, trend and correlation of the orders. Code: R module Statistics"
+                    }
+                },
+                {
                     "id": "w0044",
                     "type": "ListBox",
                     "name": "lstInsights",
@@ -1448,6 +1463,11 @@
             "name": "Insights",
             "language": "cpp",
             "code": "// C++ module: fills the insights list from the analysis engine.\n#include <iostream>\n#include <vector>\n#include <string>\nusing namespace std;\n\nvoid btnInsights_clicked() {\n    app.showForm(\"Reports\");\n    lstInsights->clear();\n    auto insights = analysis.insights(\"Sales\");\n    for (auto s : insights) lstInsights->addItem(s);\n    auto recs = analysis.recommendations(\"Sales\");\n    for (auto r : recs) lstInsights->addItem(r);\n    cout << \"Insights: \" << insights.size() << \", recommendations: \" << recs.size() << endl;\n}\n"
+        },
+        {
+            "name": "Statistics",
+            "language": "r",
+            "code": "# R module: statistics of the orders. R code runs inside the app, R does not have to be installed.\n\nbtnStatistics_clicked <- function() {\n    sales <- as.data.frame(db$query(\"SELECT Region, Quantity, Amount, substr(Date, 1, 7) AS Month FROM Sales WHERE Amount IS NOT NULL ORDER BY Date\"))\n    amount <- sales$Amount\n\n    # the typical order, and the orders far above it\n    q <- quantile(amount)\n    limit <- q[[\"75%\"]] + 1.5 * IQR(amount)\n    large <- sales[amount > limit, ]\n\n    # one row per region: orders, average, spread\n    count <- tapply(amount, sales$Region, length)\n    average <- tapply(amount, sales$Region, mean)\n    spread <- tapply(amount, sales$Region, sd)\n    rows <- list(list(\"Region\", \"Orders\", \"Average\", \"Std. deviation\"))\n    for (region in names(sort(average, decreasing = TRUE)))\n        rows[[length(rows) + 1]] <- list(region, count[[region]], round(average[[region]], 2), round(spread[[region]], 2))\n\n    # revenue per month and its trend line\n    months <- aggregate(Amount ~ Month, data = sales, FUN = sum)\n    slope <- trend(months$Amount)\n\n    report$clear()\n    report$title(\"Statistics of the orders\")\n    report$kpi(\"Average order\", money(mean(amount)))\n    report$kpi(\"Median order\", money(median(amount)))\n    report$kpi(\"Unusually large orders\", nrow(large))\n    report$heading(\"Regions\")\n    report$table(rows)\n    report$heading(\"Revenue per month\")\n    report$chart(lapply(seq_len(nrow(months)), function(i) list(months$Month[i], months$Amount[i])), \"line\", \"Revenue by month\")\n    report$text(paste0(\"Half of the orders are between \", money(q[[\"25%\"]]), \" and \", money(q[[\"75%\"]]), \".\"))\n    report$text(paste0(\"Revenue \", if (slope >= 0) \"grows\" else \"falls\", \" by about \", money(abs(slope)), \" per month.\"))\n    report$text(sprintf(\"Correlation of quantity and amount: %.2f.\", cor(sales$Quantity, amount)))\n    report$showIn(\"reportView1\")\n    app$setStatus(sprintf(\"Statistics of %d orders\", nrow(sales)))\n}\n\n# the slope of the straight line through the values (least squares)\ntrend <- function(y) {\n    x <- seq_along(y)\n    if (length(y) < 2) return(0)\n    sum((x - mean(x)) * (y - mean(y))) / sum((x - mean(x))^2)\n}\n\nmoney <- function(value) paste(\"$\", format(round(value, 2), nsmall = 2, big.mark = \",\"))\n"
         },
         {
             "name": "SheetMacros",

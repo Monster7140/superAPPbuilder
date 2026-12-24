@@ -22,6 +22,8 @@
 #include "database.h"
 #include "griddialogs.h"
 #include "designercanvas.h"
+#include "designerruler.h"
+#include <QAction>
 #include "mainwindow.h"
 #include "propertyeditor.h"
 #include "runtime.h"
@@ -34,6 +36,7 @@
 #include <QJSEngine>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QStandardPaths>
@@ -47,6 +50,14 @@ class TestIde : public QObject {
         foreach (QWidget *w, c->widget()->findChildren<QWidget *>())
             if (w->parentWidget() == c->widget()) return w;
         return 0;
+    }
+
+    static void drag(QWidget *w, const QPoint &from, const QPoint &to, Qt::KeyboardModifiers mods = Qt::NoModifier)
+    {
+        QTest::mousePress(w, Qt::LeftButton, mods, from);
+        QMouseEvent move(QEvent::MouseMove, to, w->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, mods);
+        QApplication::sendEvent(w, &move);
+        QTest::mouseRelease(w, Qt::LeftButton, mods, to);
     }
 
 private slots:
@@ -655,6 +666,7 @@ private slots:
         if (lang == "python") return first.startsWith("def ");
         if (lang == "vba") return first.startsWith("Sub ") || first.startsWith("Function ");
         if (lang == "javascript") return first.startsWith("function ");
+        if (lang == "r") return first.contains(QRegExp("^\\w+ <- function\\("));
         QRegExp decl("^(void|double|int|bool|auto|string|String|std::string)\\s+\\w+\\s*\\(.*\\)\\s*\\{?$");
         return decl.exactMatch(first);
     }
@@ -668,6 +680,7 @@ private slots:
         if (lang == "python") return "def snippet_test():\n" + body + "\n    pass\n";
         if (lang == "vba") return "Sub SnippetTest()\n" + body + "\nEnd Sub\n";
         if (lang == "javascript") return "function snippetTest() {\n" + body + "\n}\n";
+        if (lang == "r") return "snippetTest <- function() {\n" + body + "\n}\n";
         return "void snippetTest() {\n" + body + "\n}\n";
     }
 
@@ -715,6 +728,73 @@ private slots:
         QVERIFY(checked > 150);
     }
 
+    // ... and runs: on the example data, with the widgets the snippets name.
+    void snippetsRunInEveryLanguage_data()
+    {
+        QTest::addColumn<QString>("lang");
+        foreach (const QString &l, Project::languages()) QTest::newRow(qPrintable(l)) << l;
+    }
+    void snippetsRunInEveryLanguage()
+    {
+        QFETCH(QString, lang);
+        if (lang == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        QTemporaryDir tmp;
+        QVERIFY(QFile::copy(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.db"), tmp.filePath("x.db")));
+        QFile::setPermissions(tmp.filePath("x.db"), QFile::ReadOwner | QFile::WriteOwner);
+        const QString before = QDir::currentPath();
+        QDir::setCurrent(tmp.path());                      // snippets that write a file write it there
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        const char *widgets[][2] = { { "cbo1", "ComboBox" }, { "grid1", "DataGrid" }, { "chart1", "Chart" }, { "timer1", "Timer" }, { "lblTotal", "Label" },
+            { "Label1", "Label" }, { "lblGrade", "Label" }, { "btnDelete", "Button" }, { "btnSave", "Button" }, { "txtUser", "LineEdit" }, { "txtPassword", "LineEdit" },
+            { "lblError", "Label" }, { "lblInfo", "Label" }, { "list1", "CardList" }, { "av1", "Avatar" }, { "rate1", "Rating" }, { "ring1", "ProgressRing" },
+            { "badge1", "Badge" }, { "steps1", "Steps" }, { "tags1", "Chips" }, { "tab1", "TabBar" }, { "bar1", "AppBar" }, { "ss1", "Spreadsheet" } };
+        for (unsigned i = 0; i < sizeof(widgets) / sizeof(widgets[0]); ++i) {
+            WidgetItem w;
+            w.name = widgets[i][0];
+            w.type = widgets[i][1];
+            w.geometry = QRect(0, 0, 200, 100);
+            f.widgets << w;
+        }
+        p.forms << f;
+        FormModel f2;
+        f2.name = "Form2";
+        p.forms << f2;
+        QStringList problems;
+        int ran = 0;
+        AppRuntime *rt = 0;
+        foreach (const CodeSnippet &s, Snippets::library(lang)) {
+            const QString plain = Snippets::plainBody(s.body);
+            // placeholders that are not values of this project, files, and endless loops
+            if (plain.contains("condition") || plain.contains("C:/") || plain.contains("C:\\") || plain.contains("items") || s.prefix == "switch" || s.prefix == "gridf"
+                || s.prefix == "settext" || s.prefix == "agg" || plain.contains("picture.png") || plain.contains("Worksheets(") || plain.contains("ActiveSheet")) {
+                if (!(plain.contains("setItems") && !plain.contains("C:/"))) continue;
+            }
+            const bool declares = isDeclaration(plain, lang);
+            if (declares) continue;
+            delete rt;
+            ScriptModule m;
+            m.name = "Snippet";
+            m.language = lang;
+            m.code = wrapStatements(plain, lang);
+            Project q = p;
+            q.scripts << m;
+            rt = new AppRuntime(q);
+            rt->setHeadless(true);
+            QString err;
+            QVERIFY2(rt->start(&err, tmp.filePath("x.db")), qPrintable(err));
+            rt->scripts()->callFunction(lang == "python" ? "snippet_test" : lang == "vba" ? "SnippetTest" : "snippetTest");
+            rt->scripts()->waitForPython(20000);
+            foreach (const QString &line, rt->outputLog()) if (line.contains("rror")) problems << lang + " " + s.prefix + ": " + line + "\n" + plain;
+            ++ran;
+        }
+        delete rt;
+        QDir::setCurrent(before);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n\n")));
+        QVERIFY2(ran > 15, qPrintable(QString::number(ran)));
+    }
+
     void apiCatalogMatchesTheApi()
     {
         ApiCatalog::Member m;
@@ -757,7 +837,8 @@ private slots:
             e.setLanguage(lang);
             e.setPlainText(QString());
             e.setFocus();
-            QTest::keyClicks(&e, "db.");
+            const QString dot = lang == "r" ? "$" : ".";
+            QTest::keyClicks(&e, "db" + dot);
             QVERIFY2(e.completionVisible(), qPrintable(lang));
             const QStringList l = e.completionLabels();
             const bool pascal = lang == "vba" || lang == "csharp";
@@ -765,7 +846,7 @@ private slots:
             QTest::keyClicks(&e, "sca");
             QCOMPARE(e.completionLabels().first(), QString(pascal ? "Scalar" : "scalar"));
             e.acceptCompletion();
-            QVERIFY2(e.toPlainText() == QString("db.%1(sql)").arg(pascal ? "Scalar" : "scalar"), qPrintable(e.toPlainText()));
+            QVERIFY2(e.toPlainText() == QString("db%2%1(sql)").arg(pascal ? "Scalar" : "scalar", dot), qPrintable(e.toPlainText()));
             QCOMPARE(e.textCursor().selectedText(), QString("sql"));   // the parameter is a field
             QVERIFY(e.snippetActive());
             QVERIFY2(e.parameterHint().contains("sql"), qPrintable(e.parameterHint()));
@@ -774,11 +855,11 @@ private slots:
             QVERIFY(!e.snippetActive());
             // widget members follow the widget type
             e.setPlainText(QString());
-            QTest::keyClicks(&e, "gridSales.");
+            QTest::keyClicks(&e, "gridSales" + dot);
             QStringList g = e.completionLabels();
             QVERIFY2(g.contains(pascal ? "SetFilter" : "setFilter") && !g.contains(pascal ? "SetData" : "setData"), qPrintable(lang + ": " + g.join(",")));
             e.setPlainText(QString());
-            QTest::keyClicks(&e, "chartRegion.");
+            QTest::keyClicks(&e, "chartRegion" + dot);
             QVERIFY(e.completionLabels().contains(pascal ? "SetData" : "setData"));
             // words: widgets, objects, keywords, snippets, tables
             e.setPlainText(QString());
@@ -793,10 +874,23 @@ private slots:
             e.leaveSnippet();
             // nothing pops up inside strings and comments
             e.setPlainText(QString());
-            QTest::keyClicks(&e, lang == "vba" ? "x = \"gri" : (lang == "python" ? "# gri" : "// gri"));
+            QTest::keyClicks(&e, lang == "vba" ? "x = \"gri" : (lang == "python" || lang == "r" ? "# gri" : "// gri"));
             QVERIFY2(!e.completionVisible(), qPrintable(lang));
             QTest::keyClick(&e, Qt::Key_Escape);
         }
+        // R: names with dots, its own functions, and $ only after a name
+        e.setLanguage("r");
+        e.setPlainText(QString());
+        QTest::keyClicks(&e, "as.num");
+        QCOMPARE(e.completionLabels().value(0), QString("as.numeric"));
+        e.acceptCompletion();
+        QCOMPARE(e.toPlainText(), QString("as.numeric(x)"));
+        QVERIFY2(e.parameterHint().contains("Converts to a number"), qPrintable(e.parameterHint()));
+        e.leaveSnippet();
+        e.setPlainText(QString());
+        QTest::keyClicks(&e, "x <- sprin");
+        QVERIFY(e.completionLabels().contains("sprintf"));
+        QTest::keyClick(&e, Qt::Key_Escape);
         // Ctrl+J lists every snippet
         e.setLanguage("javascript");
         e.setPlainText(QString());
@@ -977,6 +1071,139 @@ private slots:
             QVERIFY(cp->cursorStatus().startsWith("Ln 1, Col"));
             QVERIFY(cp->cursorStatus().endsWith(Project::languageLabel(lang)));
         }
+        w.discardChanges();
+    }
+
+    void rulerUnits()
+    {
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Pixels), QStringLiteral("96"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Inches), QStringLiteral("1.00"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Centimeters), QStringLiteral("2.54"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Millimeters), QStringLiteral("25.4"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Points), QStringLiteral("72.0"));
+        QCOMPARE(RulerUnit::toPixels(10, RulerUnit::Centimeters), 378);
+        QCOMPARE(RulerUnit::nearestTick(103, RulerUnit::Pixels), 105);
+        QCOMPARE(RulerUnit::nearestTick(100, RulerUnit::Inches), 96);
+        foreach (RulerUnit::Unit u, RulerUnit::all()) QCOMPARE(RulerUnit::fromSymbol(RulerUnit::symbol(u)), u);
+    }
+
+    void rulerGuides()
+    {
+        MainWindow w;
+        w.show();
+        w.setDesignSplit(900, 0);
+        QApplication::processEvents();
+        DesignerCanvas *c = w.currentCanvas();
+        QWidget *s = surfaceOf(c);
+        DesignerRuler *top = c->findChild<DesignerRuler *>("rulerTop"), *left = c->findChild<DesignerRuler *>("rulerLeft");
+        QVERIFY(top && left && top->isVisible() && left->isVisible());
+        // a position of the form as a point on a widget
+        auto at = [s](QWidget *w, int x, int y) { return w->mapFromGlobal(s->mapToGlobal(QPoint(x, y))); };
+
+        // the top ruler gives a horizontal guide, the left ruler a vertical one
+        drag(top, QPoint(200, 5), at(top, 150, 99));
+        QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 99);
+        drag(left, QPoint(5, 60), at(left, 203, 50));
+        QCOMPARE(c->guides(Qt::Horizontal), QList<int>() << 203);
+        // Shift: on a tick (5 px); dropped back on its ruler: no guide
+        drag(top, QPoint(200, 5), at(top, 150, 148), Qt::ShiftModifier);
+        QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 99 << 150);
+        drag(s, QPoint(400, 150), QPoint(400, -40));
+        QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 99);
+        // a marker on the top ruler moves the vertical guide
+        drag(top, QPoint(at(top, 203, 0).x(), 15), QPoint(at(top, 211, 0).x(), 15));
+        QCOMPARE(c->guides(Qt::Horizontal), QList<int>() << 211);
+
+        // widgets stick to the guides, also with the right edge; Alt turns it off
+        QString id = c->addWidget("Button", QPoint(40, 40));
+        QRect g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(211 - 40 + 4, 99 - 40 - 3));
+        QCOMPARE(c->form()->find(id)->geometry.topLeft(), QPoint(211, 99));
+        g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(-g.width() - 3, 200));
+        QCOMPARE(c->form()->find(id)->geometry.x() + g.width(), 211);
+        g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(3, 40), Qt::AltModifier);
+        QCOMPARE(c->form()->find(id)->geometry.x() + g.width(), 214);
+        c->setSnapToGuides(false);
+        g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(-2, 40));
+        QCOMPARE(c->form()->find(id)->geometry.x() % c->gridSize(), 0);
+        c->setSnapToGuides(true);
+
+        // undo brings a removed guide back, the project keeps guides
+        c->clearGuides();
+        QVERIFY(c->guides(Qt::Horizontal).isEmpty() && c->guides(Qt::Vertical).isEmpty());
+        w.undo();
+        c = w.currentCanvas();
+        QCOMPARE(c->guides(Qt::Horizontal), QList<int>() << 211);
+        Project back;
+        QVERIFY(Project::fromBytes(w.project().toBytes(), back));
+        QCOMPARE(back.forms.first().guidesX, QList<int>() << 211);
+        QCOMPARE(back.forms.first().guidesY, QList<int>() << 99);
+        w.discardChanges();
+    }
+
+    void rulersFollowScrollingAndSettings()
+    {
+        {
+            MainWindow w;
+            w.show();
+            QTimer::singleShot(0, [] { if (QDialog *d = qobject_cast<QDialog *>(QApplication::activeModalWidget())) d->accept(); });
+            w.addForm();
+            QCOMPARE(w.project().forms.size(), 2);
+            DesignerCanvas *c = w.currentCanvas();
+            c->form()->width = 3000;
+            c->form()->height = 3000;
+            c->syncGeometry();
+            QApplication::processEvents();
+            c->horizontalScrollBar()->setValue(500);
+            c->verticalScrollBar()->setValue(400);
+            // dragging out of a ruler still hits the position under the mouse
+            DesignerRuler *top = c->findChild<DesignerRuler *>("rulerTop");
+            QWidget *s = surfaceOf(c);
+            drag(top, QPoint(100, 5), top->mapFromGlobal(s->mapToGlobal(QPoint(700, 450))));
+            QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 450);
+            // back under the ruler: removed, although that is still on the form
+            drag(s, QPoint(700, 450), QPoint(700, 370));
+            QVERIFY(c->guides(Qt::Vertical).isEmpty());
+            // the unit goes to every form
+            c->setRulerUnit(RulerUnit::Centimeters);
+            for (int i = 0; i < w.project().forms.size(); ++i)
+                QCOMPARE(w.canvas(w.project().forms.at(i).name)->rulerUnit(), RulerUnit::Centimeters);
+            c->setRulersVisible(false);
+            QVERIFY(!top->isVisible());
+            QCOMPARE(c->viewport()->pos(), QPoint(0, 0));
+            w.discardChanges();
+        }
+        // the next start remembers both
+        MainWindow w;
+        QCOMPARE(w.currentCanvas()->rulerUnit(), RulerUnit::Centimeters);
+        QVERIFY(!w.currentCanvas()->rulersVisible());
+        w.currentCanvas()->setRulersVisible(true);
+        w.currentCanvas()->setRulerUnit(RulerUnit::Pixels);
+        w.discardChanges();
+    }
+
+    void measureDistances()
+    {
+        MainWindow w;
+        w.show();
+        DesignerCanvas *c = w.currentCanvas();
+        QString id = c->addWidget("Button", QPoint(80, 80));
+        const QRect g = c->form()->find(id)->geometry;
+        QWidget *s = surfaceOf(c);
+        c->setMeasuring(true);
+        drag(s, QPoint(20, 30), QPoint(320, 430), Qt::AltModifier);
+        QCOMPARE(c->measuredLine(), QLineF(20, 30, 320, 430));
+        QCOMPARE(c->measuredLine().length(), 500.0);
+        // from the form's edge to the button: both ends stick, Shift keeps it straight
+        drag(s, QPoint(3, 90), QPoint(78, 93), Qt::ShiftModifier);
+        QCOMPARE(c->measuredLine(), QLineF(0, 90, 80, 90));
+        // nothing was moved, and Esc goes back to selecting
+        QCOMPARE(c->form()->find(id)->geometry, g);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->measuring() && c->measuredLine().isNull());
         w.discardChanges();
     }
 

@@ -133,6 +133,24 @@ QList<WidgetType> modernTypes()
                             << P("accent", "color", QStringLiteral("#2F6BED"))
                             << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value"),
            QStringList() << "clicked")
+      << T("QrCode", "QR Code", display, "▦", "Shows a text, a field or a query value as a QR code: black and white, coloured, or three layers of colour", QSize(180, 180),
+           QList<PropDef>() << P("text", "text", QStringLiteral("https://example.com"), "Properties", "What the code holds: a link, a number, any text")
+                            << E("colorMode", QStringList() << "blackWhite" << "color" << "layers", "blackWhite", "Properties",
+                                 "blackWhite and color are read by every phone. layers prints three codes on top of each other (cyan, magenta, yellow): "
+                                 "three times the text in the same space, read only by the QR Scanner of these apps")
+                            << P("codeColor", "color", QStringLiteral("#1E3A8A"), "Properties", "Colour of the code (colorMode = color)")
+                            << P("codeColor2", "color", QString(), "Properties", "The code fades to this colour (colorMode = color); empty = one colour")
+                            << P("eyeColor", "color", QString(), "Properties", "Colour of the three corner squares (colorMode = color); empty = like the code")
+                            << P("backColor", "color", QStringLiteral("#FFFFFF"), "Properties", "Colour behind the code (colorMode = color); keep it much lighter than the code")
+                            << E("shape", QStringList() << "square" << "rounded" << "dots", "square")
+                            << P("logo", "file", QString(), "Properties", "A picture in the middle of the code")
+                            << E("level", QStringList() << "auto" << "L" << "M" << "Q" << "H", "auto", "Properties",
+                                 "How much of the code may be dirty or covered: L 7%, M 15%, Q 25%, H 30%. auto = as much as fits")
+                            << P("caption", "string", QString(), "Properties", "A line under the code; {0} is replaced by the text")
+                            << bindField()
+                            << P("bindQuery", "sql", QString(), "Data binding", "SQL returning one value")
+                            << P("format", "string", QStringLiteral("{0}"), "Data binding", "What to put around the value, e.g. https://shop.example/item/{0}"),
+           QStringList() << "clicked")
       << T("Spinner", "Busy Indicator", display, "◌", "Animated spinner shown while something is working", QSize(36, 36),
            QList<PropDef>() << P("running", "bool", true) << P("text", "string", QString(), "Properties", "Optional text beside the spinner")
                             << P("accent", "color", QStringLiteral("#2F6BED")),
@@ -436,6 +454,22 @@ WidgetRegistry::WidgetRegistry()
         << T("TimeEdit", "Time Picker", in, "◷", "Time input (HH:mm:ss)", QSize(110, 28),
              QList<PropDef>() << P("value", "string", QString()) << P("format", "string", QStringLiteral("HH:mm")) << bindField(),
              QStringList() << "changed")
+        << T("QrScanner", "QR Scanner", in, "⛶", "Reads QR codes, black and white or coloured, from the webcam or a picture and puts the text into a field, a table or a script. "
+             "Several codes one after another, offline", QSize(300, 300),
+             QList<PropDef>()
+#ifndef SGAB_NO_LLM
+                              << P("allowCamera", "bool", true, "Properties", "A button that starts the webcam")
+                              << P("autoStart", "bool", false, "Properties", "Start the webcam when the form is shown")
+                              << P("keepScanning", "bool", true, "Properties", "Go on after a code; off = the webcam stops at the first one")
+#endif
+                              << P("allowPictures", "bool", true, "Properties", "A button that opens a picture; pictures can also be dropped or pasted")
+                              << P("beep", "bool", true, "Properties", "A sound for every code")
+                              << P("showResult", "bool", true, "Properties", "Show the text of the last code")
+                              << P("placeholder", "string", QStringLiteral("Point the camera at a QR code, or open a picture of one."))
+                              << P("accent", "color", QStringLiteral("#2F6BED"))
+                              << P("target", "widget", QString(), "Data binding", "The text goes into this widget; in a Data Grid the row with it is selected")
+                              << bindField(),
+             QStringList() << "scanned" << "failed")
         << T("DateTimeEdit", "Date-Time Picker", in, "▦◷", "Date and time input", QSize(170, 28),
              QList<PropDef>() << P("value", "string", QString()) << P("format", "string", QStringLiteral("yyyy-MM-dd HH:mm")) << bindField(),
              QStringList() << "changed")
@@ -491,7 +525,7 @@ QString WidgetRegistry::iconName(const QString &type)
         {"Tags", "tags"}, {"Badge", "badge-check"}, {"Avatar", "circle-user"}, {"Icon", "sparkle"}, {"Alert", "circle-exclamation-point"},
         {"ProgressRing", "loader-circle"}, {"Spinner", "refresh-cw"}, {"Timeline", "milestone"}, {"Card", "id-card"},
         {"AppBar", "panels-top-left"}, {"TabBar", "folders"}, {"Steps", "list-checks"}, {"Breadcrumb", "chevrons-right"},
-        {"Accordion", "rows-3"}, {"Rating", "star"}, {"ColorPicker", "palette"}, {"CardList", "layout-list"},
+        {"Accordion", "rows-3"}, {"Rating", "star"}, {"ColorPicker", "palette"}, {"CardList", "layout-list"}, {"QrCode", "qr-code"}, {"QrScanner", "scan"},
         {"AiAssistant", "sparkles"}, {"LoginPanel", "lock"}, {"UserManager", "users"}, {"UserMenu", "circle-user"}, {0, 0}};
     for (int i = 0; map[i][0]; ++i) if (type == QLatin1String(map[i][0])) return QLatin1String(map[i][1]);
     return QString();

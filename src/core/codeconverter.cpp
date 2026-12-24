@@ -26,7 +26,7 @@ static QStringList globalNames(QJSEngine &e)
     return names;
 }
 
-// Names the JavaScript runtime (prelude) adds for VBA, C#, Java and C++ code: Python reaches
+// Names the JavaScript runtime (prelude) adds for VBA, C#, Java, C++ and R code: Python reaches
 // them through js.<name>.
 static QStringList runtimeGlobals()
 {

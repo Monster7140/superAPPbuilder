@@ -81,6 +81,7 @@ public:
 
     QStringList importExcel(const QString &path, const QStringList &sheets = QStringList(), const QString &prefix = QString(),
                             bool replace = true, QString *error = 0);
+    QString scanQr(const QString &title = QString());      // a window with the QR scanner; "" = cancelled
     bool exportExcel(const QStringList &tables, const QString &sql, const QString &path, QString *error = 0);
     void showReport(const ReportBuilder &report);
     QString lastReportHtml() const { return m_lastReportHtml; }

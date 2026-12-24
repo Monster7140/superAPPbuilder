@@ -481,6 +481,7 @@ private slots:
         QTest::newRow("csharp") << "csharp" << "public class Sec {\n    public static void check() {\n        lblResult.Text = Auth.User + \"/\" + Auth.Role + \"/\" + Auth.HasRole(\"admin\");\n    }\n}\n";
         QTest::newRow("java") << "java" << "public class Sec {\n    public static void check() {\n        lblResult.setText(auth.user + \"/\" + auth.role + \"/\" + auth.hasRole(\"admin\"));\n    }\n}\n";
         QTest::newRow("cpp") << "cpp" << "void check() {\n    lblResult.text = auth.user + \"/\" + auth.role + \"/\" + auth.hasRole(\"admin\");\n}\n";
+        QTest::newRow("r") << "r" << "check <- function() {\n    lblResult$text <- paste(auth$user, auth$role, tolower(auth$hasRole(\"admin\")), sep = \"/\")\n}\n";
         QTest::newRow("python") << "python" << "def check():\n    lblResult.text = '%s/%s/%s' % (auth.user, auth.role, str(auth.hasRole('admin')).lower())\n";
     }
 

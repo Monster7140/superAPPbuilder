@@ -497,6 +497,9 @@ void convertCasts(QString &t)
         t.replace(m.capturedStart(), m.capturedLength(), fn);
         from = m.capturedStart() + fn.size();
     }
+    // the rows of a widget get get(), containsKey(), keySet() like the rows of a query
+    static const QRegularExpression rowsOf(QStringLiteral("(?<![\\w.])((?:\\w+\\.)?\\w+\\.(?:[sS]electedRows?|[rR]ows)\\(\\s*\\))"));
+    t.replace(rowsOf, QStringLiteral("__rows(\\1)"));
 }
 
 void convertCout(QString &t)
@@ -667,6 +670,15 @@ Result fromCFamily(const QString &code, const QString &language, const QStringLi
     flattenTypes(t);
     convertCout(t);
     convertFunctions(t);
+    if (language == QLatin1String("java")) {
+        // Java's replace() changes every match, JavaScript's only the first one
+        static const QRegularExpression replace(QStringLiteral("(\\w*)\\.replace(?=\\s*\\()"));
+        for (int at = t.indexOf(replace); at >= 0; at = t.indexOf(replace, at + 1)) {
+            const QRegularExpressionMatch m = replace.match(t, at);
+            if (!knownNames.contains(m.captured(1))) t[m.capturedEnd() - 7] = QLatin1Char('R');
+            at = m.capturedEnd();
+        }
+    }
     int counter = 0;
     convertForeach(t, language, counter);
     if (language == QLatin1String("cpp")) {
@@ -740,7 +752,72 @@ struct VbaState {
     int counter = 0;
     QStringList warnings;
     QStringList errors;
+    // On Error GoTo Failed ... Failed: (labels in lower case)
+    QHash<QString, QSet<QString> > labels;   // Sub/Function (lower case) -> labels in it
+    QString procedure;            // the Sub/Function being translated (lower case)
+    QString guard;                // label of the open "try {"
+    QSet<QString> handlers;       // labels used by On Error GoTo in this procedure
+    bool inHandler = false;
+    bool resumeNext = false;      // On Error Resume Next
 };
+
+// "On Error GoTo Failed" opens a try block that ends at On Error GoTo 0 or at the label; the lines
+// after the label become a function inside the procedure, so every line stays where it is.
+QString vbaEndGuard(VbaState &st)
+{
+    if (st.guard.isEmpty()) return QString();
+    const QString out = QStringLiteral("} catch (__e) { return __on_%1(__e); } ").arg(st.guard);
+    st.guard.clear();
+    return out;
+}
+QString vbaOnError(const QString &what, VbaState &st)
+{
+    static const QRegularExpression target(QStringLiteral("^\\s*GoTo\\s+(-?\\w+)\\s*$"), QRegularExpression::CaseInsensitiveOption);
+    const bool top = st.blocks.size() == 1;
+    QRegularExpressionMatch m = target.match(what);
+    if (!m.hasMatch()) {
+        if (what.contains(QLatin1String("Resume"), Qt::CaseInsensitive)) {
+            const QString end = top ? vbaEndGuard(st) : QString();
+            st.resumeNext = true;
+            return end + QStringLiteral("Err.Clear();");
+        }
+        st.errors << QStringLiteral("On Error GoTo <label>, On Error GoTo 0 or On Error Resume Next is expected");
+        return QString();
+    }
+    const QString label = m.captured(1).toLower();
+    if (label == QLatin1String("0") || label == QLatin1String("-1")) {
+        st.resumeNext = false;
+        if (!top && !st.guard.isEmpty()) {
+            st.warnings << QStringLiteral("'On Error GoTo 0' inside a block has no effect; write it at the level of the Sub.");
+            return QStringLiteral("// On Error GoTo 0");
+        }
+        return top && !st.guard.isEmpty() ? vbaEndGuard(st).trimmed() : QStringLiteral("// On Error GoTo 0");
+    }
+    if (!st.labels.value(st.procedure).contains(label)) {
+        st.errors << QStringLiteral("the label '%1:' of On Error GoTo is not in this procedure").arg(m.captured(1));
+        return QString();
+    }
+    if (!top || st.inHandler) {
+        st.warnings << QStringLiteral("'On Error GoTo %1' works only at the level of the Sub, not inside a block or an error handler.").arg(m.captured(1));
+        return QStringLiteral("// On Error GoTo ") + m.captured(1);
+    }
+    st.resumeNext = false;
+    st.handlers.insert(label);
+    const QString out = vbaEndGuard(st) + QStringLiteral("try {");
+    st.guard = label;
+    return out;
+}
+QString vbaLabel(const QString &name, VbaState &st)
+{
+    const QString label = name.toLower();
+    if (!st.handlers.contains(label) || st.blocks.size() != 1) return QStringLiteral("// label ") + name + ':';
+    QString out = vbaEndGuard(st);
+    out += QStringLiteral("return __on_%1(null); ").arg(label);
+    if (st.inHandler) out += QStringLiteral("} ");
+    st.inHandler = true;
+    st.resumeNext = false;
+    return out + QStringLiteral("function __on_%1(__err) { Err.Caught(__err);").arg(label);
+}
 
 const QStringList &vbaBuiltins()
 {
@@ -756,7 +833,7 @@ const QStringList &vbaBuiltins()
           << "FormatPercent" << "FormatDateTime" << "MonthName" << "WeekdayName" << "Environ" << "Beep" << "LenB"
           << "vbCrLf" << "vbNewLine" << "vbTab" << "vbLf" << "vbCr" << "vbNullString" << "vbYes" << "vbNo" << "vbOK" << "vbCancel"
           << "vbYesNo" << "vbYesNoCancel" << "vbOKCancel" << "vbOKOnly" << "vbInformation" << "vbExclamation" << "vbCritical"
-          << "vbQuestion" << "vbBinaryCompare" << "vbTextCompare" << "print";
+          << "vbQuestion" << "vbBinaryCompare" << "vbTextCompare" << "print" << "Err" << "vbObjectError";
     }
     return b;
 }
@@ -822,8 +899,8 @@ QString vbaIndexing(const QString &e, const VbaState &st)
         }
         from = m.capturedStart() + 1;
     }
-    // chained default-member access: x[1]("Name") -> x[1]["Name"]
-    static const QRegularExpression chain(QStringLiteral("\\]\\s*\\("));
+    // chained default-member access: x[1]("Name") -> x[1]["Name"], Split(a, ",")(0) -> Split(a, ",")[0]
+    static const QRegularExpression chain(QStringLiteral("[\\])]\\s*\\("));
     from = 0;
     for (;;) {
         QRegularExpressionMatch m = chain.match(s, from);
@@ -852,6 +929,24 @@ QString vbaOperators(QString s, VbaState &st, bool comparison)
     }
     static const QRegularExpression me(QStringLiteral("\\bMe\\s*\\."), QRegularExpression::CaseInsensitiveOption);
     s.replace(me, QString());
+    // Not a = b  is  Not (a = b)
+    static const QRegularExpression notWord(QStringLiteral("(?<![\\w.])Not\\s+(?!\\()"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression compares(QStringLiteral("[=<>]|\\bIs\\b|\\bLike\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression joins(QStringLiteral("^(And|Or|Xor|AndAlso|OrElse)\\b"), QRegularExpression::CaseInsensitiveOption);
+    for (int at = s.lastIndexOf(notWord); at >= 0; at = at > 0 ? s.lastIndexOf(notWord, at - 1) : -1) {
+        const int start = at + notWord.match(s, at).capturedLength();
+        int end = start, depth = 0;
+        for (; end < s.size(); ++end) {
+            const QChar c = s.at(end);
+            if (c == '(' || c == '[') ++depth;
+            else if (c == ')' || c == ']') { if (--depth < 0) break; }
+            else if (depth == 0 && (c == ',' || (s.at(end - 1).isSpace() && joins.match(s.mid(end, 8)).hasMatch()))) break;
+        }
+        QString operand = s.mid(start, end - start);
+        if (!compares.match(operand).hasMatch()) continue;
+        const QString space = operand.endsWith(' ') ? QStringLiteral(" ") : QString();
+        s.replace(start, end - start, '(' + operand.trimmed() + ')' + space);
+    }
     struct R { const char *re; const char *to; };
     const R rules[] = {
         {"\\bIs\\s+Nothing\\b", "== null"},
@@ -1093,7 +1188,17 @@ QString vbaCaseCondition(const QString &items, VbaState &st)
     return conds.join(QStringLiteral(" || "));
 }
 
+QString vbaPlainStatement(const QString &s, VbaState &st);
+
 QString vbaSimpleStatement(const QString &s, VbaState &st)
+{
+    const bool skip = st.resumeNext;
+    const QString js = vbaPlainStatement(s, st);
+    if (!skip || !st.resumeNext || js.isEmpty() || js.contains(QLatin1String("//")) || js.startsWith(QLatin1String("return")) || js.startsWith(QLatin1String("break"))) return js;
+    return QStringLiteral("try { %1 } catch (__e) { Err.Caught(__e); }").arg(js);
+}
+
+QString vbaPlainStatement(const QString &s, VbaState &st)
 {
     QString t = s.trimmed();
     if (t.isEmpty()) return QString();
@@ -1120,12 +1225,8 @@ QString vbaSimpleStatement(const QString &s, VbaState &st)
     if (exitLoop.match(t).hasMatch()) return QStringLiteral("break;");
     if (endRe.match(t).hasMatch()) return QStringLiteral("app.quit(); return;");
     if (stopRe.match(t).hasMatch()) return QStringLiteral("// Stop");
-    if (labelRe.match(t).hasMatch()) return QStringLiteral("// label ") + t;
-    if ((m = onError.match(t)).hasMatch()) {
-        if (!m.captured(1).contains(QLatin1String("Resume Next"), Qt::CaseInsensitive) && !m.captured(1).contains(QLatin1String("GoTo 0"), Qt::CaseInsensitive))
-            st.warnings << QStringLiteral("'On Error GoTo' is not supported; use structured error handling (errors are reported in the Output panel).");
-        return QStringLiteral("// On Error") + m.captured(1);
-    }
+    if (labelRe.match(t).hasMatch()) return vbaLabel(t.left(t.size() - 1), st);
+    if ((m = onError.match(t)).hasMatch()) return vbaOnError(m.captured(1), st);
     if (gotoRe.match(t).hasMatch()) {
         st.warnings << QStringLiteral("GoTo/GoSub/Resume are not supported: %1").arg(t);
         return QStringLiteral("// unsupported: ") + t;
@@ -1240,6 +1341,10 @@ QString vbaStatement(const QString &stmtIn, VbaState &st)
         bool isFunction = kind == QLatin1String("function") || kind.startsWith(QLatin1String("property get"));
         st.blocks << (isFunction ? QStringLiteral("function") : QStringLiteral("sub"));
         st.currentFunction = isFunction ? name : QString();
+        st.procedure = m.captured(2).toLower();
+        st.guard.clear();
+        st.handlers.clear();
+        st.inHandler = st.resumeNext = false;
         QString out = QStringLiteral("function %1(%2) {").arg(name, params.join(QStringLiteral(", "))) + defaults;
         if (isFunction) out += QStringLiteral(" var __r_%1;").arg(name);
         return out;
@@ -1247,6 +1352,9 @@ QString vbaStatement(const QString &stmtIn, VbaState &st)
     if (endSub.match(t).hasMatch()) {
         QString kind = st.blocks.isEmpty() ? QString() : st.blocks.takeLast();
         QString out = kind == QLatin1String("function") ? QStringLiteral("return __r_%1; }").arg(st.currentFunction) : QStringLiteral("}");
+        out.prepend(vbaEndGuard(st));
+        if (st.inHandler) out += QStringLiteral(" }");
+        st.inHandler = st.resumeNext = false;
         st.currentFunction.clear();
         return out;
     }
@@ -1359,8 +1467,13 @@ void vbaPrescan(const QStringList &lines, VbaState &st)
                                           QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression fnRe(QStringLiteral("^\\s*(?:(?:Public|Private|Friend)\\s+)?(?:Static\\s+)?Function\\s+(\\w+)"),
                                          QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression label(QStringLiteral("^\\s*([A-Za-z_]\\w*):\\s*(?:'.*)?$"));
+    QString procedure;
     foreach (const QString &l, lines) {
-        QRegularExpressionMatch m = subRe.match(l);
+        QRegularExpressionMatch m = label.match(l);
+        if (m.hasMatch()) { st.labels[procedure].insert(m.captured(1).toLower()); continue; }
+        m = subRe.match(l);
+        if (m.hasMatch()) procedure = m.captured(1).toLower();
         if (m.hasMatch()) {
             st.canon.insert(m.captured(1).toLower(), m.captured(1));
             if (fnRe.match(l).hasMatch()) st.functions.insert(m.captured(1).toLower());
@@ -1371,7 +1484,7 @@ void vbaPrescan(const QStringList &lines, VbaState &st)
 QString vbaCanonicalize(const QString &js, const VbaState &st, const QStringList &knownNames)
 {
     QHash<QString, QString> canon = st.canon;
-    foreach (const QString &b, vbaBuiltins()) canon.insert(b.toLower(), b);
+    foreach (const QString &b, vbaBuiltins()) if (!st.variables.contains(b.toLower())) canon.insert(b.toLower(), b);
     foreach (const QString &k, knownNames) canon.insert(k.toLower(), k);
     static const QRegularExpression ident(QStringLiteral("(?<![\\w.\\x{E000}-\\x{F8FF}])([A-Za-z_]\\w*)"));
     static const QSet<QString> jsWords = QSet<QString>() << "var" << "function" << "return" << "if" << "else" << "for" << "while" << "do"
@@ -1461,8 +1574,10 @@ Result fromVba(const QString &code, const QStringList &knownNames)
     if (!st.blocks.isEmpty())
         r.errors << QStringLiteral("Unclosed block(s) at end of module: %1").arg(st.blocks.join(QStringLiteral(", ")));
     QString js = outLines.join('\n');
-    js = vbaCanonicalize(js, st, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
-    js = fixKnownMembers(js, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
+    // Class_Initialize gives the module variables their first values
+    if (st.canon.contains(QStringLiteral("class_initialize"))) js += QStringLiteral("\n") + st.canon.value(QStringLiteral("class_initialize")) + QStringLiteral("();");
+    js = vbaCanonicalize(js, st, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth" << "qr"));
+    js = fixKnownMembers(js, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth" << "qr"));
     js = vbaRangeDefaultAssign(js);
     r.js = mk.restore(js);
     r.errors << st.errors;
@@ -1473,8 +1588,9 @@ Result fromVba(const QString &code, const QStringList &knownNames)
 Result toJavaScript(const QString &code, const QString &language, const QStringList &knownNames)
 {
     if (language == QLatin1String("vba")) return fromVba(code, knownNames);
+    if (language == QLatin1String("r")) return fromR(code, knownNames);
     if (language == QLatin1String("csharp") || language == QLatin1String("java") || language == QLatin1String("cpp"))
-        return fromCFamily(code, language, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
+        return fromCFamily(code, language, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth" << "qr"));
     Result r;
     r.js = code;
     return r;
@@ -1482,9 +1598,12 @@ Result toJavaScript(const QString &code, const QString &language, const QStringL
 
 QString prelude()
 {
-    QFile f(QStringLiteral(":/sgab/prelude.js"));
-    if (f.open(QIODevice::ReadOnly)) return QString::fromUtf8(f.readAll());
-    return QString();
+    QString js;
+    foreach (const QString &name, QStringList() << QStringLiteral(":/sgab/prelude.js") << QStringLiteral(":/sgab/rlang.js")) {
+        QFile f(name);
+        if (f.open(QIODevice::ReadOnly)) js += QString::fromUtf8(f.readAll()) + QLatin1Char('\n');
+    }
+    return js;
 }
 
 QString handlerKey(const QString &functionName)
