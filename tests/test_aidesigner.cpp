@@ -409,7 +409,7 @@ private slots:
                                             QJsonObject(), &m_db, m_project, 0, 0);
         AppSpec::Compiled c = AppSpec::compile(spec, &m_db, m_project);
         checkValid(c);
-        foreach (const QString &lang, QStringList() << "python" << "vba" << "csharp" << "java" << "cpp") {
+        foreach (const QString &lang, QStringList() << "python" << "vba" << "csharp" << "java" << "cpp" << "r") {
             CodeConverter::Result r = CodeConverter::convert(c.code, "javascript", lang, names(c.form), AppSpec::moduleName(c.form.name));
             QVERIFY2(r.ok, qPrintable(lang + ": " + r.error));
             QVERIFY2(!AppSpec::specFromCode(r.code).isEmpty(), qPrintable(lang + ": spec comment lost"));

@@ -389,7 +389,7 @@ private slots:
     void scripts_data()
     {
         QTest::addColumn<QString>("language");
-        foreach (const QString &l, QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp") QTest::newRow(qPrintable(l)) << l;
+        foreach (const QString &l, QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp" << "r") QTest::newRow(qPrintable(l)) << l;
     }
     void scripts()
     {

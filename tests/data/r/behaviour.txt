@@ -1,0 +1,62 @@
+[1] 3 1 2
+b c a 
+1 2 3 
+[1] 3
+a c 
+3 2 
+n-1 n-2 n-3 
+[1] 0.00 0.25 0.50 0.75 1.00
+[1] "002.2|t|7"
+[1] "name" "tags" "age" 
+[1] 2
+  region amount
+1      N   10.0
+2      S   20.0
+3      N   30.5
+4      E     NA
+[1] 10.0 30.5
+  region amount
+1      N   40.5
+2      S   20.0
+   E    N    S 
+  NA 40.5 20.0 
+[1] 2
+   Min. 1st Qu.  Median    Mean 3rd Qu.    Max.    NA's 
+  10.00   15.00   20.00   20.17   25.25   30.50       1 
+    region              amount     
+ Length:4           Min.   :10.00  
+ Class :character   1st Qu.:15.00  
+ Mode  :character   Median :20.00  
+                    Mean   :20.17  
+                    3rd Qu.:25.25  
+                    Max.   :30.50  
+                    NA's   :1      
+[1] 1 4 9
+[1]  1  3  6 10
+[1] 9
+[1] 12
+[1] "none"
+done
+[1] "broken"
+[1] "second"
+[1] "st_t_st_cs"
+[1] "1"  "22"
+[1] "01"
+[1] "01/02/2026"
+[1] "1,234,567.89"
+[1] 2
+[1] -3
+[1] 1
+[1] 3
+  k a     b
+1 1 p FALSE
+2 2 q  TRUE
+[1] TRUE
+[1] NA
+[1] TRUE
+c 
+3 
+  i sq
+1 1  1
+2 2  4
+[1] 2

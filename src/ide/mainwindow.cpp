@@ -1729,7 +1729,7 @@ void MainWindow::showQuickStart()
         "<li><b>Design the screen</b>: drag widgets from the <i>Widgets</i> panel onto the form. Move with the mouse or arrow keys, "
         "resize with the handles, align with the right-click menu. Set properties on the right: e.g. a <i>Data Grid</i>'s <code>bindTable</code>, "
         "a <i>KPI Card</i>'s <code>bindQuery</code> (<code>SELECT SUM(Amount) FROM Sales</code>), a <i>Chart</i>'s query.</li>"
-        "<li><b>Write code</b> in the code panel in JavaScript, Python, VBA, C#, Java or C++. Double-click a widget to create its "
+        "<li><b>Write code</b> in the code panel in JavaScript, Python, VBA, C#, Java, C++ or R. Double-click a widget to create its "
         "event handler; use <i>Code blocks</i> for ready-made Excel, database, chart and report code.</li>"
         "<li><b>Run</b> (F5). Widgets stay synchronized with the database: editing a grid updates bound text boxes, KPI cards and charts. "
         "Use <i>Check</i> to find script errors, and the <i>Immediate</i> window to try code.</li>"
@@ -1775,16 +1775,18 @@ void MainWindow::showReference()
         "<h2>Languages</h2><table><tr><th>Language</th><th>How it runs</th></tr>"
         "<tr><td>JavaScript</td><td>Natively (ECMAScript 5 on Qt 5.7, newer syntax on newer Qt).</td></tr>"
         "<tr><td>Python</td><td>Local Python 3 interpreter, any installed package can be imported.</td></tr>"
-        "<tr><td>VBA</td><td>Translated: Sub/Function, Dim, If/ElseIf, For/For Each/Do/While, Select Case, With, MsgBox, Format, string functions, Collection, Dictionary.</td></tr>"
+        "<tr><td>VBA</td><td>Translated: Sub/Function, Dim, If/ElseIf, For/For Each/Do/While, Select Case, With, MsgBox, Format, string functions, Collection, Dictionary, On Error GoTo / Resume Next.</td></tr>"
         "<tr><td>C#, Java, C++</td><td>Translated scripting subset: methods/functions, variables, loops, switch, try/catch, List/Dictionary/ArrayList/HashMap/vector/map, "
-        "Console/System.out/cout. User-defined classes, generics/templates and pointers are not supported.</td></tr></table>"));
+        "Console/System.out/cout. User-defined classes, generics/templates and pointers are not supported.</td></tr>"
+        "<tr><td>R</td><td>Translated, no R installation needed: functions, vectors, lists, data frames, sapply/lapply/tapply/aggregate/merge, paste/sprintf/regular expressions, dates, statistics, tryCatch. "
+        "Members with $: <code>db$query(sql)</code>, <code>lblTotal$text &lt;- \"...\"</code>. Packages (library), plots and matrices are not supported.</td></tr></table>"));
 }
 
 void MainWindow::about()
 {
     QMessageBox::about(this, tr("About Super GUI App Builder"),
                        tr("<h3>Super GUI App Builder %1</h3><p>Design apps that manage Excel data through SQLite, script them in "
-                          "JavaScript, Python, VBA, C#, Java or C++, analyze and report, and export stand-alone executables. Works fully offline.</p>"
+                          "JavaScript, Python, VBA, C#, Java, C++ or R, analyze and report, and export stand-alone executables. Works fully offline.</p>"
 #ifdef SGAB_NO_LLM
                           "<p><b>No-LLM edition:</b> the AI data assistant is a built-in analysis engine (statistics, rules, pattern matching); "
                           "no language model is used or needed.</p>"
