@@ -782,7 +782,10 @@
           "h": 220,
           "props": {
             "bindQuery": "SELECT Task, Project, Status, Due, Hours_Planned AS Planned, Hours_Spent AS Spent, Person FROM Tasks WHERE Status <> 'Done' ORDER BY Due",
-            "editable": false
+            "editable": false,
+            "showTotals": true,
+            "columnSettings": "Status | type=badge | width=76\nDue | format=d mmm yyyy | width=100\nPlanned | total=sum | width=76\nSpent | total=sum | width=70",
+            "conditionalFormats": "Planned : bar #93C5FD"
           }
         },
         {
