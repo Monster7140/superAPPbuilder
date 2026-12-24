@@ -58,7 +58,7 @@ def main():
     for w in dash["widgets"]:
         if w["name"] in xs:
             w["x"] = xs[w["name"]]
-    dash["widgets"].append(widget("UserMenu", "userMenu", 878, 9, 294, 46, showRole=True, showChangePassword=True,
+    dash["widgets"].append(widget("UserMenu", "userMenu", 886, 9, 286, 46, showRole=True, showChangePassword=True,
                                   accent="#2F6BED"))
 
     login = {"name": "Login", "title": "Sign in", "width": 1180, "height": 760, "background": "#EEF2F7", "widgets": [
@@ -78,7 +78,7 @@ def main():
     users = {"name": "Users", "title": "Users", "width": 1180, "height": 760, "background": "#F4F6FA", "roles": "admin", "widgets": [
         widget("Panel", "pnlUsersHeader", 0, 0, 1180, 64, frame="flat", radius=0, background="#0F766E"),
         widget("Label", "lblUsersTitle", 24, 12, 600, 40, text="Users and sign-in", fontSize=16, bold=True, textColor="#FFFFFF"),
-        widget("UserMenu", "userMenuUsers", 878, 9, 294, 46),
+        widget("UserMenu", "userMenuUsers", 886, 9, 286, 46),
         widget("Label", "lblUsersHint", 24, 80, 1132, 24,
                text="Only administrators see this form. Add people, reset passwords, change roles (admin, user, viewer), "
                     "disable or unlock accounts. Roles decide which forms each person can open.",

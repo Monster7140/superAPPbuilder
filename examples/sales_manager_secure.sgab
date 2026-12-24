@@ -17,7 +17,7 @@
             "background": "#EEF2F7",
             "widgets": [
                 {
-                    "id": "8c734c89cfd0",
+                    "id": "2c1bf8e6643b",
                     "type": "Icon",
                     "name": "icoBrand",
                     "x": 506,
@@ -31,7 +31,7 @@
                     }
                 },
                 {
-                    "id": "d517abeb27d4",
+                    "id": "3944c63065ed",
                     "type": "Label",
                     "name": "lblBrand",
                     "x": 552,
@@ -46,7 +46,7 @@
                     }
                 },
                 {
-                    "id": "ce573905f629",
+                    "id": "b56586467efc",
                     "type": "LoginPanel",
                     "name": "loginPanel",
                     "x": 400,
@@ -66,7 +66,7 @@
                     }
                 },
                 {
-                    "id": "50c90bfb3c9b",
+                    "id": "1afdaee29ec9",
                     "type": "Label",
                     "name": "lblDemo",
                     "x": 330,
@@ -81,7 +81,7 @@
                     }
                 },
                 {
-                    "id": "5ca7b5267290",
+                    "id": "2baeac490ec6",
                     "type": "Label",
                     "name": "lblSecure",
                     "x": 330,
@@ -383,12 +383,12 @@
                     "props": {}
                 },
                 {
-                    "id": "7c656d8c4636",
+                    "id": "feb8f6c7c427",
                     "type": "UserMenu",
                     "name": "userMenu",
-                    "x": 878,
+                    "x": 886,
                     "y": 9,
-                    "w": 294,
+                    "w": 286,
                     "h": 46,
                     "props": {
                         "showRole": true,
@@ -1345,7 +1345,7 @@
             "roles": "admin",
             "widgets": [
                 {
-                    "id": "a1870ac38012",
+                    "id": "cd21c08b791a",
                     "type": "Panel",
                     "name": "pnlUsersHeader",
                     "x": 0,
@@ -1359,7 +1359,7 @@
                     }
                 },
                 {
-                    "id": "a0c06a92f11d",
+                    "id": "8806cd223013",
                     "type": "Label",
                     "name": "lblUsersTitle",
                     "x": 24,
@@ -1374,17 +1374,17 @@
                     }
                 },
                 {
-                    "id": "4c6d19c3b1fd",
+                    "id": "077941dbe933",
                     "type": "UserMenu",
                     "name": "userMenuUsers",
-                    "x": 878,
+                    "x": 886,
                     "y": 9,
-                    "w": 294,
+                    "w": 286,
                     "h": 46,
                     "props": {}
                 },
                 {
-                    "id": "167c15d68a2b",
+                    "id": "68877a88566b",
                     "type": "Label",
                     "name": "lblUsersHint",
                     "x": 24,
@@ -1398,7 +1398,7 @@
                     }
                 },
                 {
-                    "id": "9c374e9bc4f5",
+                    "id": "ce2a44141495",
                     "type": "UserManager",
                     "name": "userManager",
                     "x": 24,
