@@ -7,8 +7,10 @@
 #include "widgetpalette.h"
 
 #include <algorithm>
+#include <cmath>
 #include <QApplication>
 #include <QClipboard>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QKeyEvent>
@@ -17,9 +19,11 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyleOption>
+#include <QToolButton>
 
 static const char *kClipMime = "application/x-sgab-widgets";
 static const int kMargin = 24;
+static const int kGuideSnap = 6;      // how close an edge must come to a guide to stick to it
 
 static bool isContainer(const QString &type)
 {
@@ -50,6 +54,7 @@ protected:
     void mousePressEvent(QMouseEvent *e) override;
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
+    void leaveEvent(QEvent *) override { m_c->clearCursor(); }
 private:
     DesignerCanvas *m_c;
 };
@@ -78,7 +83,9 @@ protected:
         }
     }
     void mousePressEvent(QMouseEvent *e) override { m_c->surfacePress(e); }
-    void mouseMoveEvent(QMouseEvent *e) override { m_c->surfaceMove(e); }
+    void mouseMoveEvent(QMouseEvent *e) override { m_c->trackCursor(e->pos()); m_c->surfaceMove(e); }
+    void leaveEvent(QEvent *) override { m_c->clearCursor(); }
+    void dragLeaveEvent(QDragLeaveEvent *) override { m_c->clearCursor(); }
     void mouseReleaseEvent(QMouseEvent *e) override { m_c->surfaceRelease(e); }
     void mouseDoubleClickEvent(QMouseEvent *e) override { m_c->surfaceDoubleClick(e); }
     void contextMenuEvent(QContextMenuEvent *e) override { m_c->contextMenu(e->pos(), e->globalPos()); }
@@ -88,6 +95,7 @@ protected:
     }
     void dragMoveEvent(QDragMoveEvent *e) override
     {
+        m_c->trackCursor(e->pos());
         if (e->mimeData()->hasFormat(QStringLiteral(SGAB_WIDGET_MIME))) e->acceptProposedAction();
     }
     void dropEvent(QDropEvent *e) override
@@ -125,6 +133,7 @@ protected:
             }
         }
         const QColor accent = Theme::color(QStringLiteral("accent"));
+        if (m_c->m_rulers) paintGuides(p);
         p.setRenderHint(QPainter::Antialiasing);
         for (int i = 0; i < m_c->m_selection.size(); ++i) {
             int idx = f->indexOf(m_c->m_selection.at(i));
@@ -141,7 +150,9 @@ protected:
                 p.drawRoundedRect(QRectF(hr).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2);
             }
             if (i == 0) {
-                QString tag = QStringLiteral("%1  %2,%3  %4x%5").arg(it.name).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+                QString tag = QStringLiteral("%1  %2,%3  %4x%5")
+                                  .arg(it.name, m_c->lengthText(r.x()), m_c->lengthText(r.y()), m_c->lengthText(r.width()), m_c->lengthText(r.height()));
+                if (m_c->m_unit != RulerUnit::Pixels) tag += ' ' + RulerUnit::symbol(m_c->m_unit);
                 QFont fnt = font();
                 fnt.setPointSizeF(qMax(7.0, fnt.pointSizeF() - 1));
                 p.setFont(fnt);
@@ -161,8 +172,55 @@ protected:
             p.setBrush(QColor(0x2F, 0x6B, 0xED, 30));
             p.drawRect(m_c->m_rubber.normalized());
         }
+        if (!m_c->m_measure.isNull()) paintMeasure(p);
     }
 private:
+    // a label that stays inside the form
+    void paintTag(QPainter &p, const QPoint &at, const QString &text, const QColor &color)
+    {
+        const QFontMetrics fm(p.font());
+        QRect r(at, QSize(fm.boundingRect(text).width() + 14, fm.height() + 4));
+        r.moveLeft(qMax(0, qMin(r.left(), width() - r.width())));
+        r.moveTop(qMax(0, qMin(r.top(), height() - r.height())));
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(r), 4, 4);
+        p.setPen(Qt::white);
+        p.drawText(r, Qt::AlignCenter, text);
+    }
+    void paintGuides(QPainter &p)
+    {
+        const QColor color = DesignerCanvas::guideColor();
+        foreach (int x, m_c->guides(Qt::Horizontal)) p.fillRect(x, 0, 1, height(), color);
+        foreach (int y, m_c->guides(Qt::Vertical)) p.fillRect(0, y, width(), 1, color);
+        if (m_c->m_mode != DesignerCanvas::GuideDrag || m_c->m_guideIndex < 0) return;
+        const bool vertical = m_c->m_guideRuler == Qt::Horizontal;
+        const int g = m_c->guides(m_c->m_guideRuler).value(m_c->m_guideIndex);
+        paintTag(p, vertical ? QPoint(g + 6, m_c->m_cursor.y() + 12) : QPoint(m_c->m_cursor.x() + 12, g + 6),
+                 QStringLiteral("%1 %2 %3").arg(vertical ? QStringLiteral("X") : QStringLiteral("Y"), m_c->lengthText(g),
+                                                RulerUnit::symbol(m_c->m_unit)), color);
+    }
+    void paintMeasure(QPainter &p)
+    {
+        const QLineF l = m_c->m_measure;
+        const QColor color = Theme::lightColor(QStringLiteral("danger"));
+        const double w = qAbs(l.dx()), h = qAbs(l.dy());
+        // the two sides of the triangle: horizontal and vertical distance
+        p.setPen(QPen(color, 1, Qt::DashLine));
+        p.drawLine(l.p1(), QPointF(l.x2(), l.y1()));
+        p.drawLine(QPointF(l.x2(), l.y1()), l.p2());
+        p.setPen(QPen(color, 1.6));
+        p.drawLine(l);
+        p.setBrush(QColor(Qt::white));
+        p.drawEllipse(l.p1(), 3, 3);
+        p.drawEllipse(l.p2(), 3, 3);
+        const RulerUnit::Unit unit = m_c->m_unit;
+        const QString diagonal = QString::number(RulerUnit::fromPixels(l.length(), unit), 'f', qMax(1, RulerUnit::decimals(unit)));
+        const QString angle = QString::number(std::atan2(h, w) * 180.0 / 3.14159265358979, 'f', 1) + QChar(0xB0);
+        paintTag(p, QPoint(int(l.x2()) + 10, int(l.y2()) + 10),
+                 DesignerCanvas::tr("Width %1   Height %2   Diagonal %3 %4   %5")
+                     .arg(m_c->lengthText(w), m_c->lengthText(h), diagonal, RulerUnit::symbol(unit), angle), color);
+    }
     DesignerCanvas *m_c;
 };
 
@@ -194,7 +252,8 @@ void DesignerPage::paintEvent(QPaintEvent *)
         bf.setBold(true);
         QFontMetrics bfm(bf), fm(font());
         const QString name = f->title.isEmpty() || f->title == f->name ? f->name : QStringLiteral("%1  ·  %2").arg(f->name, f->title);
-        const QString size = QStringLiteral("%1 × %2").arg(f->width).arg(f->height);
+        QString size = QStringLiteral("%1 × %2").arg(m_c->lengthText(f->width), m_c->lengthText(f->height));
+        if (m_c->m_unit != RulerUnit::Pixels) size += ' ' + RulerUnit::symbol(m_c->m_unit);
         int w = bfm.boundingRect(name).width() + fm.boundingRect(size).width() + 34;
         QRectF chip(s.left(), 3, w, kMargin - 7);
         p.setBrush(Theme::color(QStringLiteral("surface")));
@@ -227,6 +286,7 @@ void DesignerPage::mousePressEvent(QMouseEvent *e)
 
 void DesignerPage::mouseMoveEvent(QMouseEvent *e)
 {
+    m_c->trackCursor(e->pos() - m_c->m_surface->pos());
     if (m_c->m_mode == DesignerCanvas::FormResize) {
         FormModel *f = m_c->form();
         if (!f) return;
@@ -262,6 +322,21 @@ DesignerCanvas::DesignerCanvas(Project *project, const QString &formName, Databa
     m_surface->move(kMargin, kMargin);
     m_overlay = new SelectionOverlay(this, m_surface);
     setWidget(m_page);
+    m_rulerTop = new DesignerRuler(Qt::Horizontal, this);
+    m_rulerLeft = new DesignerRuler(Qt::Vertical, this);
+    m_rulerCorner = new QToolButton(this);
+    m_rulerCorner->setObjectName(QStringLiteral("rulerCorner"));
+    m_rulerCorner->setFocusPolicy(Qt::NoFocus);
+    m_rulerCorner->setText(RulerUnit::symbol(m_unit));
+    m_rulerCorner->setToolTip(tr("Ruler units, guides and measuring"));
+    m_rulerCorner->setStyleSheet(QStringLiteral("QToolButton { padding: 0; margin: 0; border: none; font-size: 10px; }"));
+    connect(m_rulerCorner, &QToolButton::clicked, this, [this]() {
+        QMenu menu(this);
+        fillRulerMenu(&menu);
+        menu.exec(m_rulerCorner->mapToGlobal(QPoint(0, m_rulerCorner->height())));
+    });
+    connect(Theme::instance(), &Theme::changed, this, [this]() { updateRulers(); });
+    layoutRulers();
     if (m_db) m_binder = new DataBinder(m_db, true, this);
     rebuild();
 }
@@ -344,6 +419,7 @@ void DesignerCanvas::syncGeometry()
     m_page->update();
     m_surface->update();
     m_overlay->update();
+    updateRulers();
 }
 
 void DesignerCanvas::restack()
@@ -368,6 +444,7 @@ void DesignerCanvas::setSelection(const QStringList &ids)
     if (ids == m_selection) return;
     m_selection = ids;
     m_overlay->update();
+    updateRulers();
     if (!ids.isEmpty()) {
         FormModel *f = form();
         int idx = f ? f->indexOf(ids.first()) : -1;
@@ -445,6 +522,7 @@ void DesignerCanvas::setItemGeometry(WidgetItem *item, const QRect &r)
 {
     item->geometry = r;
     if (QWidget *w = m_previews.value(item->id)) w->setGeometry(r);
+    updateRulers();
 }
 
 void DesignerCanvas::surfacePress(QMouseEvent *e)
@@ -454,6 +532,14 @@ void DesignerCanvas::surfacePress(QMouseEvent *e)
     if (!f) return;
     m_pressPos = e->pos();
     m_dirty = false;
+    if (m_measuring && e->button() == Qt::LeftButton) {
+        m_mode = Measuring;
+        const QPoint start = measurePoint(e->pos(), e->modifiers() & ~Qt::ShiftModifier);
+        m_measure = QLineF(start, start);
+        m_overlay->update();
+        updateRulers();
+        return;
+    }
     if (e->button() == Qt::RightButton) {
         WidgetItem *it = itemAt(e->pos());
         if (it && !m_selection.contains(it->id)) setSelection(QStringList() << it->id);
@@ -500,6 +586,13 @@ void DesignerCanvas::surfacePress(QMouseEvent *e)
         }
         return;
     }
+    // a guide can be picked up wherever no widget lies on it
+    if (m_rulers) {
+        foreach (Qt::Orientation o, QList<Qt::Orientation>() << Qt::Horizontal << Qt::Vertical) {
+            const int g = guideAt(o, o == Qt::Horizontal ? e->pos().x() : e->pos().y(), 3);
+            if (g >= 0) { beginGuideDrag(o, g); return; }
+        }
+    }
     m_mode = Rubber;
     m_rubber = QRect(e->pos(), QSize(1, 1));
     m_rubberBase = ctrl ? m_selection : QStringList();
@@ -510,12 +603,22 @@ void DesignerCanvas::surfaceMove(QMouseEvent *e)
 {
     FormModel *f = form();
     if (!f) return;
+    if (m_mode == GuideDrag) { dragGuide(e->pos(), e->modifiers()); return; }
+    if (m_mode == Measuring) {
+        m_measure.setP2(measurePoint(e->pos(), e->modifiers()));
+        m_overlay->update();
+        updateRulers();
+        return;
+    }
+    if (m_mode == None && m_measuring) { m_surface->setCursor(Qt::CrossCursor); return; }
     if (m_mode == None) {
         int h = m_selection.size() == 1 ? handleAt(e->pos()) : -1;
         static const Qt::CursorShape shapes[8] = { Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor,
                                                     Qt::SizeFDiagCursor, Qt::SizeVerCursor, Qt::SizeBDiagCursor, Qt::SizeHorCursor };
         if (h >= 0) m_surface->setCursor(shapes[h]);
         else if (itemAt(e->pos())) m_surface->setCursor(Qt::SizeAllCursor);
+        else if (m_rulers && guideAt(Qt::Horizontal, e->pos().x(), 3) >= 0) m_surface->setCursor(Qt::SplitHCursor);
+        else if (m_rulers && guideAt(Qt::Vertical, e->pos().y(), 3) >= 0) m_surface->setCursor(Qt::SplitVCursor);
         else m_surface->setCursor(Qt::ArrowCursor);
         return;
     }
@@ -527,6 +630,13 @@ void DesignerCanvas::surfaceMove(QMouseEvent *e)
         QRect pg = m_startGeom.value(primary->id);
         int nx = (e->modifiers() & Qt::AltModifier) ? pg.x() + d.x() : snap(pg.x() + d.x());
         int ny = (e->modifiers() & Qt::AltModifier) ? pg.y() + d.y() : snap(pg.y() + d.y());
+        if (!(e->modifiers() & Qt::AltModifier)) {
+            // the left, center or right (top, middle, bottom) of the widget sticks to a guide
+            const QRect raw = pg.translated(d);
+            int off = 0;
+            if (guideOffset(Qt::Horizontal, QList<int>() << raw.x() << raw.x() + raw.width() << raw.x() + raw.width() / 2, &off)) nx = raw.x() + off;
+            if (guideOffset(Qt::Vertical, QList<int>() << raw.y() << raw.y() + raw.height() << raw.y() + raw.height() / 2, &off)) ny = raw.y() + off;
+        }
         int dx = nx - pg.x(), dy = ny - pg.y();
         for (QHash<QString, QRect>::const_iterator it = m_startGeom.constBegin(); it != m_startGeom.constEnd(); ++it)
             if (WidgetItem *w = f->find(it.key())) setItemGeometry(w, it.value().translated(dx, dy));
@@ -537,11 +647,12 @@ void DesignerCanvas::surfaceMove(QMouseEvent *e)
         QRect r = m_startGeom.value(it->id);
         int l = r.left(), t = r.top(), rr = r.left() + r.width(), b = r.top() + r.height();
         const bool free = e->modifiers() & Qt::AltModifier;
-        auto S = [&](int v) { return free ? v : snap(v); };
-        if (m_handle == 0 || m_handle == 6 || m_handle == 7) l = S(r.left() + d.x());
-        if (m_handle == 2 || m_handle == 3 || m_handle == 4) rr = S(r.left() + r.width() + d.x());
-        if (m_handle == 0 || m_handle == 1 || m_handle == 2) t = S(r.top() + d.y());
-        if (m_handle == 4 || m_handle == 5 || m_handle == 6) b = S(r.top() + r.height() + d.y());
+        auto SX = [&](int v) { return free ? v : snapEdge(Qt::Horizontal, v); };
+        auto SY = [&](int v) { return free ? v : snapEdge(Qt::Vertical, v); };
+        if (m_handle == 0 || m_handle == 6 || m_handle == 7) l = SX(r.left() + d.x());
+        if (m_handle == 2 || m_handle == 3 || m_handle == 4) rr = SX(r.left() + r.width() + d.x());
+        if (m_handle == 0 || m_handle == 1 || m_handle == 2) t = SY(r.top() + d.y());
+        if (m_handle == 4 || m_handle == 5 || m_handle == 6) b = SY(r.top() + r.height() + d.y());
         const int minSize = 8;
         if (rr - l < minSize) { if (m_handle == 0 || m_handle == 6 || m_handle == 7) l = rr - minSize; else rr = l + minSize; }
         if (b - t < minSize) { if (m_handle <= 2) t = b - minSize; else b = t + minSize; }
@@ -553,6 +664,7 @@ void DesignerCanvas::surfaceMove(QMouseEvent *e)
         foreach (const WidgetItem &it, f->widgets)
             if (m_rubber.intersects(it.geometry) && !sel.contains(it.id)) sel << it.id;
         m_selection = sel;
+        updateRulers();
         emit selectionChanged();
     }
     m_overlay->update();
@@ -561,8 +673,10 @@ void DesignerCanvas::surfaceMove(QMouseEvent *e)
 
 void DesignerCanvas::surfaceRelease(QMouseEvent *)
 {
+    if (m_mode == GuideDrag) { endGuideDrag(); return; }
     Mode m = m_mode;
     m_mode = None;
+    if (m == Measuring && m_measure.p1() == m_measure.p2()) { m_measure = QLineF(); updateRulers(); }
     m_overlay->update();
     if ((m == Moving || m == Resizing) && m_dirty) {
         m_dirty = false;
@@ -572,6 +686,7 @@ void DesignerCanvas::surfaceRelease(QMouseEvent *)
 
 void DesignerCanvas::surfaceDoubleClick(QMouseEvent *e)
 {
+    if (m_measuring) return;
     WidgetItem *it = itemAt(e->pos());
     if (!it) {
         FormModel *f = form();
@@ -630,6 +745,7 @@ void DesignerCanvas::deleteSelection()
     }
     m_selection.clear();
     m_overlay->update();
+    updateRulers();
     emit selectionChanged();
     emit changed();
 }
@@ -793,7 +909,11 @@ void DesignerCanvas::keyPressEvent(QKeyEvent *e)
     case Qt::Key_Up: nudge(0, -step, resize); return;
     case Qt::Key_Down: nudge(0, step, resize); return;
     case Qt::Key_Delete: case Qt::Key_Backspace: deleteSelection(); return;
-    case Qt::Key_Escape: setSelection(QStringList()); return;
+    case Qt::Key_Escape:
+        if (m_mode == GuideDrag) cancelGuideDrag();
+        else if (m_measuring) setMeasuring(false);
+        else setSelection(QStringList());
+        return;
     case Qt::Key_Return: case Qt::Key_Enter: {
         QList<WidgetItem *> sel = selectedItems();
         if (sel.size() == 1) {
@@ -855,6 +975,8 @@ void DesignerCanvas::contextMenu(const QPoint &surfacePos, const QPoint &globalP
     grid->setCheckable(true);
     grid->setChecked(m_grid);
     connect(grid, &QAction::toggled, this, &DesignerCanvas::setGridVisible);
+    if (m_rulers) fillRulerMenu(menu.addMenu(tr("Rulers and guides")));
+    else connect(menu.addAction(tr("Show rulers")), &QAction::triggered, this, [this]() { setRulersVisible(true); });
     menu.exec(globalPos);
 }
 
@@ -870,4 +992,349 @@ QImage DesignerCanvas::grabForm()
     m_grid = g;
     m_selection = sel;
     return img;
+}
+
+// ---------------------------------------------------------------- rulers, guides, measuring
+
+void DesignerCanvas::layoutRulers()
+{
+    const int t = m_rulers ? int(DesignerRuler::Thickness) : 0;
+    setViewportMargins(t, t, 0, 0);
+    m_rulerTop->setVisible(m_rulers);
+    m_rulerLeft->setVisible(m_rulers);
+    m_rulerCorner->setVisible(m_rulers);
+    m_rulerCorner->setGeometry(0, 0, t, t);
+    m_rulerTop->setGeometry(t, 0, qMax(0, width() - t), t);
+    m_rulerLeft->setGeometry(0, t, t, qMax(0, height() - t));
+    updateRulers();
+}
+
+void DesignerCanvas::updateRulers()
+{
+    if (!m_rulers) return;
+    m_rulerTop->update();
+    m_rulerLeft->update();
+}
+
+void DesignerCanvas::resizeEvent(QResizeEvent *e)
+{
+    QScrollArea::resizeEvent(e);
+    layoutRulers();
+}
+
+void DesignerCanvas::scrollContentsBy(int dx, int dy)
+{
+    QScrollArea::scrollContentsBy(dx, dy);
+    updateRulers();
+}
+
+void DesignerCanvas::setRulersVisible(bool v)
+{
+    if (v == m_rulers) return;
+    m_rulers = v;
+    layoutRulers();
+    m_overlay->update();
+    emit rulersVisibleChanged(v);
+}
+
+void DesignerCanvas::setRulerUnit(RulerUnit::Unit u)
+{
+    if (u == m_unit) return;
+    m_unit = u;
+    m_rulerCorner->setText(RulerUnit::symbol(u));
+    m_page->update();
+    m_overlay->update();
+    updateRulers();
+    emit rulerUnitChanged(int(u));
+}
+
+void DesignerCanvas::setSnapToGuides(bool v)
+{
+    if (v == m_snapGuides) return;
+    m_snapGuides = v;
+    emit snapToGuidesChanged(v);
+}
+
+void DesignerCanvas::setMeasuring(bool v)
+{
+    if (v == m_measuring) return;
+    m_measuring = v;
+    m_measure = QLineF();
+    if (m_mode == Measuring) m_mode = None;
+    m_surface->setCursor(v ? Qt::CrossCursor : Qt::ArrowCursor);
+    m_overlay->update();
+    updateRulers();
+    emit measuringChanged(v);
+}
+
+QString DesignerCanvas::lengthText(double px) const
+{
+    return RulerUnit::number(px, m_unit);
+}
+
+QPoint DesignerCanvas::toSurface(const QWidget *from, const QPoint &pos) const
+{
+    return m_surface->mapFromGlobal(from->mapToGlobal(pos));
+}
+
+int DesignerCanvas::rulerOrigin(Qt::Orientation ruler) const
+{
+    // the viewport and the ruler start at the same place
+    const QPoint o = m_surface->mapTo(viewport(), QPoint(0, 0));
+    return ruler == Qt::Horizontal ? o.x() : o.y();
+}
+
+bool DesignerCanvas::rulerSpan(Qt::Orientation ruler, int *from, int *to) const
+{
+    QRect r;
+    if (m_measuring) {
+        if (m_measure.isNull()) return false;
+        const QPoint a = m_measure.p1().toPoint(), b = m_measure.p2().toPoint();
+        r = QRect(qMin(a.x(), b.x()), qMin(a.y(), b.y()), qAbs(a.x() - b.x()), qAbs(a.y() - b.y()));
+    } else {
+        foreach (WidgetItem *it, selectedItems()) r = r.united(it->geometry);
+        if (r.isEmpty()) return false;
+    }
+    *from = ruler == Qt::Horizontal ? r.x() : r.y();
+    *to = *from + (ruler == Qt::Horizontal ? r.width() : r.height());
+    return true;
+}
+
+bool DesignerCanvas::rulerCursor(Qt::Orientation ruler, int *pos) const
+{
+    *pos = ruler == Qt::Horizontal ? m_cursor.x() : m_cursor.y();
+    return m_hasCursor;
+}
+
+void DesignerCanvas::trackCursor(const QPoint &surfacePos)
+{
+    m_cursor = surfacePos;
+    m_hasCursor = true;
+    updateRulers();
+}
+
+void DesignerCanvas::clearCursor()
+{
+    m_hasCursor = false;
+    updateRulers();
+}
+
+QList<int> *DesignerCanvas::guideList(Qt::Orientation ruler) const
+{
+    FormModel *f = form();
+    if (!f) return 0;
+    return ruler == Qt::Horizontal ? &f->guidesX : &f->guidesY;
+}
+
+QList<int> DesignerCanvas::guides(Qt::Orientation ruler) const
+{
+    const QList<int> *l = guideList(ruler);
+    return l ? *l : QList<int>();
+}
+
+int DesignerCanvas::guideAt(Qt::Orientation ruler, int pos, int tolerance) const
+{
+    const QList<int> l = guides(ruler);
+    int best = -1;
+    for (int i = 0; i < l.size(); ++i)
+        if (qAbs(l.at(i) - pos) <= tolerance && (best < 0 || qAbs(l.at(i) - pos) < qAbs(l.at(best) - pos))) best = i;
+    return best;
+}
+
+void DesignerCanvas::addGuide(Qt::Orientation ruler, int pos)
+{
+    FormModel *f = form();
+    QList<int> *l = guideList(ruler);
+    if (!l) return;
+    pos = qBound(0, pos, ruler == Qt::Horizontal ? f->width : f->height);
+    if (l->contains(pos)) return;
+    *l << pos;
+    m_overlay->update();
+    updateRulers();
+    emit changed();
+}
+
+void DesignerCanvas::removeGuide(Qt::Orientation ruler, int index)
+{
+    QList<int> *l = guideList(ruler);
+    if (!l || index < 0 || index >= l->size()) return;
+    l->removeAt(index);
+    m_overlay->update();
+    updateRulers();
+    emit changed();
+}
+
+void DesignerCanvas::clearGuides()
+{
+    FormModel *f = form();
+    if (!f || (f->guidesX.isEmpty() && f->guidesY.isEmpty())) return;
+    f->guidesX.clear();
+    f->guidesY.clear();
+    m_overlay->update();
+    updateRulers();
+    emit changed();
+}
+
+void DesignerCanvas::beginGuideDrag(Qt::Orientation ruler, int index)
+{
+    m_mode = GuideDrag;
+    m_guideRuler = ruler;
+    m_guideIndex = index;
+    m_guideGrabbed = index;
+    m_guideStart = guides(ruler);
+}
+
+void DesignerCanvas::dragGuide(const QPoint &surfacePos, Qt::KeyboardModifiers mods)
+{
+    if (m_mode != GuideDrag) return;
+    FormModel *f = form();
+    QList<int> *l = guideList(m_guideRuler);
+    if (!l) return;
+    const bool horizontal = m_guideRuler == Qt::Horizontal;
+    int pos = horizontal ? surfacePos.x() : surfacePos.y();
+    if (mods & Qt::ShiftModifier) pos = RulerUnit::nearestTick(pos, m_unit);
+    // outside the form, or back on the ruler it came from, there is no guide
+    const bool onForm = pos >= 0 && pos <= (horizontal ? f->width : f->height) && pos + rulerOrigin(m_guideRuler) >= 0;
+    *l = m_guideStart;
+    if (m_guideGrabbed >= 0) l->removeAt(m_guideGrabbed);
+    m_guideIndex = -1;
+    if (onForm) {
+        m_guideIndex = m_guideGrabbed >= 0 ? m_guideGrabbed : l->size();
+        l->insert(m_guideIndex, pos);
+    }
+    m_overlay->update();
+    updateRulers();
+}
+
+void DesignerCanvas::endGuideDrag()
+{
+    if (m_mode != GuideDrag) return;
+    m_mode = None;
+    QList<int> *l = guideList(m_guideRuler);
+    // dropped exactly on another guide: one is enough
+    if (l && m_guideIndex >= 0 && l->count(l->at(m_guideIndex)) > 1) l->removeAt(m_guideIndex);
+    m_guideIndex = -1;
+    m_overlay->update();
+    updateRulers();
+    if (l && *l != m_guideStart) emit changed();
+}
+
+void DesignerCanvas::cancelGuideDrag()
+{
+    if (QList<int> *l = guideList(m_guideRuler)) *l = m_guideStart;
+    m_mode = None;
+    m_guideIndex = -1;
+    m_overlay->update();
+    updateRulers();
+}
+
+void DesignerCanvas::askGuidePosition(Qt::Orientation ruler, int index, int pos)
+{
+    FormModel *f = form();
+    QList<int> *l = guideList(ruler);
+    if (!l) return;
+    const bool horizontal = ruler == Qt::Horizontal;
+    const int limit = horizontal ? f->width : f->height;
+    const int start = index >= 0 ? l->at(index) : qBound(0, pos, limit);
+    bool ok = false;
+    const double v = QInputDialog::getDouble(this, index >= 0 ? tr("Move guide") : tr("Add guide"),
+                                             (horizontal ? tr("Distance from the left edge (%1):") : tr("Distance from the top edge (%1):"))
+                                                 .arg(RulerUnit::symbol(m_unit)),
+                                             RulerUnit::fromPixels(start, m_unit), 0, RulerUnit::fromPixels(limit, m_unit),
+                                             RulerUnit::decimals(m_unit), &ok);
+    if (!ok) return;
+    if (index < 0) { addGuide(ruler, RulerUnit::toPixels(v, m_unit)); return; }
+    beginGuideDrag(ruler, index);
+    (*l)[index] = qBound(0, RulerUnit::toPixels(v, m_unit), limit);
+    endGuideDrag();
+}
+
+void DesignerCanvas::rulerMenu(Qt::Orientation ruler, int pos, const QPoint &globalPos)
+{
+    QMenu menu(this);
+    const int index = guideAt(ruler, pos, 5);
+    if (index >= 0) {
+        connect(menu.addAction(tr("Move guide to...")), &QAction::triggered, this, [=]() { askGuidePosition(ruler, index, pos); });
+        connect(menu.addAction(tr("Remove guide")), &QAction::triggered, this, [=]() { removeGuide(ruler, index); });
+    } else {
+        connect(menu.addAction(tr("Add guide here")), &QAction::triggered, this, [=]() { addGuide(ruler, pos); });
+        connect(menu.addAction(tr("Add guide at...")), &QAction::triggered, this, [=]() { askGuidePosition(ruler, -1, pos); });
+    }
+    menu.addSeparator();
+    fillRulerMenu(&menu);
+    menu.exec(globalPos);
+}
+
+void DesignerCanvas::fillRulerMenu(QMenu *menu)
+{
+    foreach (RulerUnit::Unit u, RulerUnit::all()) {
+        QAction *a = menu->addAction(RulerUnit::label(u));
+        a->setCheckable(true);
+        a->setChecked(u == m_unit);
+        connect(a, &QAction::triggered, this, [this, u]() { setRulerUnit(u); });
+    }
+    menu->addSeparator();
+    QAction *measure = menu->addAction(tr("Measure distances"));
+    measure->setCheckable(true);
+    measure->setChecked(m_measuring);
+    connect(measure, &QAction::triggered, this, &DesignerCanvas::setMeasuring);
+    QAction *snapTo = menu->addAction(tr("Snap to guides"));
+    snapTo->setCheckable(true);
+    snapTo->setChecked(m_snapGuides);
+    connect(snapTo, &QAction::triggered, this, &DesignerCanvas::setSnapToGuides);
+    QAction *clear = menu->addAction(tr("Remove all guides"));
+    clear->setEnabled(!guides(Qt::Horizontal).isEmpty() || !guides(Qt::Vertical).isEmpty());
+    connect(clear, &QAction::triggered, this, &DesignerCanvas::clearGuides);
+    menu->addSeparator();
+    connect(menu->addAction(tr("Hide rulers")), &QAction::triggered, this, [this]() { setRulersVisible(false); });
+}
+
+bool DesignerCanvas::guideOffset(Qt::Orientation ruler, const QList<int> &edges, int *offset) const
+{
+    if (!m_rulers || !m_snapGuides) return false;
+    int best = kGuideSnap + 1;
+    foreach (int g, guides(ruler))
+        foreach (int edge, edges)
+            if (qAbs(g - edge) < qAbs(best)) best = g - edge;
+    if (qAbs(best) > kGuideSnap) return false;
+    *offset = best;
+    return true;
+}
+
+int DesignerCanvas::snapEdge(Qt::Orientation ruler, int v) const
+{
+    int off = 0;
+    return guideOffset(ruler, QList<int>() << v, &off) ? v + off : snap(v);
+}
+
+QPoint DesignerCanvas::measurePoint(const QPoint &pos, Qt::KeyboardModifiers mods) const
+{
+    FormModel *f = form();
+    if (!f) return pos;
+    QPoint r = pos;
+    if (!(mods & Qt::AltModifier)) {
+        // stick to the edges of the form, of the widgets under the mouse and to the guides
+        const int reach = 5;
+        QList<int> xs = m_rulers ? f->guidesX : QList<int>(), ys = m_rulers ? f->guidesY : QList<int>();
+        xs << 0 << f->width;
+        ys << 0 << f->height;
+        foreach (const WidgetItem &it, f->widgets) {
+            const QRect g = it.geometry;
+            if (!g.adjusted(-reach, -reach, reach, reach).contains(pos)) continue;
+            xs << g.x() << g.x() + g.width();
+            ys << g.y() << g.y() + g.height();
+        }
+        int dx = reach + 1, dy = reach + 1;
+        foreach (int x, xs) if (qAbs(x - pos.x()) < qAbs(dx)) dx = x - pos.x();
+        foreach (int y, ys) if (qAbs(y - pos.y()) < qAbs(dy)) dy = y - pos.y();
+        if (qAbs(dx) <= reach) r.rx() += dx;
+        if (qAbs(dy) <= reach) r.ry() += dy;
+    }
+    if (mods & Qt::ShiftModifier) {
+        // straight: along the longer direction only
+        const QPoint start = m_measure.p1().toPoint();
+        if (qAbs(r.x() - start.x()) >= qAbs(r.y() - start.y())) r.setY(start.y());
+        else r.setX(start.x());
+    }
+    return r;
 }

@@ -22,6 +22,8 @@
 #include "database.h"
 #include "griddialogs.h"
 #include "designercanvas.h"
+#include "designerruler.h"
+#include <QAction>
 #include "mainwindow.h"
 #include "propertyeditor.h"
 #include "runtime.h"
@@ -34,6 +36,7 @@
 #include <QJSEngine>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QStandardPaths>
@@ -47,6 +50,14 @@ class TestIde : public QObject {
         foreach (QWidget *w, c->widget()->findChildren<QWidget *>())
             if (w->parentWidget() == c->widget()) return w;
         return 0;
+    }
+
+    static void drag(QWidget *w, const QPoint &from, const QPoint &to, Qt::KeyboardModifiers mods = Qt::NoModifier)
+    {
+        QTest::mousePress(w, Qt::LeftButton, mods, from);
+        QMouseEvent move(QEvent::MouseMove, to, w->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, mods);
+        QApplication::sendEvent(w, &move);
+        QTest::mouseRelease(w, Qt::LeftButton, mods, to);
     }
 
 private slots:
@@ -977,6 +988,139 @@ private slots:
             QVERIFY(cp->cursorStatus().startsWith("Ln 1, Col"));
             QVERIFY(cp->cursorStatus().endsWith(Project::languageLabel(lang)));
         }
+        w.discardChanges();
+    }
+
+    void rulerUnits()
+    {
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Pixels), QStringLiteral("96"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Inches), QStringLiteral("1.00"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Centimeters), QStringLiteral("2.54"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Millimeters), QStringLiteral("25.4"));
+        QCOMPARE(RulerUnit::number(96, RulerUnit::Points), QStringLiteral("72.0"));
+        QCOMPARE(RulerUnit::toPixels(10, RulerUnit::Centimeters), 378);
+        QCOMPARE(RulerUnit::nearestTick(103, RulerUnit::Pixels), 105);
+        QCOMPARE(RulerUnit::nearestTick(100, RulerUnit::Inches), 96);
+        foreach (RulerUnit::Unit u, RulerUnit::all()) QCOMPARE(RulerUnit::fromSymbol(RulerUnit::symbol(u)), u);
+    }
+
+    void rulerGuides()
+    {
+        MainWindow w;
+        w.show();
+        w.setDesignSplit(900, 0);
+        QApplication::processEvents();
+        DesignerCanvas *c = w.currentCanvas();
+        QWidget *s = surfaceOf(c);
+        DesignerRuler *top = c->findChild<DesignerRuler *>("rulerTop"), *left = c->findChild<DesignerRuler *>("rulerLeft");
+        QVERIFY(top && left && top->isVisible() && left->isVisible());
+        // a position of the form as a point on a widget
+        auto at = [s](QWidget *w, int x, int y) { return w->mapFromGlobal(s->mapToGlobal(QPoint(x, y))); };
+
+        // the top ruler gives a horizontal guide, the left ruler a vertical one
+        drag(top, QPoint(200, 5), at(top, 150, 99));
+        QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 99);
+        drag(left, QPoint(5, 60), at(left, 203, 50));
+        QCOMPARE(c->guides(Qt::Horizontal), QList<int>() << 203);
+        // Shift: on a tick (5 px); dropped back on its ruler: no guide
+        drag(top, QPoint(200, 5), at(top, 150, 148), Qt::ShiftModifier);
+        QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 99 << 150);
+        drag(s, QPoint(400, 150), QPoint(400, -40));
+        QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 99);
+        // a marker on the top ruler moves the vertical guide
+        drag(top, QPoint(at(top, 203, 0).x(), 15), QPoint(at(top, 211, 0).x(), 15));
+        QCOMPARE(c->guides(Qt::Horizontal), QList<int>() << 211);
+
+        // widgets stick to the guides, also with the right edge; Alt turns it off
+        QString id = c->addWidget("Button", QPoint(40, 40));
+        QRect g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(211 - 40 + 4, 99 - 40 - 3));
+        QCOMPARE(c->form()->find(id)->geometry.topLeft(), QPoint(211, 99));
+        g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(-g.width() - 3, 200));
+        QCOMPARE(c->form()->find(id)->geometry.x() + g.width(), 211);
+        g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(3, 40), Qt::AltModifier);
+        QCOMPARE(c->form()->find(id)->geometry.x() + g.width(), 214);
+        c->setSnapToGuides(false);
+        g = c->form()->find(id)->geometry;
+        drag(s, g.center(), g.center() + QPoint(-2, 40));
+        QCOMPARE(c->form()->find(id)->geometry.x() % c->gridSize(), 0);
+        c->setSnapToGuides(true);
+
+        // undo brings a removed guide back, the project keeps guides
+        c->clearGuides();
+        QVERIFY(c->guides(Qt::Horizontal).isEmpty() && c->guides(Qt::Vertical).isEmpty());
+        w.undo();
+        c = w.currentCanvas();
+        QCOMPARE(c->guides(Qt::Horizontal), QList<int>() << 211);
+        Project back;
+        QVERIFY(Project::fromBytes(w.project().toBytes(), back));
+        QCOMPARE(back.forms.first().guidesX, QList<int>() << 211);
+        QCOMPARE(back.forms.first().guidesY, QList<int>() << 99);
+        w.discardChanges();
+    }
+
+    void rulersFollowScrollingAndSettings()
+    {
+        {
+            MainWindow w;
+            w.show();
+            QTimer::singleShot(0, [] { if (QDialog *d = qobject_cast<QDialog *>(QApplication::activeModalWidget())) d->accept(); });
+            w.addForm();
+            QCOMPARE(w.project().forms.size(), 2);
+            DesignerCanvas *c = w.currentCanvas();
+            c->form()->width = 3000;
+            c->form()->height = 3000;
+            c->syncGeometry();
+            QApplication::processEvents();
+            c->horizontalScrollBar()->setValue(500);
+            c->verticalScrollBar()->setValue(400);
+            // dragging out of a ruler still hits the position under the mouse
+            DesignerRuler *top = c->findChild<DesignerRuler *>("rulerTop");
+            QWidget *s = surfaceOf(c);
+            drag(top, QPoint(100, 5), top->mapFromGlobal(s->mapToGlobal(QPoint(700, 450))));
+            QCOMPARE(c->guides(Qt::Vertical), QList<int>() << 450);
+            // back under the ruler: removed, although that is still on the form
+            drag(s, QPoint(700, 450), QPoint(700, 370));
+            QVERIFY(c->guides(Qt::Vertical).isEmpty());
+            // the unit goes to every form
+            c->setRulerUnit(RulerUnit::Centimeters);
+            for (int i = 0; i < w.project().forms.size(); ++i)
+                QCOMPARE(w.canvas(w.project().forms.at(i).name)->rulerUnit(), RulerUnit::Centimeters);
+            c->setRulersVisible(false);
+            QVERIFY(!top->isVisible());
+            QCOMPARE(c->viewport()->pos(), QPoint(0, 0));
+            w.discardChanges();
+        }
+        // the next start remembers both
+        MainWindow w;
+        QCOMPARE(w.currentCanvas()->rulerUnit(), RulerUnit::Centimeters);
+        QVERIFY(!w.currentCanvas()->rulersVisible());
+        w.currentCanvas()->setRulersVisible(true);
+        w.currentCanvas()->setRulerUnit(RulerUnit::Pixels);
+        w.discardChanges();
+    }
+
+    void measureDistances()
+    {
+        MainWindow w;
+        w.show();
+        DesignerCanvas *c = w.currentCanvas();
+        QString id = c->addWidget("Button", QPoint(80, 80));
+        const QRect g = c->form()->find(id)->geometry;
+        QWidget *s = surfaceOf(c);
+        c->setMeasuring(true);
+        drag(s, QPoint(20, 30), QPoint(320, 430), Qt::AltModifier);
+        QCOMPARE(c->measuredLine(), QLineF(20, 30, 320, 430));
+        QCOMPARE(c->measuredLine().length(), 500.0);
+        // from the form's edge to the button: both ends stick, Shift keeps it straight
+        drag(s, QPoint(3, 90), QPoint(78, 93), Qt::ShiftModifier);
+        QCOMPARE(c->measuredLine(), QLineF(0, 90, 80, 90));
+        // nothing was moved, and Esc goes back to selecting
+        QCOMPARE(c->form()->find(id)->geometry, g);
+        QTest::keyClick(c, Qt::Key_Escape);
+        QVERIFY(!c->measuring() && c->measuredLine().isNull());
         w.discardChanges();
     }
 
