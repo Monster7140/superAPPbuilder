@@ -20,6 +20,7 @@
 #include "sheetbuilderdialog.h"
 #include "sheetbuilder.h"
 #include "database.h"
+#include "griddialogs.h"
 #include "designercanvas.h"
 #include "mainwindow.h"
 #include "propertyeditor.h"
@@ -32,6 +33,8 @@
 #include "apicatalog.h"
 #include <QJSEngine>
 #include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QStandardPaths>
 
@@ -171,6 +174,46 @@ private slots:
         btn->click();
         QCOMPARE(qobject_cast<QLabel *>(rw->runtime()->widget("lbl1"))->text(), QStringLiteral("clicked!"));
         rw->close();
+    }
+
+    void columnEditorOfADataGrid()
+    {
+        QTemporaryDir dir;              // a copy: opening a project may write to its database
+        foreach (const QString &f, QStringList() << "table_studio.sgab" << "table_studio.db")
+            QVERIFY(QFile::copy(QFINDTESTDATA("../examples/" + f), dir.filePath(f)));
+        MainWindow w;
+        w.show();
+        QVERIFY(w.openProject(dir.filePath("table_studio.sgab")));
+        w.setThemeMode(Theme::Dark);
+        DesignerCanvas *c = w.currentCanvas();
+        QString id;
+        foreach (const WidgetItem &i, c->form()->widgets) if (i.type == "DataGrid") id = i.id;
+        QVERIFY(!id.isEmpty());
+        c->setSelection(QStringList() << id);
+        const QString before = c->form()->find(id)->props.value("columnSettings").toString();
+        QApplication::processEvents();
+        PropertyEditor *pe = w.findChild<PropertyEditor *>();
+        QToolButton *more = 0;
+        foreach (QToolButton *b, pe->findChildren<QToolButton *>()) if (b->text() == "..." && b->property("sgabKey").toString() == "columnSettings") more = b;
+        QVERIFY(more);
+        bool seen = false;
+        QTimer::singleShot(100, [&seen]() {
+            GridColumnsDialog *d = qobject_cast<GridColumnsDialog *>(QApplication::activeModalWidget());
+            if (!d) { if (QWidget *m = QApplication::activeModalWidget()) m->close(); return; }
+            seen = true;
+            const QString shot = QString::fromLocal8Bit(qgetenv("SGAB_TEST_SHOT"));
+            if (!shot.isEmpty()) d->grab().save(shot);
+            QPlainTextEdit *rules = d->findChild<QPlainTextEdit *>();
+            rules->appendPlainText("Quantity > 5 : italic");
+            d->accept();
+        });
+        more->click();
+        QVERIFY(seen);
+        QApplication::processEvents();
+        QVERIFY(c->form()->find(id)->props.value("conditionalFormats").toString().contains("Quantity > 5 : italic"));
+        QCOMPARE(c->form()->find(id)->props.value("columnSettings").toString(), before);     // untouched settings stay as written
+        w.setThemeMode(Theme::Light);
+        w.discardChanges();
     }
 
     void layoutCodeTwoWay()

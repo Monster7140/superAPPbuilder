@@ -234,7 +234,7 @@ public:
         // formulas are longer than cells
         QRect r = o.rect;
         const QLineEdit *l = static_cast<QLineEdit *>(editor);
-        const int want = sgabTextWidth(l->fontMetrics(), l->text()) + 16;
+        const int want = sgabTextWidth(l->fontMetrics(), l->text()) + 28;
         if (want > r.width() && editor->parentWidget()) r.setWidth(qMin(want, qMax(r.width(), editor->parentWidget()->width() - r.x())));
         editor->setGeometry(r);
     }
@@ -1114,7 +1114,7 @@ void SpreadsheetWidget::editingChanged()
     m_hint->setVisible(!hint.isEmpty());
     if (m_edit != m_formula) {
         m_formula->setText(m_edit->text());
-        m_edit->resize(qMax(m_edit->width(), qMin(sgabTextWidth(m_edit->fontMetrics(), m_edit->text()) + 16, m_edit->parentWidget() ? m_edit->parentWidget()->width() - m_edit->x() : 9999)), m_edit->height());
+        m_edit->resize(qMax(m_edit->width(), qMin(sgabTextWidth(m_edit->fontMetrics(), m_edit->text()) + 28, m_edit->parentWidget() ? m_edit->parentWidget()->width() - m_edit->x() : 9999)), m_edit->height());
     }
 }
 
@@ -1122,7 +1122,8 @@ void SpreadsheetWidget::editingChanged()
 void SpreadsheetWidget::placeStats()
 {
     const QSize s = m_stats->sizeHint();
-    const int free = m_tabs->width() - m_tabs->tabBar()->width() - 8;
+    const QTabBar *bar = m_tabs->tabBar();
+    const int free = m_tabs->width() - bar->x() - (bar->count() ? bar->tabRect(bar->count() - 1).right() : 0) - 8;
     m_stats->setGeometry(m_tabs->width() - s.width(), m_tabs->height() - s.height() - 4, s.width(), s.height());
     m_stats->setVisible(!m_stats->text().isEmpty() && s.width() <= free && !m_tabs->tabBar()->isHidden());
     m_stats->raise();

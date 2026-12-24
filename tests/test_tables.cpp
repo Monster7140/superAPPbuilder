@@ -533,6 +533,28 @@ private slots:
         QVERIFY2(out.contains("1Qty12<10") && out.contains("added 6") && out.contains("filtered 2"), qPrintable(out));
     }
 
+    void selectionStatistics()
+    {
+        AppRuntime *rt = run(QList<WidgetItem>() << item("Spreadsheet", "ss", QRect(0, 0, 700, 300)));
+        SpreadsheetWidget *ss = qobject_cast<SpreadsheetWidget *>(rt->widget("ss"));
+        ss->addSheet("Plan", QVector<QVariantList>() << (QVariantList() << 2.0 << 5.0) << (QVariantList() << 3.0 << 7.0));
+        ss->setCurrentSheet(ss->sheetNames().indexOf("Plan"));
+        QWidget *top = ss->window();
+        top->resize(800, 400);
+        top->show();
+        QApplication::processEvents();
+        QTableWidget *t = 0;
+        foreach (QTableWidget *x, ss->findChildren<QTableWidget *>()) if (x->isVisible()) t = x;
+        QVERIFY(t);
+        t->setRangeSelected(QTableWidgetSelectionRange(0, 0, 1, 1), true);
+        QApplication::processEvents();
+        QLabel *stats = 0;
+        foreach (QLabel *l, ss->findChildren<QLabel *>()) if (l->text().startsWith("Average")) stats = l;
+        QVERIFY(stats);
+        QCOMPARE(stats->text(), QString("Average: 4.25    Count: 4    Sum: 17"));
+        QVERIFY(stats->isVisible());
+    }
+
     void vbaFormulasAndLooks()
     {
         AppRuntime *rt = run(QList<WidgetItem>() << item("Spreadsheet", "ss", QRect(0, 0, 600, 300)) << item("Label", "out", QRect(0, 310, 200, 20)));

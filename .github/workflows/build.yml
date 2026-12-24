@@ -60,7 +60,7 @@ jobs:
       - name: Export and start the other example apps
         run: |
           export QT_QPA_PLATFORM=offscreen
-          for a in stock_manager invoice_studio project_tracker time_clock; do
+          for a in stock_manager invoice_studio project_tracker time_clock table_studio; do
             build/SuperGUIAppBuilder --export-exe examples/$a.sgab outex/$a
             outex/$a --screenshot shots/example_$a.png
           done

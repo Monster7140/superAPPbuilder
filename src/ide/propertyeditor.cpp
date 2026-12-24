@@ -299,6 +299,7 @@ QWidget *PropertyEditor::makeEditor(const QString &key, const QString &type, con
     if (type == QLatin1String("text") || type == QLatin1String("sql") || type == QLatin1String("list") || type == QLatin1String("file") || type == QLatin1String("files")) {
         QToolButton *more = new QToolButton(w);
         more->setText(QStringLiteral("..."));
+        more->setProperty("sgabKey", key);
         h->addWidget(more);
         QVariant full = value;
         connect(more, &QToolButton::clicked, this, [this, key, type, forForm, e, full]() mutable {
@@ -336,8 +337,9 @@ QWidget *PropertyEditor::makeEditor(const QString &key, const QString &type, con
                     QStringList types;
                     foreach (const ColumnDef &c, m_db->columns(sel.first()->prop(QStringLiteral("bindTable")).toString())) if (names.contains(c.name)) types << c.type;
                     GridColumnsDialog d(names, types, columns, rules, this);
+                    const QString columns0 = d.columnSettings(), rules0 = d.conditionalFormats();       // as the window writes them
                     if (d.exec() != QDialog::Accepted) return;
-                    const bool one = d.columnSettings() != columns, two = d.conditionalFormats() != rules;
+                    const bool one = d.columnSettings() != columns0, two = d.conditionalFormats() != rules0;
                     if (one) emitChange(QStringLiteral("columnSettings"), d.columnSettings(), forForm);
                     if (two) emitChange(QStringLiteral("conditionalFormats"), d.conditionalFormats(), forForm);
                     if (one || two) QTimer::singleShot(0, this, [this]() { refresh(); });     // this button goes away with it
