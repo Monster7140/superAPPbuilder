@@ -74,6 +74,7 @@ reports = {
         W("Button", "btnBuildReport", 24, 16, 200, 32, text="Build report", toolTip="Builds the report with KPIs, charts, tables and analysis. Code: JavaScript module Main"),
         W("Button", "btnSavePdf", 236, 16, 140, 32, text="Save as PDF..."),
         W("Button", "btnExportSummary", 388, 16, 200, 32, text="Export summary workbook"),
+        W("Button", "btnStatistics", 600, 16, 200, 32, text="Statistics", variant="secondary", icon="activity", toolTip="Spread, typical range, trend and correlation of the orders. Code: R module Statistics"),
         W("ListBox", "lstInsights", 24, 60, 360, 680),
         W("ReportView", "reportView1", 400, 60, 756, 680),
     ],
@@ -208,6 +209,55 @@ Sub btnCheckData_Click()
         console1.Append "  fixed. Regions now: " & Join(cboRegion.Items, ", ")
     End If
 End Sub
+'''
+
+r_code = r'''# R module: statistics of the orders. R code runs inside the app, R does not have to be installed.
+
+btnStatistics_clicked <- function() {
+    sales <- as.data.frame(db$query("SELECT Region, Quantity, Amount, substr(Date, 1, 7) AS Month FROM Sales WHERE Amount IS NOT NULL ORDER BY Date"))
+    amount <- sales$Amount
+
+    # the typical order, and the orders far above it
+    q <- quantile(amount)
+    limit <- q[["75%"]] + 1.5 * IQR(amount)
+    large <- sales[amount > limit, ]
+
+    # one row per region: orders, average, spread
+    count <- tapply(amount, sales$Region, length)
+    average <- tapply(amount, sales$Region, mean)
+    spread <- tapply(amount, sales$Region, sd)
+    rows <- list(list("Region", "Orders", "Average", "Std. deviation"))
+    for (region in names(sort(average, decreasing = TRUE)))
+        rows[[length(rows) + 1]] <- list(region, count[[region]], round(average[[region]], 2), round(spread[[region]], 2))
+
+    # revenue per month and its trend line
+    months <- aggregate(Amount ~ Month, data = sales, FUN = sum)
+    slope <- trend(months$Amount)
+
+    report$clear()
+    report$title("Statistics of the orders")
+    report$kpi("Average order", money(mean(amount)))
+    report$kpi("Median order", money(median(amount)))
+    report$kpi("Unusually large orders", nrow(large))
+    report$heading("Regions")
+    report$table(rows)
+    report$heading("Revenue per month")
+    report$chart(lapply(seq_len(nrow(months)), function(i) list(months$Month[i], months$Amount[i])), "line", "Revenue by month")
+    report$text(paste0("Half of the orders are between ", money(q[["25%"]]), " and ", money(q[["75%"]]), "."))
+    report$text(paste0("Revenue ", if (slope >= 0) "grows" else "falls", " by about ", money(abs(slope)), " per month."))
+    report$text(sprintf("Correlation of quantity and amount: %.2f.", cor(sales$Quantity, amount)))
+    report$showIn("reportView1")
+    app$setStatus(sprintf("Statistics of %d orders", nrow(sales)))
+}
+
+# the slope of the straight line through the values (least squares)
+trend <- function(y) {
+    x <- seq_along(y)
+    if (length(y) < 2) return(0)
+    sum((x - mean(x)) * (y - mean(y))) / sum((x - mean(x))^2)
+}
+
+money <- function(value) paste("$", format(round(value, 2), nsmall = 2, big.mark = ","))
 '''
 
 cs = r'''// C# module: compares revenue per region with the Targets sheet.
@@ -462,6 +512,7 @@ project = {
         {"name": "Targets", "language": "csharp", "code": cs},
         {"name": "Editor", "language": "java", "code": java},
         {"name": "Insights", "language": "cpp", "code": cpp},
+        {"name": "Statistics", "language": "r", "code": r_code},
         {"name": "SheetMacros", "language": "vba", "code": macros},
         {"name": "Team", "language": "javascript", "code": team_js},
     ],

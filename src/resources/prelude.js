@@ -26,6 +26,7 @@ function __str(a) {
 }
 
 function print() {
+    __flush();
     var parts = [];
     for (var i = 0; i < arguments.length; i++) parts.push(__str(arguments[i]));
     app.print(parts.join(' '));
@@ -566,7 +567,10 @@ function DateDiff(interval, a, b) {
     default: return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
     }
 }
-function Round(x, d) { var p = Math.pow(10, d || 0); return Math.round(Number(x) * p) / p; }
+function Round(x, d) {                       // a tie goes to the even digit, as in VBA: Round(2.5) = 2
+    var p = Math.pow(10, d || 0), y = Number(x) * p, low = Math.floor(y);
+    return (y - low === 0.5 ? (low % 2 === 0 ? low : low + 1) : Math.round(y)) / p;
+}
 function Abs(x) { return Math.abs(x); }
 function Int(x) { return Math.floor(Number(x)); }
 function Fix(x) { return __int(x); }

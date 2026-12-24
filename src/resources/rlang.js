@@ -13,6 +13,7 @@
 var RLang = {};
 var __R = RLang;
 (function (R) {
+    var global = this;
     var hop = Object.prototype.hasOwnProperty;
     var hide = function (o, k, v) { Object.defineProperty(o, k, { value: v, enumerable: false, configurable: true, writable: true }); return o; };
     function fail(msg) { throw new Error(msg); }
@@ -1489,6 +1490,43 @@ var __R = RLang;
     R.LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
     R.month_name = MONTHS;
     R.month_abb = MONTHS.map(function (m) { return m.substring(0, 3); });
+
+    // the same functions under names that no other language reserves (and, or, not, Mod, Sub, class)
+    var OTHER = { both: 'and', either: 'or', invert: 'not', modulo: 'mod', replace_first: 'sub', class_of: 'class' };
+    Object.keys(OTHER).forEach(function (n) { R[n] = R[OTHER[n]]; });
+
+    // Python reaches these functions as js.RLang.<name>. Names of a vector, the columns of a table and
+    // dates would be lost on the way there and back: they travel with the values.
+    R.toPython = function (v) {
+        if (isDate(v)) return { __r: 'date', time: v.getTime(), text: dateText(v), day: !!v.__date };
+        if (isArr(v)) {
+            if (isDf(v)) { var cols = colsOf(v); return { __r: 'table', cols: cols.slice(), rows: v.map(function (r) { return cols.map(function (c) { return R.toPython(r[c]); }); }) }; }
+            var items = v.map(R.toPython);
+            if (!v.__names && !v.__levels && !v.__list && !v.__table) return items;
+            return { __r: 'vector', items: items, names: v.__names || null, levels: v.__levels || null, list: !!v.__list, table: !!v.__table };
+        }
+        if (isObj(v)) { var o = {}; Object.keys(v).forEach(function (k) { o[k] = R.toPython(v[k]); }); return { __r: 'object', keys: Object.keys(v), values: Object.keys(v).map(function (k) { return o[k]; }) }; }
+        return v;
+    };
+    R.fromPython = function (v) {
+        if (v === null || typeof v !== 'object' || isDate(v)) return v;
+        if (isArr(v)) return v.map(R.fromPython);
+        if (v.__js) return v.__js.split('.').reduce(function (o, k) { return o[k]; }, global);
+        if (v.__r === 'date') { var d = new Date(v.time); return v.day ? hide(d, '__date', true) : d; }
+        if (v.__r === 'table') return mkDf(v.rows.map(function (r) { var o = newObj(); v.cols.forEach(function (c, i) { o[c] = R.fromPython(r[i]); }); return o; }), v.cols.slice());
+        if (v.__r === 'vector') {
+            var a = v.items.map(R.fromPython);
+            if (v.names) hide(a, '__names', v.names.slice());
+            if (v.levels) hide(a, '__levels', v.levels.slice());
+            if (v.list) asList(a);
+            if (v.table) hide(a, '__table', true);
+            return a;
+        }
+        var m = newObj();
+        if (v.__r === 'object') v.keys.forEach(function (k, i) { m[k] = R.fromPython(v.values[i]); });
+        else Object.keys(v).forEach(function (k) { m[k] = R.fromPython(v[k]); });
+        return m;
+    };
 
     // JavaScript's view of values, used by code that was converted to R: "a || b", conditions that
     // are not TRUE or FALSE, and elements, sizes and members of values that can be a text or a list.

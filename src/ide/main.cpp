@@ -256,7 +256,7 @@ static void codeEditorScreenshots(MainWindow &w, const QString &dir)
     w.setDesignSplit(250, 600);
     cp->setSnippetPanelVisible(true);
     struct Demo { const char *module; const char *suffix; };
-    const Demo demos[] = { { "Main", "" }, { "TopProducts", "_python" }, { "DataQuality", "_vba" }, { "Targets", "_csharp" }, { "Editor", "_java" }, { "Insights", "_cpp" } };
+    const Demo demos[] = { { "Main", "" }, { "TopProducts", "_python" }, { "DataQuality", "_vba" }, { "Targets", "_csharp" }, { "Editor", "_java" }, { "Insights", "_cpp" }, { "Statistics", "_r" } };
     for (unsigned i = 0; i < sizeof(demos) / sizeof(demos[0]); ++i) {
         const QString module = QLatin1String(demos[i].module);
         bool exists = false;
@@ -272,7 +272,7 @@ static void codeEditorScreenshots(MainWindow &w, const QString &dir)
         sendKey(ed, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
         ed->centerCursor();
         // suggestions for an API object with its documentation
-        typeText(ed, QStringLiteral("db.q"));
+        typeText(ed, ed->language() == QLatin1String("r") ? QStringLiteral("db$q") : QStringLiteral("db.q"));
         QApplication::processEvents();
         save(grabWithPopups(&w), dir, QStringLiteral("code_suggest%1.png").arg(QLatin1String(demos[i].suffix)));
         sendKey(ed, Qt::Key_Escape);

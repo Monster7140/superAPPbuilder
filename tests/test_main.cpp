@@ -553,6 +553,56 @@ private slots:
         }
         QVERIFY2(missing.isEmpty(), qPrintable(missing.join("\n")));
     }
+    // Vectors and data frames keep their meaning when R code is converted.
+    void rVectorsConvert_data()
+    {
+        QTest::addColumn<QString>("language");
+        foreach (const QString &l, Project::languages()) QTest::newRow(qPrintable(l)) << l;
+    }
+    void rVectorsConvert()
+    {
+        QFETCH(QString, language);
+        if (language == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        const QString code = QString::fromUtf8(
+            "btnGo_clicked <- function() {\n"
+            "    sales <- data.frame(region = c(\"N\", \"S\", \"N\", \"E\"), amount = c(10, 20, 30, 5), stringsAsFactors = FALSE)\n"
+            "    big <- sales[sales$amount > 8, ]\n"
+            "    sales$double <- sales$amount * 2\n"
+            "    totals <- tapply(sales$amount, sales$region, sum)\n"
+            "    q <- quantile(sales$amount)\n"
+            "    best <- names(sort(totals, decreasing = TRUE))[1]\n"
+            "    few <- subset(sales, amount < 15 & region != \"E\")\n"
+            "    perRegion <- aggregate(amount ~ region, data = sales, FUN = mean)\n"
+            "    squares <- c()\n"
+            "    for (i in 1:3) squares[i] <- i^2\n"
+            "    day <- as.Date(\"2026-01-31\") + 1\n"
+            "    lblResult$text <- paste(nrow(big), sum(sales$double), totals[[\"N\"]], q[[\"75%\"]], best, nrow(few), perRegion$amount[2], centre(sales$amount),\n"
+            "                            paste(rev(squares), collapse = \"-\"), format(day, \"%d/%m\"), round(2.5), max(sapply(sales$region, nchar)), sep = \"|\")\n"
+            "}\n"
+            "centre <- function(x) sum((x - mean(x))^2)\n");
+        const QStringList names = QStringList() << "lblResult" << "btnGo";
+        const CodeConverter::Result r = CodeConverter::convert(code, "r", language, names, "Vectors");
+        QVERIFY2(language == "r" || (r.ok && !r.code.contains("TODO")), qPrintable(r.error + r.code));
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        f.widgets << makeItem("Label", "lblResult", QRect(0, 0, 400, 20)) << makeItem("Button", "btnGo", QRect(0, 30, 100, 30));
+        p.forms << f;
+        ScriptModule m;
+        m.name = "Vectors";
+        m.language = language;
+        m.code = language == "r" ? code : r.code;
+        p.scripts << m;
+        AppRuntime rt(p);
+        rt.setHeadless(true);
+        QTemporaryDir tmp;
+        QString err;
+        QVERIFY2(rt.start(&err, tmp.filePath("x.db")), qPrintable(err));
+        QVERIFY2(rt.scripts()->dispatch("btnGo", "clicked"), qPrintable(rt.outputLog().join("\n") + m.code));
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        const QString text = WidgetAdapter::text(rt.widget("lblResult"));
+        QVERIFY2(text == QLatin1String("3|130|40|22.5|N|1|20|368.75|9-4-1|01/02|2|1"), qPrintable(text + "\n" + rt.outputLog().join("\n") + "\n" + m.code));
+    }
     void rErrorsNameTheLine()
     {
         const Transpiler::Result bad = Transpiler::toJavaScript("x <- 1\ny <- c(1, 2\nz <- 3\n", "r", QStringList());
@@ -1161,7 +1211,7 @@ private slots:
             m.code = code;
             m.language = lang;
         }
-        QCOMPARE(conversions, 7 * 42);   // 7 convertible modules x 42 language pairs
+        QCOMPARE(conversions, 8 * 42);   // 8 convertible modules x 42 language pairs
         runExampleChecks(p);
     }
 
@@ -1935,6 +1985,12 @@ private:
         QVERIFY(rt->scripts()->dispatch("btnBuildReport", "clicked"));
         QVERIFY(rt->scripts()->waitForPython(20000));
         QVERIFY(qobject_cast<QTextBrowser *>(rt->widget("reportView1"))->toHtml().contains("Sales performance"));
+        // R statistics: the numbers are those of the R program
+        QVERIFY(rt->scripts()->dispatch("btnStatistics", "clicked"));
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        const QString statistics = qobject_cast<QTextBrowser *>(rt->widget("reportView1"))->toPlainText();
+        foreach (const QString &want, QStringList() << "Half of the orders are between $ 100.47 and $ 3,382.50." << "Correlation of quantity and amount: 0.37." << "per month." << "Std. deviation")
+            QVERIFY2(statistics.contains(want), qPrintable(want + "\n" + statistics + "\n" + rt->outputLog().join("\n")));
         // Python top products
         if (PythonBridge::isAvailable()) {
             QVERIFY(rt->scripts()->dispatch("btnTopProducts", "clicked"));

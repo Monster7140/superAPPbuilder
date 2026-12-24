@@ -34,12 +34,18 @@ static bool callJs(void *ctx, const QString &path, const QVariantList &args, QVa
         return true;
     }
     QJSValueList jsArgs;
-    foreach (const QVariant &a, args) jsArgs << e->toScriptValue(a);
+    // R functions: names, tables, dates and functions keep their meaning on the way (see rlang.js)
+    const QJSValue rlang = path.startsWith(QLatin1String("RLang.")) ? self : QJSValue();
+    foreach (const QVariant &a, args) {
+        const QJSValue x = e->toScriptValue(a);
+        jsArgs << (rlang.isObject() ? rlang.property(QStringLiteral("fromPython")).call(QJSValueList() << x) : x);
+    }
     QJSValue r = v.callWithInstance(self, jsArgs);
     if (r.isError()) {
         *error = r.toString();
         return false;
     }
+    if (rlang.isObject()) r = rlang.property(QStringLiteral("toPython")).call(QJSValueList() << r);
     *result = r.toVariant();
     return true;
 }

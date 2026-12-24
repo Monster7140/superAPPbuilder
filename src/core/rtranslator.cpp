@@ -1613,8 +1613,8 @@ private:
         else if (!operatorFunction(name).isEmpty()) s = QStringLiteral("RLang.") + operatorFunction(name);
         else s = jsName(name);
         // subset(rows, price > 10): a column first, then a variable
-        if (m_nse && !m_nseLocals.contains(name) && !builtins().contains(name)) {
-            if (!v && !isAppName(name, m_scope) && name != QLatin1String("pi")) return Code(QStringLiteral("__R.get(__d, %1)").arg(quoteJs(name)));
+        if (m_nse && !m_nseLocals.contains(name)) {
+            if (!v && !builtins().contains(name) && !isAppName(name, m_scope) && name != QLatin1String("pi")) return Code(QStringLiteral("__R.get(__d, %1)").arg(quoteJs(name)));
             return Code(QStringLiteral("__R.nse(__d, %1, function () { return %2; })").arg(quoteJs(name), s));
         }
         return Code(s);
