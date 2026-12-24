@@ -52,6 +52,20 @@ WidgetItem *FormModel::find(const QString &id)
     return i < 0 ? 0 : &widgets[i];
 }
 
+static QJsonArray intsToJson(const QList<int> &l)
+{
+    QJsonArray a;
+    foreach (int v, l) a << v;
+    return a;
+}
+
+static QList<int> intsFromJson(const QJsonValue &v)
+{
+    QList<int> l;
+    foreach (const QJsonValue &i, v.toArray()) if (i.isDouble()) l << i.toInt();
+    return l;
+}
+
 QJsonObject FormModel::toJson() const
 {
     QJsonObject o;
@@ -61,6 +75,12 @@ QJsonObject FormModel::toJson() const
     o["height"] = height;
     o["background"] = background;
     if (!roles.trimmed().isEmpty()) o["roles"] = roles.trimmed();
+    if (!guidesX.isEmpty() || !guidesY.isEmpty()) {
+        QJsonObject g;
+        g["x"] = intsToJson(guidesX);
+        g["y"] = intsToJson(guidesY);
+        o["guides"] = g;
+    }
     QJsonArray arr;
     foreach (const WidgetItem &w, widgets) arr << w.toJson();
     o["widgets"] = arr;
@@ -76,6 +96,8 @@ FormModel FormModel::fromJson(const QJsonObject &o)
     f.height = o.value("height").toInt(600);
     f.background = o.value("background").toString();
     f.roles = o.value("roles").toString();
+    f.guidesX = intsFromJson(o.value("guides").toObject().value("x"));
+    f.guidesY = intsFromJson(o.value("guides").toObject().value("y"));
     foreach (const QJsonValue &v, o.value("widgets").toArray()) f.widgets << WidgetItem::fromJson(v.toObject());
     return f;
 }

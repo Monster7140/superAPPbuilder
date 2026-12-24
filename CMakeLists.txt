@@ -127,6 +127,7 @@ endif()
 set(IDE_SOURCES
   src/ide/mainwindow.cpp
   src/ide/designercanvas.cpp
+  src/ide/designerruler.cpp
   src/ide/widgetpalette.cpp
   src/ide/propertyeditor.cpp
   src/ide/codeeditor.cpp
