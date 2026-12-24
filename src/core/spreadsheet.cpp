@@ -136,7 +136,6 @@ protected:
     {
         QTableWidget::closeEditor(editor, hint);
         m_owner->stopEditing();
-        if (hint == QAbstractItemDelegate::SubmitModelCache) step(1);
     }
     void keyPressEvent(QKeyEvent *e) override
     {
@@ -167,18 +166,22 @@ protected:
         else QTableWidget::keyPressEvent(e);
     }
 
+public:
+    void step(int down, int right = 0)
+    {
+        const int r = currentRow() + down, c = currentColumn() + right;
+        if (r < 0 || c < 0) return;
+        if ((r >= rowCount() || c >= columnCount()) && !m_owner->isEditable()) return;
+        if (r >= rowCount()) m_owner->growTable(this, r + 20, 0);
+        if (c >= columnCount()) m_owner->growTable(this, 0, c + 1);
+        setCurrentCell(r, c);
+    }
+
 private:
     void toggle(SpreadsheetWidget::StyleKey key)
     {
         const CellStyle s = m_owner->cellStyle(m_owner->currentSheet(), currentRow(), currentColumn());
         m_owner->setStyle(key, !(key == SpreadsheetWidget::Bold ? s.bold : key == SpreadsheetWidget::Italic ? s.italic : s.underline));
-    }
-    void step(int by)
-    {
-        const int r = currentRow() + by;
-        if (r < 0 || currentColumn() < 0) return;
-        if (r >= rowCount()) { if (!m_owner->isEditable()) return; m_owner->growTable(this, r + 20, 0); }
-        setCurrentCell(r, currentColumn());
     }
     QRect area(const QRect &r) const
     {
@@ -234,6 +237,24 @@ public:
         const int want = sgabTextWidth(l->fontMetrics(), l->text()) + 16;
         if (want > r.width() && editor->parentWidget()) r.setWidth(qMin(want, qMax(r.width(), editor->parentWidget()->width() - r.x())));
         editor->setGeometry(r);
+    }
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        // Enter and Tab end the editing and move on, like in Excel
+        if (e->type() == QEvent::KeyPress) {
+            const QKeyEvent *k = static_cast<QKeyEvent *>(e);
+            const bool enter = k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter, tab = k->key() == Qt::Key_Tab, back = k->key() == Qt::Key_Backtab;
+            if (enter || tab || back) {
+                QWidget *w = static_cast<QWidget *>(o);
+                SheetTable *t = static_cast<SheetTable *>(parent());
+                emit commitData(w);
+                emit closeEditor(w, NoHint);
+                t->step(enter ? (k->modifiers() & Qt::ShiftModifier ? -1 : 1) : 0, tab ? 1 : back ? -1 : 0);
+                return true;
+            }
+        }
+        return QStyledItemDelegate::eventFilter(o, e);
     }
 private:
     std::function<void(QLineEdit *, const QModelIndex &)> m_started;

@@ -13,7 +13,7 @@ app.depends = ide player launcher
 
 # the test programs (qmake CONFIG+=sgab_no_tests leaves them out; run them with "make check")
 !sgab_no_tests {
-    SGAB_SUITES = main ai auth ide aidesigner $$SGAB_EXTRA_SUITES
+    SGAB_SUITES = main ai auth tables ide aidesigner $$SGAB_EXTRA_SUITES
     for(t, SGAB_SUITES) {
         name = test_$$t
         SUBDIRS += $$name

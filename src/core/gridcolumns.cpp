@@ -232,7 +232,7 @@ bool GridCondition::parse(const QString &textIn, GridCondition *out)
     GridCondition c;
     struct { const char *re; const char *op; } forms[] = {
         {"between\\s+(.+)\\s+and\\s+(.+)", "between"}, {"(?:does\\s+)?not\\s+contains?\\s+(.+)", "not contains"}, {"contains\\s+(.+)", "contains"},
-        {"(?:starts|begins)(?:\\s+with)?\\s+(.+)", "starts"}, {"ends(?:\\s+with)?\\s+(.+)", "ends"},
+        {"(?:starts|begins)\\s+(.+)", "starts"}, {"ends\\s+(.+)", "ends"},
         {"(?:is\\s+)?not\\s+(?:blank|empty)", "not blank"}, {"(?:is\\s+)?(?:blank|empty)", "blank"},
         {"top\\s+(\\d+)", "top"}, {"bottom\\s+(\\d+)", "bottom"}, {"above\\s+average", "above average"}, {"below\\s+average", "below average"},
         {"(?:is\\s+)?duplicates?", "duplicate"}, {"(?:is\\s+)?unique", "unique"}, {"(?:in\\s+)?(?:the\\s+)?last\\s+(\\d+)\\s+days", "last days"},
@@ -244,6 +244,8 @@ bool GridCondition::parse(const QString &textIn, GridCondition *out)
         c.op = QLatin1String(forms[i].op);
         c.a = re.captureCount() >= 1 ? re.cap(1).trimmed() : QString();
         c.b = re.captureCount() >= 2 ? re.cap(2).trimmed() : QString();
+        // "starts with C": taken off here, because QRegExp keeps the optional word in the capture
+        if ((c.op == QLatin1String("starts") || c.op == QLatin1String("ends")) && c.a.startsWith(QLatin1String("with "), Qt::CaseInsensitive)) c.a = c.a.mid(5).trimmed();
         if (c.op == QLatin1String("overdue")) { c.op = QStringLiteral("<"); c.a = QStringLiteral("today"); }
         else if (c.op.isEmpty()) {
             c.op = c.a == QLatin1String("!=") ? QStringLiteral("<>") : c.a == QLatin1String("==") ? QStringLiteral("=") : c.a;

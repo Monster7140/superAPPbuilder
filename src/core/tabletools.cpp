@@ -65,10 +65,18 @@ bool rebuild(Database &db, const QString &table, const QHash<QString, QString> &
     if (!rowKey) { from.prepend(QStringLiteral("rowid")); to.prepend(QStringLiteral("rowid")); }
     QStringList indexes;
     foreach (const QVariantList &r, db.query(QStringLiteral("SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND tbl_name = ? COLLATE NOCASE"), QVariantList() << table).rows) {
-        bool usable = true;   // an index over a renamed or removed column goes away with it
-        for (QHash<QString, QString>::const_iterator it = renamed.constBegin(); it != renamed.constEnd(); ++it)
-            if (r.value(0).toString().section('(', 1).contains(QRegExp("\\b" + QRegExp::escape(it.key()) + "\\b", Qt::CaseInsensitive))) usable = false;
-        if (usable) indexes << r.value(0).toString();
+        // an index over a removed column goes away with it, one over a renamed column follows
+        QString text = r.value(0).toString();
+        const int bracket = text.indexOf('(');
+        QString head = text.left(bracket), body = text.mid(bracket);
+        bool usable = true;
+        for (QHash<QString, QString>::const_iterator it = renamed.constBegin(); it != renamed.constEnd(); ++it) {
+            const QRegExp name("[\"\\[`]?\\b" + QRegExp::escape(it.key()) + "\\b[\"\\]`]?", Qt::CaseInsensitive);
+            if (!body.contains(name)) continue;
+            if (it.value().isEmpty()) usable = false;
+            else body.replace(name, Database::quoteIdent(it.value()));
+        }
+        if (usable) indexes << head + body;
     }
     const QString tmp = QStringLiteral("_sgab_rebuild");
     QStringList sql;
