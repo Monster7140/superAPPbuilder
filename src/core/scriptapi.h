@@ -95,12 +95,21 @@ public:
     Q_INVOKABLE QVariant history(const QVariant &max = QVariant());
     Q_INVOKABLE QVariant checkPassword(const QVariant &password, const QVariant &user = QVariant());   // "" = good enough, else why not
     Q_INVOKABLE QVariant lastError() { return m_lastError; }
+    // face and fingerprint (LLM edition; the Login Panel must offer them)
+    Q_INVOKABLE bool loginWithFace();
+    Q_INVOKABLE bool loginWithFingerprint();
+    Q_INVOKABLE void setUpSignIn();                               // the "Face and fingerprint sign-in" window
+    Q_INVOKABLE bool hasFace(const QVariant &user = QVariant());
+    Q_INVOKABLE bool hasFingerprint(const QVariant &user = QVariant());
     // VB / C# style names
     Q_INVOKABLE bool Login(const QVariant &u, const QVariant &p) { return login(u, p); }
     Q_INVOKABLE void Logout() { logout(); }
     Q_INVOKABLE QVariant CurrentUser() { return currentUser(); }
     Q_INVOKABLE QVariant CurrentRole() { return currentRole(); }
     Q_INVOKABLE QVariant IsLoggedIn() { return isLoggedIn(); }
+    Q_INVOKABLE bool LoginWithFace() { return loginWithFace(); }
+    Q_INVOKABLE bool LoginWithFingerprint() { return loginWithFingerprint(); }
+    Q_INVOKABLE void SetUpSignIn() { setUpSignIn(); }
     Q_INVOKABLE bool HasRole(const QVariant &r) { return hasRole(r); }
     Q_INVOKABLE bool AddUser(const QVariant &u, const QVariant &p, const QVariant &r = QVariant(), const QVariant &f = QVariant()) { return addUser(u, p, r, f); }
 private:

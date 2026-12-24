@@ -13,7 +13,7 @@ SOURCES += \
     $$S/runtime.cpp $$S/payload.cpp $$S/formcode.cpp $$S/extrawidgets.cpp $$S/sheetbuilder.cpp \
     $$S/onefile.cpp $$S/codeconverter.cpp $$S/aiassistant.cpp $$S/aiactions.cpp $$S/aipanel.cpp \
     $$S/appspec.cpp $$S/appdesigner.cpp $$S/theme.cpp $$S/iconset.cpp $$S/modernwidgets.cpp \
-    $$S/auth.cpp $$S/loginwidgets.cpp $$S/winarch.cpp \
+    $$S/auth.cpp $$S/loginwidgets.cpp $$S/winarch.cpp $$S/winhello.cpp \
     $$S/numberformat.cpp $$S/gridcolumns.cpp $$S/datagrid.cpp $$S/griddialogs.cpp \
     $$S/tabletools.cpp $$S/tablemanager.cpp $$S/formulaengine.cpp $$S/spreadsheet.cpp
 HEADERS += $$files($$S/*.h)
@@ -22,4 +22,12 @@ RESOURCES += $$SGAB_ROOT/src/resources/resources.qrc
 equals(SGAB_NO_LLM, 1) {
     SOURCES += $$SGAB_ROOT/no-llm-edition/src/smartengine.cpp
     HEADERS += $$SGAB_ROOT/no-llm-edition/src/smartengine.h
+    HEADERS -= $$S/facedialog.h $$S/facesession.h $$S/faceengine.h
+} else {
+    SOURCES += $$S/faceengine.cpp $$S/facesession.cpp $$S/facedialog.cpp
+    # the face model lies next to the programs
+    !exists($$SGAB_BIN): mkpath($$SGAB_BIN)
+    FACE_IN = $$system_path($$SGAB_ROOT/src/resources/face/face.sgm)
+    FACE_OUT = $$system_path($$SGAB_BIN/face.sgm)
+    QMAKE_POST_LINK += $$QMAKE_COPY $$shell_quote($$FACE_IN) $$shell_quote($$FACE_OUT)
 }

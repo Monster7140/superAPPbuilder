@@ -7,6 +7,10 @@
 // the operating system's secure random generator and PBKDF2-HMAC-SHA256 at 600,000 iterations
 // (the OWASP recommendation). Checks run in constant time, unknown user names cost as much time
 // as known ones, and repeated wrong passwords lock the account for a growing time.
+//
+// A person can also sign in with their face or fingerprint (LLM edition). What is kept for that is in
+// _sgab_signin_keys: 128 numbers per picture of the face (no picture) or the public half of a Windows
+// Hello key (no fingerprint), encrypted for this Windows user on this PC, never part of an export.
 #include <QByteArray>
 #include <QDateTime>
 #include <QString>
@@ -52,6 +56,30 @@ struct User {
     QVariantMap toMap() const;   // never includes the password hash
 };
 
+// Face and fingerprint sign-in is part of the LLM edition only.
+inline bool keysSupported()
+{
+#ifdef SGAB_NO_LLM
+    return false;
+#else
+    return true;
+#endif
+}
+
+// How a person can sign in besides the password.
+enum KeyKind { FaceKey, FingerprintKey };
+struct SignInKey {
+    int id = 0;
+    QString user;
+    KeyKind kind = FaceKey;
+    QByteArray data;
+};
+
+// Encrypts for the current Windows user (DPAPI); elsewhere the data is only marked. unprotect gives
+// an empty array for data of another PC or user.
+QByteArray protect(const QByteArray &data);
+QByteArray unprotect(const QByteArray &data);
+
 struct LoginResult {
     bool ok = false;
     User user;
@@ -82,10 +110,26 @@ public:
     bool setActive(const QString &name, bool active, QString *error = 0);
     bool unlock(const QString &name);
     LoginResult login(const QString &name, const QString &password, const QDateTime &nowUtc = QDateTime());
+    // ---- face and fingerprint
+    QList<SignInKey> keys(KeyKind kind, const QString &user = QString());      // those that work on this PC
+    // replaces the person's earlier key of this kind on this PC
+    bool setKey(const QString &user, KeyKind kind, const QByteArray &data, QString *error = 0);
+    bool removeKeys(const QString &user);                                       // every kind, every PC
+    bool removeKeys(const QString &user, KeyKind kind);
+    bool checkPassword(const QString &name, const QString &password, QString *error = 0);   // counts and locks like login
+    // Signs in somebody whose face or fingerprint was just recognised: disabled and locked accounts stay out.
+    LoginResult loginWithKey(const QString &name, KeyKind kind);
+    // Face sign-in stops for a while after 5 unknown faces in 5 minutes.
+    void strangerSeen();
+    bool faceBlocked();
+    // Takes face and fingerprint data out of a database file (a copy that goes into an exported app).
+    static bool stripKeys(const QString &databaseFile);
     void log(const QString &name, const QString &event);   // sign-in history (_sgab_login_log, last 2000 events)
     QVariantList history(int max = 100);
 
 private:
+    LoginResult check(const QString &name, const QString &password, const QDateTime &nowUtc);
+    bool storePassword(const QString &name, const QString &password, int minLength, QString *error, bool mustChange);
     Database *m_db;
 };
 

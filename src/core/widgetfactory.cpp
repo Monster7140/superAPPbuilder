@@ -68,6 +68,15 @@ QString KpiCard::title() const { return m_title->text(); }
 void KpiCard::setValueText(const QString &v) { m_value->setText(v); }
 QString KpiCard::valueText() const { return m_value->text(); }
 
+void KpiCard::setValue(const QVariant &v)
+{
+    const int t = int(v.type());
+    const bool number = t == int(QVariant::Double) || t == int(QVariant::Int) || t == int(QVariant::LongLong) || t == int(QVariant::UInt) || t == int(QVariant::ULongLong);
+    if (!number || (m_prefix.isEmpty() && m_suffix.isEmpty() && m_decimals <= 0)) { setValueText(v.toString()); return; }
+    const QLocale loc(QLocale::English);
+    setValueText(m_prefix + (m_decimals > 0 ? loc.toString(v.toDouble(), 'f', m_decimals) : loc.toString(qRound64(v.toDouble()))) + m_suffix);
+}
+
 void KpiCard::setAccent(const QColor &c)
 {
     setStyleSheet(QStringLiteral("KpiCard { background: white; border: 1px solid #dfe3e8; border-left: 5px solid %1; border-radius: 6px; }"
@@ -88,12 +97,15 @@ RecordNavigator::RecordNavigator(QWidget *parent) : QWidget(parent)
     QHBoxLayout *l = new QHBoxLayout(this);
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(3);
-    struct B { const char *text; const char *tip; };
-    const B nav[] = {{"|<", "First record"}, {"<", "Previous record"}, {">", "Next record"}, {">|", "Last record"}};
+    struct B { const char *icon; const char *tip; };
+    const B nav[] = {{"chevrons-left", "First record"}, {"chevron-left", "Previous record"}, {"chevron-right", "Next record"}, {"chevrons-right", "Last record"}};
     QPushButton *buttons[4];
     for (int i = 0; i < 4; ++i) {
-        buttons[i] = new QPushButton(QLatin1String(nav[i].text), this);
+        buttons[i] = new QPushButton(this);
+        buttons[i]->setIcon(IconSet::icon(QLatin1String(nav[i].icon), QColor("#64748B")));
+        buttons[i]->setStyleSheet(QStringLiteral("padding: 4px 0;"));   // the theme's side padding leaves no room in 32 pixels
         buttons[i]->setToolTip(QLatin1String(nav[i].tip));
+        buttons[i]->setAccessibleName(QLatin1String(nav[i].tip));
         buttons[i]->setFixedWidth(32);
         l->addWidget(buttons[i]);
     }
@@ -469,6 +481,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         lp->setIconName(PROP("icon").toString());
         lp->setAccent(QColor(PROP("accent").toString()));
         lp->setPasswordToggle(PROP("showPasswordToggle").toBool());
+        lp->setKeySignIn(PROP("faceSignIn").toBool(), PROP("fingerprintSignIn").toBool());
         css.clear();
     } else if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) {
         um->setTitle(PROP("title").toString());
@@ -494,6 +507,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
     } else if (t == QLatin1String("KpiCard")) {
         KpiCard *k = static_cast<KpiCard *>(w);
         k->setTitle(PROP("title").toString());
+        k->setFormat(PROP("prefix").toString(), PROP("suffix").toString(), PROP("decimals").toInt());
         k->setValueText(PROP("prefix").toString() + PROP("value").toString() + PROP("suffix").toString());
         QColor accent(PROP("accent").toString());
         k->setAccent(accent.isValid() ? accent : QColor("#2E86DE"));
@@ -688,7 +702,7 @@ static bool applyValue(QWidget *w, const QVariant &v)
     }
     if (QSlider *s = qobject_cast<QSlider *>(w)) { s->setValue(v.toInt()); return true; }
     if (QProgressBar *p = qobject_cast<QProgressBar *>(w)) { p->setValue(v.toInt()); return true; }
-    if (KpiCard *k = qobject_cast<KpiCard *>(w)) { k->setValueText(v.toString()); return true; }
+    if (KpiCard *k = qobject_cast<KpiCard *>(w)) { k->setValue(v); return true; }
     if (QTextBrowser *b = qobject_cast<QTextBrowser *>(w)) { b->setHtml(v.toString()); return true; }
     if (TimerWidget *tw = qobject_cast<TimerWidget *>(w)) { if (v.toBool()) tw->timer()->start(); else tw->timer()->stop(); return true; }
     return false;

@@ -91,7 +91,7 @@ const Doc kDocs[] = {
     { "excel.exportQuery", "bool", "Writes the result of a query to a workbook." },
     { "excel.exportSource", "bool", "Writes edited data back into the layout of the original workbook." },
     { "excel.write", "bool", "Writes a list of rows to a workbook." },
-    { "excel.writeSheets", "bool", "Writes several sheets: { 'Sheet name': rows, ... }." },
+    { "excel.writeSheets", "bool", "Writes several sheets: { 'Sheet name': rows, ... }, or [['Sheet name', rows], ...] for a fixed order of the sheets." },
     { "excel.sources", "list", "The workbooks the tables came from: { file, sheet, table }." },
     { "excel.lastError", "text", "Message of the last Excel error." },
     // analysis
@@ -148,6 +148,11 @@ const Doc kDocs[] = {
     { "auth.userCount", "number", "Number of accounts." },
     { "auth.history", "list", "Recent sign-in events." },
     { "auth.checkPassword", "text", "Empty when the password is strong enough, otherwise why not." },
+    { "auth.loginWithFace", "bool", "Opens the camera and signs in the person who set up their face; false with auth.lastError()." },
+    { "auth.loginWithFingerprint", "bool", "Signs in with the fingerprint reader (Windows Hello); false with auth.lastError()." },
+    { "auth.setUpSignIn", "", "Shows the window where the signed-in user sets up or removes face and fingerprint sign-in." },
+    { "auth.hasFace", "bool", "True when the user (empty = the signed-in one) set up face sign-in on this PC." },
+    { "auth.hasFingerprint", "bool", "True when the user (empty = the signed-in one) set up fingerprint sign-in on this PC." },
     { "auth.lastError", "text", "Why the last call failed." },
     // widgets
     { "widget.name", "text", "Name of the widget." },

@@ -1,6 +1,10 @@
 #include "mainwindow.h"
 #include "auth.h"
 #include "loginwidgets.h"
+#ifndef SGAB_NO_LLM
+#include "facedialog.h"
+#include <QPainterPath>
+#endif
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -86,6 +90,63 @@ static void save(const QImage &img, const QString &dir, const QString &name)
 // Produces the screenshots used in the README (also a smoke test of the whole UI).
 static bool g_skipAiModel = false;   // --no-ai-model: screenshots without asking the real AI model
 
+#ifndef SGAB_NO_LLM
+// The windows of face and fingerprint sign-in, with a drawn person in place of a camera picture.
+static void faceScreenshots(QWidget *parent, const QString &dir)
+{
+    struct NoCamera : Face::PictureSource { void start(int) override {} void stop() override {} };
+    QImage pic(640, 480, QImage::Format_RGB32);
+    {
+        QPainter p(&pic);
+        p.setRenderHint(QPainter::Antialiasing);
+        QLinearGradient wall(0, 0, 640, 480);
+        wall.setColorAt(0, QColor("#CBD5E1"));
+        wall.setColorAt(1, QColor("#94A3B8"));
+        p.fillRect(pic.rect(), wall);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor("#334155"));
+        p.drawRoundedRect(QRectF(150, 400, 340, 200), 90, 90);
+        p.setBrush(QColor("#D9A27E"));
+        p.drawRoundedRect(QRectF(280, 330, 80, 110), 30, 30);
+        p.setBrush(QColor("#3F2A1D"));
+        p.drawEllipse(QRectF(208, 62, 224, 250));
+        p.setBrush(QColor("#E8B793"));
+        p.drawEllipse(QRectF(225, 100, 190, 260));
+        p.setBrush(QColor("#1E293B"));
+        p.drawEllipse(QRectF(268, 208, 20, 20));
+        p.drawEllipse(QRectF(352, 208, 20, 20));
+        p.setPen(QPen(QColor("#B97F5C"), 5, Qt::SolidLine, Qt::RoundCap));
+        p.setBrush(Qt::NoBrush);
+        p.drawArc(QRectF(306, 235, 28, 32), 190 * 16, 160 * 16);
+        p.setPen(QPen(QColor("#9F4A3C"), 6, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(QRectF(282, 262, 76, 46), 200 * 16, 140 * 16);
+    }
+    Face::FaceDialog d(Face::Session(Face::Session::SignIn, QList<Face::Person>()), QStringLiteral("Sales Manager"), parent, new NoCamera);
+    Face::State s;
+    s.step = Face::State::TurnLeft;
+    s.instruction = QStringLiteral("Slowly turn your head to your left");
+    s.progress = 40;
+    d.showPicture(pic);
+    d.showState(s);
+    d.show();
+    QApplication::processEvents();
+    save(d.grab().toImage(), dir, QStringLiteral("face_sign_in.png"));
+    d.hide();
+
+    SignInKeysDialog::Handlers h;
+    h.confirm = [](const QString &, QString *) { return true; };
+    h.isSetUp = [](Auth::KeyKind k) { return k == Auth::FaceKey; };
+    h.problem = [](Auth::KeyKind) { return QString(); };
+    h.setUp = [](Auth::KeyKind, QWidget *, QString *) { return true; };
+    h.remove = [](Auth::KeyKind) {};
+    SignInKeysDialog k(parent, QStringLiteral("Sam Lee"), QList<Auth::KeyKind>() << Auth::FaceKey << Auth::FingerprintKey, h);
+    k.show();
+    QApplication::processEvents();
+    save(k.grab().toImage(), dir, QStringLiteral("face_fingerprint_setup.png"));
+    k.hide();
+}
+#endif
+
 // Sign-in: the secure example next to the project (sales_manager_secure.sgab): the login form in the
 // designer, the locked app, a refused password, the signed-in app with the user menu, the Users form.
 static void loginScreenshots(MainWindow &w, const QString &dir, const QString &projectPath)
@@ -115,6 +176,13 @@ static void loginScreenshots(MainWindow &w, const QString &dir, const QString &p
         QLineEdit *u = lp->findChild<QLineEdit *>(QStringLiteral("loginUser"));
         QLineEdit *p = lp->findChild<QLineEdit *>(QStringLiteral("loginPassword"));
         QPushButton *b = lp->findChild<QPushButton *>(QStringLiteral("loginButton"));
+#ifndef SGAB_NO_LLM
+        lp->setMode(LoginPanel::SignUp);
+        QApplication::processEvents();
+        save(rw->grab().toImage(), dir, QStringLiteral("sign_up.png"));
+        lp->setMode(LoginPanel::SignIn);
+        faceScreenshots(rw, dir);
+#endif
         if (u && p && b) {
             u->setText(QStringLiteral("demo"));
             p->setText(QStringLiteral("not-my-password"));
@@ -402,6 +470,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
 
     RuntimeWindow *rw = w.runApp();
     if (rw) {
+        rw->runtime()->setHeadless(true);   // a message box would wait for a click that never comes
         rw->resize(1240, 860);
         QApplication::processEvents();
         save(rw->grab().toImage(), dir, QStringLiteral("running_app.png"));
@@ -521,6 +590,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
             if (QComboBox *c = rw->findChild<QComboBox *>(QStringLiteral("cboCity"))) c->setEditText(QStringLiteral("Lisbon"));
             if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("txtCity"))) e->setText(QStringLiteral("Lisbon"));
             if (QSpinBox *sp = rw->findChild<QSpinBox *>(QStringLiteral("spnCreditLimit"))) sp->setValue(25000);
+            rw->runtime()->setHeadless(true);
             if (QAbstractButton *b = rw->findChild<QAbstractButton *>(QStringLiteral("btnSave"))) b->click();
             QApplication::processEvents();
             if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("searchSearch"))) e->setText(QStringLiteral("Contoso"));

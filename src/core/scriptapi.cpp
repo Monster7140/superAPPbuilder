@@ -364,6 +364,26 @@ bool AuthApi::login(const QVariant &user, const QVariant &password)
 
 void AuthApi::logout() { m_rt->logout(); }
 
+bool AuthApi::loginWithFace()
+{
+    QString err;
+    const bool ok = m_rt->loginWithKey(Auth::FaceKey, &err);
+    m_lastError = ok ? QString() : err;
+    return ok;
+}
+
+bool AuthApi::loginWithFingerprint()
+{
+    QString err;
+    const bool ok = m_rt->loginWithKey(Auth::FingerprintKey, &err);
+    m_lastError = ok ? QString() : err;
+    return ok;
+}
+
+void AuthApi::setUpSignIn() { m_rt->promptSignInKeys(); }
+bool AuthApi::hasFace(const QVariant &user) { return m_rt->hasKey(Auth::FaceKey, user.toString()); }
+bool AuthApi::hasFingerprint(const QVariant &user) { return m_rt->hasKey(Auth::FingerprintKey, user.toString()); }
+
 bool AuthApi::changePassword(const QVariant &current, const QVariant &password)
 {
     QString err;

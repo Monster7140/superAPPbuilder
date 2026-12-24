@@ -9,6 +9,11 @@
 #include "aiassistant.h"
 #include "aipanel.h"
 #include "auth.h"
+#include "winhello.h"
+#ifndef SGAB_NO_LLM
+#include "facedialog.h"
+#include <QElapsedTimer>
+#endif
 
 #include <QApplication>
 #include <QDir>
@@ -79,6 +84,33 @@ int main(int argc, char *argv[])
         if (args.contains(QStringLiteral("--data-path"))) { QTextStream(stdout) << dbPath << "\n"; return 0; }
     }
 
+#ifndef SGAB_NO_LLM
+    // --check-signin [picture]: what face and fingerprint sign-in find on this PC (support, CI). Opens no
+    // camera and signs nobody in; with a picture it also tries the face model on it.
+    const int ci = args.indexOf(QStringLiteral("--check-signin"));
+    if (ci >= 0) {
+        QTextStream o(stdout);
+        Face::Engine engine;
+        QString why;
+        const bool model = engine.load(QString(), &why);
+        const Hello::Status hello = Hello::status();
+        o << "face model: " << (model ? QStringLiteral("ok") : why) << "\n"
+          << "cameras: " << Face::WebCamera::count() << "\n"
+          << "windows hello: " << (hello.available ? QStringLiteral("ready") : hello.reason) << "\n"
+          << "fingerprint reader: " << (hello.fingerprintReader ? "yes" : "no") << "\n";
+        if (model && ci + 1 < args.size()) {
+            const QImage picture(args.at(ci + 1));
+            QElapsedTimer t;
+            t.start();
+            const QVector<Face::Detection> faces = engine.detect(picture);
+            const qint64 found = t.restart();
+            const int numbers = faces.isEmpty() ? 0 : engine.describe(picture, faces.first()).size();
+            o << "faces in the picture: " << faces.size() << " (" << numbers << " numbers, " << found << " + " << t.elapsed() << " ms)\n";
+        }
+        return model ? 0 : 6;
+    }
+#endif
+
     // --login user password: sign in before anything else (apps that require sign-in; CI checks)
     QString loginUser, loginPassword;
     const int li = args.indexOf(QStringLiteral("--login"));
@@ -133,6 +165,12 @@ int main(int argc, char *argv[])
     int si = args.indexOf(QStringLiteral("--screenshot"));
     if (si >= 0 && si + 1 < args.size()) {
         w->resize(1240, 860);
+        // --size 1920x1040: the size of the window
+        const int zi = args.indexOf(QStringLiteral("--size"));
+        if (zi >= 0 && zi + 1 < args.size()) {
+            const QStringList wh = args.at(zi + 1).toLower().split(QLatin1Char('x'));
+            if (wh.size() == 2 && wh.at(0).toInt() > 0 && wh.at(1).toInt() > 0) w->resize(wh.at(0).toInt(), wh.at(1).toInt());
+        }
         // --form name: show that form first
         int fi = args.indexOf(QStringLiteral("--form"));
         if (fi >= 0 && fi + 1 < args.size()) rt->showForm(args.at(fi + 1));

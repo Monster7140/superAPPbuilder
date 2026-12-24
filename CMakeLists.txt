@@ -81,6 +81,7 @@ set(CORE_SOURCES
   src/core/tablemanager.cpp
   src/core/formulaengine.cpp
   src/core/spreadsheet.cpp
+  src/core/winhello.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )
@@ -88,6 +89,14 @@ set(CORE_SOURCES
 if(SGAB_NO_LLM)
   add_definitions(-DSGAB_NO_LLM)
   list(APPEND CORE_SOURCES no-llm-edition/src/smartengine.cpp)
+else()
+  # face sign-in: the camera comes from Qt Multimedia
+  find_package(Qt5 5.7 REQUIRED COMPONENTS Multimedia)
+  list(APPEND CORE_SOURCES src/core/faceengine.cpp src/core/facesession.cpp src/core/facedialog.cpp)
+  # run at a useful speed in debug builds too
+  if(NOT MSVC)
+    set_source_files_properties(src/core/faceengine.cpp PROPERTIES COMPILE_FLAGS -O3)
+  endif()
 endif()
 
 add_library(sgab_core STATIC ${CORE_SOURCES})
@@ -97,7 +106,12 @@ if(SGAB_NO_LLM)
 endif()
 target_link_libraries(sgab_core PUBLIC Qt5::Core Qt5::Gui Qt5::Widgets Qt5::Sql Qt5::Qml Qt5::PrintSupport Qt5::Network)
 if(WIN32)
-  target_link_libraries(sgab_core PUBLIC bcrypt)   # BCryptGenRandom: secure random salts for password hashes
+  target_link_libraries(sgab_core PUBLIC bcrypt crypt32)   # secure random salts and signatures, encrypted sign-in data
+endif()
+if(NOT SGAB_NO_LLM)
+  target_link_libraries(sgab_core PUBLIC Qt5::Multimedia)
+  # the face model lies next to the programs
+  configure_file(src/resources/face/face.sgm ${CMAKE_CURRENT_BINARY_DIR}/face.sgm COPYONLY)
 endif()
 
 set(IDE_SOURCES
@@ -160,6 +174,8 @@ if(SGAB_BUILD_TESTS)
   set_tests_properties(sgab_ai_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(sgab_auth_tests tests/test_auth.cpp)
   target_link_libraries(sgab_auth_tests PRIVATE sgab_core Qt5::Test)
+  target_compile_definitions(sgab_auth_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                                                     SGAB_FACE_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/src/resources/face/face.sgm")
   add_test(NAME sgab_auth_tests COMMAND sgab_auth_tests)
   set_tests_properties(sgab_auth_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(SGAB_NO_LLM)

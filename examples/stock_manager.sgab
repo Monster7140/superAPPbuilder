@@ -1,0 +1,766 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Stock Manager",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "stock_manager.db",
+  "startForm": "Overview",
+  "showFormTabs": true,
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Overview",
+      "title": "Overview",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0001",
+          "type": "AppBar",
+          "name": "barOverview",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Stock Manager",
+            "subtitle": "What is in stock, what is moving and what to order",
+            "icon": "package",
+            "actions": [
+              "Stock report|file-text",
+              "Export|download"
+            ],
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0002",
+          "type": "KpiCard",
+          "name": "kpiValue",
+          "x": 24,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Stock value (cost)",
+            "prefix": "$ ",
+            "accent": "#0F766E",
+            "bindQuery": "SELECT SUM(Stock * Unit_Cost) FROM Products"
+          }
+        },
+        {
+          "id": "w0003",
+          "type": "KpiCard",
+          "name": "kpiItems",
+          "x": 312,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Products",
+            "accent": "#2563EB",
+            "bindQuery": "SELECT COUNT(*) FROM Products"
+          }
+        },
+        {
+          "id": "w0004",
+          "type": "KpiCard",
+          "name": "kpiLow",
+          "x": 600,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "To reorder",
+            "accent": "#D97706",
+            "bindQuery": "SELECT COUNT(*) FROM Products WHERE Stock <= Reorder_Level"
+          }
+        },
+        {
+          "id": "w0005",
+          "type": "KpiCard",
+          "name": "kpiOut",
+          "x": 888,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Out of stock",
+            "accent": "#DC2626",
+            "bindQuery": "SELECT COUNT(*) FROM Products WHERE Stock <= 0"
+          }
+        },
+        {
+          "id": "w0006",
+          "type": "Chart",
+          "name": "chartMoves",
+          "x": 24,
+          "y": 200,
+          "w": 744,
+          "h": 260,
+          "props": {
+            "chartType": "line",
+            "title": "Units in and out per month",
+            "showValues": false,
+            "bindQuery": "SELECT substr(Date, 1, 7), SUM(CASE WHEN Type = 'In' THEN Quantity ELSE 0 END) AS \"In\", SUM(CASE WHEN Type = 'Out' THEN Quantity ELSE 0 END) AS \"Out\" FROM Movements GROUP BY 1 ORDER BY 1"
+          }
+        },
+        {
+          "id": "w0007",
+          "type": "Card",
+          "name": "cardLow",
+          "x": 788,
+          "y": 200,
+          "w": 368,
+          "h": 536,
+          "props": {
+            "title": "Reorder now",
+            "subtitle": "Lowest stock first - click to open",
+            "icon": "triangle-exclamation-point",
+            "accent": "#D97706"
+          }
+        },
+        {
+          "id": "w0008",
+          "type": "CardList",
+          "name": "listLow",
+          "x": 800,
+          "y": 276,
+          "w": 344,
+          "h": 448,
+          "props": {
+            "leading": "number",
+            "rowHeight": 58,
+            "accent": "#D97706",
+            "bindQuery": "SELECT Name, 'Stock ' || Stock || ', reorder at ' || Reorder_Level, SKU FROM Products WHERE Stock <= Reorder_Level ORDER BY 1.0 * Stock / Reorder_Level, Name"
+          }
+        },
+        {
+          "id": "w0009",
+          "type": "Chart",
+          "name": "chartValue",
+          "x": 24,
+          "y": 476,
+          "w": 362,
+          "h": 260,
+          "props": {
+            "chartType": "pie",
+            "title": "Stock value by category",
+            "bindQuery": "SELECT Category, ROUND(SUM(Stock * Unit_Cost)) FROM Products GROUP BY 1 ORDER BY 2 DESC"
+          }
+        },
+        {
+          "id": "w0010",
+          "type": "Chart",
+          "name": "chartTop",
+          "x": 406,
+          "y": 476,
+          "w": 362,
+          "h": 260,
+          "props": {
+            "chartType": "hbar",
+            "title": "Most used products",
+            "bindQuery": "SELECT Product, SUM(Quantity) FROM Movements WHERE Type = 'Out' GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Products",
+      "title": "Products",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0011",
+          "type": "AppBar",
+          "name": "barProducts",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Products",
+            "subtitle": "Find a product, correct its details, book goods in and out",
+            "icon": "boxes",
+            "actions": [
+              "New product|plus",
+              "Import Excel|upload"
+            ],
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0012",
+          "type": "SearchBox",
+          "name": "txtFind",
+          "x": 24,
+          "y": 86,
+          "w": 260,
+          "h": 34,
+          "props": {
+            "placeholder": "Search name, SKU, shelf...",
+            "targetGrid": "gridProducts"
+          }
+        },
+        {
+          "id": "w0013",
+          "type": "Tags",
+          "name": "tagsCategory",
+          "x": 300,
+          "y": 88,
+          "w": 470,
+          "h": 32,
+          "props": {
+            "items": [
+              "All",
+              "Tools",
+              "Electrical",
+              "Safety",
+              "Office"
+            ],
+            "selectable": "single",
+            "selected": [
+              "All"
+            ],
+            "chipStyle": "outline",
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0014",
+          "type": "DataGrid",
+          "name": "gridProducts",
+          "x": 24,
+          "y": 134,
+          "w": 750,
+          "h": 602,
+          "props": {
+            "bindTable": "Products",
+            "editable": true,
+            "sortable": true
+          }
+        },
+        {
+          "id": "w0015",
+          "type": "Card",
+          "name": "cardProduct",
+          "x": 792,
+          "y": 86,
+          "w": 364,
+          "h": 404,
+          "props": {
+            "title": "Product",
+            "subtitle": "Changes are saved as you leave a field",
+            "icon": "package",
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0016",
+          "type": "Label",
+          "name": "lbltxtName",
+          "x": 812,
+          "y": 164,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Name",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0017",
+          "type": "LineEdit",
+          "name": "txtName",
+          "x": 926,
+          "y": 164,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Name"
+          }
+        },
+        {
+          "id": "w0018",
+          "type": "Label",
+          "name": "lblcboCategory",
+          "x": 812,
+          "y": 202,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Category",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0019",
+          "type": "ComboBox",
+          "name": "cboCategory",
+          "x": 926,
+          "y": 202,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Category",
+            "items": [
+              "Tools",
+              "Electrical",
+              "Safety",
+              "Office"
+            ]
+          }
+        },
+        {
+          "id": "w0020",
+          "type": "Label",
+          "name": "lblcboSupplier",
+          "x": 812,
+          "y": 240,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Supplier",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0021",
+          "type": "ComboBox",
+          "name": "cboSupplier",
+          "x": 926,
+          "y": 240,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Supplier",
+            "itemsTable": "Suppliers",
+            "itemsColumn": "Supplier"
+          }
+        },
+        {
+          "id": "w0022",
+          "type": "Label",
+          "name": "lblspnCost",
+          "x": 812,
+          "y": 278,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Unit cost",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0023",
+          "type": "DoubleSpinBox",
+          "name": "spnCost",
+          "x": 926,
+          "y": 278,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Unit_Cost",
+            "prefix": "$ ",
+            "minimum": 0.0
+          }
+        },
+        {
+          "id": "w0024",
+          "type": "Label",
+          "name": "lblspnPrice",
+          "x": 812,
+          "y": 316,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Price",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0025",
+          "type": "DoubleSpinBox",
+          "name": "spnPrice",
+          "x": 926,
+          "y": 316,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Price",
+            "prefix": "$ ",
+            "minimum": 0.0
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "Label",
+          "name": "lblspnLevel",
+          "x": 812,
+          "y": 354,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Reorder at",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0027",
+          "type": "SpinBox",
+          "name": "spnLevel",
+          "x": 926,
+          "y": 354,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Reorder_Level"
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "Label",
+          "name": "lbltxtShelf",
+          "x": 812,
+          "y": 392,
+          "w": 110,
+          "h": 30,
+          "props": {
+            "text": "Shelf",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0029",
+          "type": "LineEdit",
+          "name": "txtShelf",
+          "x": 926,
+          "y": 392,
+          "w": 212,
+          "h": 30,
+          "props": {
+            "bindTable": "Products",
+            "bindColumn": "Location"
+          }
+        },
+        {
+          "id": "w0030",
+          "type": "Badge",
+          "name": "badgeStock",
+          "x": 812,
+          "y": 442,
+          "w": 326,
+          "h": 28,
+          "props": {
+            "text": "In stock",
+            "variant": "success",
+            "alignment": "left"
+          }
+        },
+        {
+          "id": "w0031",
+          "type": "Card",
+          "name": "cardBook",
+          "x": 792,
+          "y": 506,
+          "w": 364,
+          "h": 230,
+          "props": {
+            "title": "Book goods",
+            "subtitle": "Updates the stock and the history",
+            "icon": "arrow-left-right",
+            "accent": "#2563EB"
+          }
+        },
+        {
+          "id": "w0032",
+          "type": "Label",
+          "name": "lblQty",
+          "x": 812,
+          "y": 588,
+          "w": 80,
+          "h": 32,
+          "props": {
+            "text": "Quantity",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0033",
+          "type": "SpinBox",
+          "name": "spnQty",
+          "x": 926,
+          "y": 588,
+          "w": 212,
+          "h": 32,
+          "props": {
+            "value": 1,
+            "minimum": 1,
+            "maximum": 100000
+          }
+        },
+        {
+          "id": "w0034",
+          "type": "Label",
+          "name": "lblNote",
+          "x": 812,
+          "y": 630,
+          "w": 80,
+          "h": 32,
+          "props": {
+            "text": "Note",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0035",
+          "type": "LineEdit",
+          "name": "txtNote",
+          "x": 926,
+          "y": 630,
+          "w": 212,
+          "h": 32,
+          "props": {
+            "placeholder": "Delivery, order no. ..."
+          }
+        },
+        {
+          "id": "w0036",
+          "type": "Button",
+          "name": "btnReceive",
+          "x": 812,
+          "y": 682,
+          "w": 156,
+          "h": 36,
+          "props": {
+            "text": "Receive",
+            "variant": "success",
+            "icon": "plus",
+            "toolTip": "Code: VBA module Booking"
+          }
+        },
+        {
+          "id": "w0037",
+          "type": "Button",
+          "name": "btnIssue",
+          "x": 982,
+          "y": 682,
+          "w": 156,
+          "h": 36,
+          "props": {
+            "text": "Issue",
+            "variant": "primary",
+            "icon": "minus",
+            "toolTip": "Code: VBA module Booking"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reorder",
+      "title": "Reorder",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0038",
+          "type": "AppBar",
+          "name": "barReorder",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Reorder",
+            "subtitle": "Fills every low product up to twice its reorder level",
+            "icon": "truck",
+            "actions": [
+              "Order list to Excel|download"
+            ],
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0039",
+          "type": "KpiCard",
+          "name": "kpiOrderCost",
+          "x": 24,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Cost of this order",
+            "prefix": "$ ",
+            "decimals": 2,
+            "accent": "#D97706",
+            "bindQuery": "SELECT SUM(MAX(Reorder_Level * 2 - Stock, 1) * Unit_Cost) FROM Products WHERE Stock <= Reorder_Level"
+          }
+        },
+        {
+          "id": "w0040",
+          "type": "Chart",
+          "name": "chartOrder",
+          "x": 312,
+          "y": 88,
+          "w": 556,
+          "h": 220,
+          "props": {
+            "chartType": "hbar",
+            "title": "Order cost by supplier",
+            "bindQuery": "SELECT Supplier, ROUND(SUM(MAX(Reorder_Level * 2 - Stock, 1) * Unit_Cost)) FROM Products WHERE Stock <= Reorder_Level GROUP BY 1 ORDER BY 2 DESC"
+          }
+        },
+        {
+          "id": "w0041",
+          "type": "Alert",
+          "name": "alertReorder",
+          "x": 888,
+          "y": 88,
+          "w": 268,
+          "h": 140,
+          "props": {
+            "title": "How it works",
+            "text": "Delivered? Press the button below: all listed quantities are booked in.",
+            "variant": "info"
+          }
+        },
+        {
+          "id": "w0042",
+          "type": "Button",
+          "name": "btnReceiveAll",
+          "x": 888,
+          "y": 242,
+          "w": 268,
+          "h": 40,
+          "props": {
+            "text": "Book whole order in",
+            "variant": "success",
+            "icon": "check"
+          }
+        },
+        {
+          "id": "w0043",
+          "type": "DataGrid",
+          "name": "gridOrder",
+          "x": 24,
+          "y": 324,
+          "w": 1132,
+          "h": 412,
+          "props": {
+            "bindQuery": "SELECT p.Supplier, p.SKU, p.Name, p.Stock, p.Reorder_Level AS \"Reorder at\", MAX(p.Reorder_Level * 2 - p.Stock, 1) AS \"Order qty\", ROUND(MAX(p.Reorder_Level * 2 - p.Stock, 1) * p.Unit_Cost, 2) AS Cost, s.Lead_Days AS \"Lead days\" FROM Products p LEFT JOIN Suppliers s ON s.Supplier = p.Supplier WHERE p.Stock <= p.Reorder_Level ORDER BY p.Supplier, p.Name",
+            "editable": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "History",
+      "title": "History",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0044",
+          "type": "AppBar",
+          "name": "barHistory",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Stock history",
+            "subtitle": "Every booking, newest first",
+            "icon": "clock",
+            "actions": [],
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0045",
+          "type": "SearchBox",
+          "name": "txtFindMove",
+          "x": 24,
+          "y": 86,
+          "w": 300,
+          "h": 34,
+          "props": {
+            "placeholder": "Search product, note...",
+            "targetGrid": "gridMoves"
+          }
+        },
+        {
+          "id": "w0046",
+          "type": "TabBar",
+          "name": "tabType",
+          "x": 344,
+          "y": 84,
+          "w": 300,
+          "h": 38,
+          "props": {
+            "items": [
+              "All",
+              "In",
+              "Out"
+            ],
+            "tabStyle": "segmented",
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0047",
+          "type": "DataGrid",
+          "name": "gridMoves",
+          "x": 24,
+          "y": 134,
+          "w": 744,
+          "h": 602,
+          "props": {
+            "bindQuery": "SELECT Date, Type, SKU, Product, Quantity, Note FROM Movements ORDER BY Date DESC, _id DESC",
+            "editable": false
+          }
+        },
+        {
+          "id": "w0048",
+          "type": "PivotTable",
+          "name": "pivotMoves",
+          "x": 788,
+          "y": 134,
+          "w": 368,
+          "h": 602,
+          "props": {
+            "bindTable": "Movements",
+            "rowField": "Product",
+            "columnField": "Type",
+            "valueField": "Quantity",
+            "aggregate": "sum"
+          }
+        }
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Stock Manager: navigation, filters, report and Excel files. Booking goods is in the VBA module Booking.\nfunction app_start() {\n    moveDemoDates([[\"Movements\", \"Date\"]]);\n}\n\nfunction Overview_load() { showStock(); }\n\nfunction barOverview_action(name) {\n    if (name == \"Stock report\") stockReport();\n    else exportTo(\"stock.xlsx\", { \"Products\": \"SELECT * FROM Products\", \"Movements\": \"SELECT * FROM Movements\" });\n}\n\nfunction exportTo(fileName, sheets) {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", fileName);\n    if (!path) return;\n    var data = {};\n    for (var name in sheets) data[name] = db.table(sheets[name]);\n    if (excel.writeSheets(path, data)) app.setStatus(\"Saved \" + path);\n}\n\n// A click on a low product opens it on the Products form\nfunction listLow_selected(name, index, row) {\n    app.showForm(\"Products\");\n    openProduct(row[2]);\n}\n\nfunction openProduct(sku) {\n    tagsCategory.value = \"All\";\n    txtFind.text = \"\";\n    gridProducts.setFilter(\"\");\n    var rows = gridProducts.rows();\n    for (var i = 0; i < rows.length; i++) if (rows[i].SKU == sku) db.setCurrent(\"Products\", i);\n    showStock();\n}\n\nfunction tagsCategory_changed(category) {\n    gridProducts.setFilter(category == \"All\" || !category ? \"\" : \"Category = '\" + category + \"'\");\n    showStock();\n}\n\nfunction gridProducts_selected(row) { showStock(); }\nfunction gridProducts_edited() { showStock(); }\n\nfunction showStock() {\n    var p = db.current(\"Products\");\n    if (!p || !p.SKU) { badgeStock.text = \"No product selected\"; badgeStock.variant = \"neutral\"; return; }\n    var stock = Number(p.Stock);\n    badgeStock.text = stock <= 0 ? \"Out of stock\" : stock + \" in stock\" + (stock <= p.Reorder_Level ? \" - reorder\" : \"\");\n    badgeStock.variant = stock <= 0 ? \"danger\" : stock <= p.Reorder_Level ? \"warning\" : \"success\";\n}\n\nfunction barProducts_action(name) {\n    if (name == \"New product\") {\n        var title = app.input(\"Name of the new product\", \"\");\n        if (!title) return;\n        var sku = \"NEW-\" + (100 + Number(db.scalar(\"SELECT IFNULL(MAX(_id), 0) + 1 FROM Products\")));\n        db.insert(\"Products\", { SKU: sku, Name: title, Category: \"Tools\", Stock: 0, Reorder_Level: 10, Unit_Cost: 0, Price: 0 });\n        openProduct(sku);\n    } else {\n        var path = app.openFile(\"Excel / CSV (*.xlsx *.xlsm *.csv)\");\n        if (path) app.message(\"Added to: \" + excel.importFile(path, { mode: \"append\" }).join(\", \"));\n    }\n}\n\nfunction tabType_changed(type) {\n    gridMoves.setFilter(type == \"All\" ? \"\" : \"Type = '\" + type + \"'\");\n    pivotMoves.set(\"filter\", type == \"All\" ? \"\" : \"Type = '\" + type + \"'\");\n}\n\nfunction barReorder_action() {\n    exportTo(\"order_list.xlsx\", { \"Order\": gridOrderSql() });\n}\nfunction gridOrderSql() { return gridOrder.get(\"bindQuery\"); }\n\nfunction btnReceiveAll_clicked() {\n    var rows = db.query(gridOrderSql());\n    if (!rows.length) { app.message(\"Nothing to order: every product is above its reorder level.\"); return; }\n    if (!app.confirm(\"Book in \" + rows.length + \" products?\")) return;\n    db.begin();\n    for (var i = 0; i < rows.length; i++) BookGoods(rows[i].SKU, rows[i].Name, \"In\", rows[i][\"Order qty\"], \"Reorder\");\n    db.commit();\n    app.setStatus(rows.length + \" products booked in\");\n    showStock();\n}\n\nfunction stockReport() {\n    report.clear();\n    report.title(\"Stock report\");\n    report.kpi(\"Stock value\", \"$ \" + FormatNumber(db.scalar(\"SELECT SUM(Stock * Unit_Cost) FROM Products\"), 0));\n    report.kpi(\"Sales value\", \"$ \" + FormatNumber(db.scalar(\"SELECT SUM(Stock * Price) FROM Products\"), 0));\n    report.kpi(\"To reorder\", db.count(\"Products\", \"Stock <= Reorder_Level\"));\n    report.chart(\"SELECT Category, SUM(Stock * Unit_Cost) FROM Products GROUP BY 1 ORDER BY 2 DESC\", \"bar\", \"Stock value by category\");\n    report.table(gridOrderSql(), \"Reorder list\");\n    report.table(\"SELECT SKU, Name, Category, Stock, Location, ROUND(Stock * Unit_Cost, 2) AS Value FROM Products ORDER BY Category, Name\", \"All products\");\n    report.show();\n}\n"
+    },
+    {
+      "name": "Booking",
+      "language": "vba",
+      "code": "' Booking goods in and out (VBA). BookGoods is also used by the Reorder form.\nSub btnReceive_Click()\n    BookCurrent \"In\"\nEnd Sub\n\nSub btnIssue_Click()\n    BookCurrent \"Out\"\nEnd Sub\n\nSub BookCurrent(direction)\n    Dim p, qty\n    Set p = db.Current(\"Products\")\n    If IsEmpty(p(\"SKU\")) Then\n        MsgBox \"Select a product first.\", vbExclamation\n        Exit Sub\n    End If\n    qty = spnQty.Value\n    If direction = \"Out\" And qty > p(\"Stock\") Then\n        MsgBox \"Only \" & p(\"Stock\") & \" of \" & p(\"Name\") & \" in stock.\", vbExclamation, \"Not enough stock\"\n        Exit Sub\n    End If\n    db.Begin\n    BookGoods p(\"SKU\"), p(\"Name\"), direction, qty, txtNote.Text\n    db.Commit\n    app.SetStatus p(\"Name\") & \": \" & IIf(direction = \"In\", \"+\", \"-\") & qty\n    spnQty.Value = 1\n    txtNote.Text = \"\"\n    showStock\nEnd Sub\n\nSub BookGoods(sku, product, direction, qty, note)\n    Dim change\n    change = IIf(direction = \"In\", qty, -qty)\n    db.Exec \"UPDATE Products SET Stock = Stock + ? WHERE SKU = ?\", Array(change, sku)\n    db.Exec \"INSERT INTO Movements (Date, SKU, Product, Type, Quantity, Note) VALUES (?, ?, ?, ?, ?, ?)\", Array(app.Today(), sku, product, direction, qty, note)\nEnd Sub\n"
+    }
+  ]
+}

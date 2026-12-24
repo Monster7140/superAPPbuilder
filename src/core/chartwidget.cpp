@@ -77,7 +77,10 @@ static QString shortNumber(double v)
     if (a >= 1e6) return QString::number(v / 1e6, 'f', 1) + "M";
     if (a >= 1e4) return QString::number(v / 1e3, 'f', 1) + "K";
     if (v == qFloor(v)) return QString::number(qint64(v));
-    return QString::number(v, 'f', 2);
+    QString s = QString::number(v, 'f', 2);   // 8.50 -> 8.5
+    while (s.endsWith(QLatin1Char('0'))) s.chop(1);
+    if (s.endsWith(QLatin1Char('.'))) s.chop(1);
+    return s;
 }
 
 void ChartWidget::render(QPainter &p, const QRect &rect) const
@@ -163,7 +166,8 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
 
     const bool horizontal = m_type == QLatin1String("hbar");
     int labelSpace = horizontal ? qMin(area.width() / 3, 120) : fm.height() + 6;
-    int axisSpace = sgabTextWidth(fm, shortNumber(maxV)) + 8;
+    int axisSpace = 0;   // the widest number: 2.5 needs more room than 10
+    for (double v = minV; v <= maxV + step / 2; v += step) axisSpace = qMax(axisSpace, sgabTextWidth(fm, shortNumber(v)) + 8);
     QRect plot;
     // horizontal bars: room on the right for the value after the longest bar and the last axis number
     const int valueSpace = qMax(sgabTextWidth(fm, shortNumber(maxV)) / 2 + 4, m_showValues ? sgabTextWidth(fm, shortNumber(maxV)) + 8 : 10);
@@ -229,7 +233,10 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
         int every = qMax(1, int(n * sgabTextWidth(fm, "MMMMMM") / qMax(1, plot.width())) + 1);
         for (int i = 0; i < n; i += every) {
             double x = plot.left() + (n > 1 ? i * dx : plot.width() / 2.0);
-            p.drawText(QRectF(x - 45, plot.bottom() + 4, 90, fm.height()), Qt::AlignCenter, fm.elidedText(m_labels.at(i), Qt::ElideRight, 90));
+            const QString text = fm.elidedText(m_labels.at(i), Qt::ElideRight, 90);
+            const double tw = sgabTextWidth(fm, text) + 2;
+            const double left = qBound(double(area.left()), x - tw / 2, qMax(double(area.left()), area.right() - tw));   // the first and last label stay inside
+            p.drawText(QRectF(left, plot.bottom() + 4, tw, fm.height()), Qt::AlignCenter, text);
         }
     } else {
         double slot = (horizontal ? plot.height() : plot.width()) / double(n);

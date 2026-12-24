@@ -1,0 +1,817 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Project Tracker",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "project_tracker.db",
+  "startForm": "Board",
+  "showFormTabs": true,
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Board",
+      "title": "Board",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0099",
+          "type": "AppBar",
+          "name": "barBoard",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Project Tracker",
+            "subtitle": "Click a card, then move it on",
+            "icon": "columns-2",
+            "actions": [
+              "New task|plus",
+              "Status report|file-text"
+            ],
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0100",
+          "type": "ComboBox",
+          "name": "cboProject",
+          "x": 24,
+          "y": 86,
+          "w": 240,
+          "h": 34,
+          "props": {
+            "addAllItem": true,
+            "itemsTable": "Projects",
+            "itemsColumn": "Project"
+          }
+        },
+        {
+          "id": "w0101",
+          "type": "ComboBox",
+          "name": "cboPerson",
+          "x": 276,
+          "y": 86,
+          "w": 220,
+          "h": 34,
+          "props": {
+            "addAllItem": true,
+            "itemsTable": "People",
+            "itemsColumn": "Person"
+          }
+        },
+        {
+          "id": "w0102",
+          "type": "ToggleSwitch",
+          "name": "swLate",
+          "x": 516,
+          "y": 90,
+          "w": 200,
+          "h": 28,
+          "props": {
+            "text": "Only late tasks",
+            "accent": "#DC2626"
+          }
+        },
+        {
+          "id": "w0103",
+          "type": "Card",
+          "name": "cardTodo",
+          "x": 24,
+          "y": 134,
+          "w": 272,
+          "h": 602,
+          "props": {
+            "title": "To do",
+            "subtitle": "",
+            "icon": "circle",
+            "accent": "#64748B"
+          }
+        },
+        {
+          "id": "w0104",
+          "type": "CardList",
+          "name": "listTodo",
+          "x": 34,
+          "y": 196,
+          "w": 252,
+          "h": 530,
+          "props": {
+            "leading": "none",
+            "rowHeight": 62,
+            "accent": "#64748B"
+          }
+        },
+        {
+          "id": "w0105",
+          "type": "Card",
+          "name": "cardDoing",
+          "x": 308,
+          "y": 134,
+          "w": 272,
+          "h": 602,
+          "props": {
+            "title": "In progress",
+            "subtitle": "",
+            "icon": "loader",
+            "accent": "#2563EB"
+          }
+        },
+        {
+          "id": "w0106",
+          "type": "CardList",
+          "name": "listDoing",
+          "x": 318,
+          "y": 196,
+          "w": 252,
+          "h": 530,
+          "props": {
+            "leading": "none",
+            "rowHeight": 62,
+            "accent": "#2563EB"
+          }
+        },
+        {
+          "id": "w0107",
+          "type": "Card",
+          "name": "cardDone",
+          "x": 592,
+          "y": 134,
+          "w": 272,
+          "h": 602,
+          "props": {
+            "title": "Done",
+            "subtitle": "",
+            "icon": "circle-check",
+            "accent": "#059669"
+          }
+        },
+        {
+          "id": "w0108",
+          "type": "CardList",
+          "name": "listDone",
+          "x": 602,
+          "y": 196,
+          "w": 252,
+          "h": 530,
+          "props": {
+            "leading": "none",
+            "rowHeight": 62,
+            "accent": "#059669"
+          }
+        },
+        {
+          "id": "w0109",
+          "type": "Card",
+          "name": "cardTask",
+          "x": 880,
+          "y": 86,
+          "w": 276,
+          "h": 650,
+          "props": {
+            "title": "Task",
+            "subtitle": "",
+            "icon": "square-check",
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0110",
+          "type": "Badge",
+          "name": "badgePriority",
+          "x": 896,
+          "y": 158,
+          "w": 116,
+          "h": 26,
+          "props": {
+            "text": "Normal",
+            "variant": "info"
+          }
+        },
+        {
+          "id": "w0111",
+          "type": "Badge",
+          "name": "badgeLate",
+          "x": 1020,
+          "y": 158,
+          "w": 120,
+          "h": 26,
+          "props": {
+            "text": "",
+            "variant": "neutral"
+          }
+        },
+        {
+          "id": "w0112",
+          "type": "Label",
+          "name": "lblWho",
+          "x": 896,
+          "y": 196,
+          "w": 244,
+          "h": 20,
+          "props": {
+            "text": "Who",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0113",
+          "type": "ComboBox",
+          "name": "cboWho",
+          "x": 896,
+          "y": 218,
+          "w": 244,
+          "h": 32,
+          "props": {
+            "itemsTable": "People",
+            "itemsColumn": "Person"
+          }
+        },
+        {
+          "id": "w0114",
+          "type": "Label",
+          "name": "lblDueTask",
+          "x": 896,
+          "y": 258,
+          "w": 244,
+          "h": 20,
+          "props": {
+            "text": "Due",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0115",
+          "type": "DateEdit",
+          "name": "dtTaskDue",
+          "x": 896,
+          "y": 280,
+          "w": 244,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0116",
+          "type": "Label",
+          "name": "lblPrio",
+          "x": 896,
+          "y": 320,
+          "w": 244,
+          "h": 20,
+          "props": {
+            "text": "Priority",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0117",
+          "type": "ComboBox",
+          "name": "cboPriority",
+          "x": 896,
+          "y": 342,
+          "w": 244,
+          "h": 32,
+          "props": {
+            "items": [
+              "Low",
+              "Normal",
+              "High"
+            ]
+          }
+        },
+        {
+          "id": "w0118",
+          "type": "Label",
+          "name": "lblSpent",
+          "x": 896,
+          "y": 382,
+          "w": 116,
+          "h": 20,
+          "props": {
+            "text": "Hours spent",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0119",
+          "type": "Label",
+          "name": "lblPlan",
+          "x": 1024,
+          "y": 382,
+          "w": 116,
+          "h": 20,
+          "props": {
+            "text": "Hours planned",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0120",
+          "type": "SpinBox",
+          "name": "spnSpent",
+          "x": 896,
+          "y": 404,
+          "w": 116,
+          "h": 32,
+          "props": {
+            "maximum": 999
+          }
+        },
+        {
+          "id": "w0121",
+          "type": "SpinBox",
+          "name": "spnPlan",
+          "x": 1024,
+          "y": 404,
+          "w": 116,
+          "h": 32,
+          "props": {
+            "maximum": 999
+          }
+        },
+        {
+          "id": "w0122",
+          "type": "ProgressBar",
+          "name": "prgTask",
+          "x": 896,
+          "y": 452,
+          "w": 244,
+          "h": 18,
+          "props": {
+            "value": 0
+          }
+        },
+        {
+          "id": "w0123",
+          "type": "Button",
+          "name": "btnSaveTask",
+          "x": 896,
+          "y": 488,
+          "w": 244,
+          "h": 38,
+          "props": {
+            "text": "Save changes",
+            "variant": "secondary",
+            "icon": "save",
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0124",
+          "type": "Button",
+          "name": "btnBack",
+          "x": 896,
+          "y": 540,
+          "w": 116,
+          "h": 38,
+          "props": {
+            "text": "Back",
+            "variant": "outline",
+            "icon": "arrow-left",
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0125",
+          "type": "Button",
+          "name": "btnForward",
+          "x": 1024,
+          "y": 540,
+          "w": 116,
+          "h": 38,
+          "props": {
+            "text": "Next",
+            "variant": "primary",
+            "icon": "arrow-right",
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0126",
+          "type": "Button",
+          "name": "btnDeleteTask",
+          "x": 896,
+          "y": 682,
+          "w": 244,
+          "h": 36,
+          "props": {
+            "text": "Delete task",
+            "variant": "text",
+            "icon": "trash",
+            "accent": "#DC2626"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects",
+      "title": "Projects",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0143",
+          "type": "AppBar",
+          "name": "barProjects",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Projects",
+            "subtitle": "How far along is each project?",
+            "icon": "folder-open",
+            "actions": [
+              "Export|download"
+            ],
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0127",
+          "type": "Card",
+          "name": "cardP1",
+          "x": 24,
+          "y": 88,
+          "w": 265,
+          "h": 236,
+          "props": {
+            "title": "Mobile app",
+            "subtitle": "Fourth Coffee",
+            "icon": "folder",
+            "accent": "#2563EB"
+          }
+        },
+        {
+          "id": "w0128",
+          "type": "ProgressRing",
+          "name": "ringP1",
+          "x": 40,
+          "y": 170,
+          "w": 120,
+          "h": 120,
+          "props": {
+            "accent": "#2563EB",
+            "title": "done",
+            "bindQuery": "SELECT 100.0 * SUM(CASE WHEN Status = 'Done' THEN Hours_Planned ELSE MIN(Hours_Spent, Hours_Planned) END) / SUM(Hours_Planned) FROM Tasks WHERE Project = 'Mobile app'"
+          }
+        },
+        {
+          "id": "w0129",
+          "type": "Label",
+          "name": "lblP1",
+          "x": 172,
+          "y": 180,
+          "w": 108,
+          "h": 60,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT SUM(Status = 'Done') || ' of ' || COUNT(*) || ' tasks' FROM Tasks WHERE Project = 'Mobile app'"
+          }
+        },
+        {
+          "id": "w0130",
+          "type": "Label",
+          "name": "lblE1",
+          "x": 172,
+          "y": 246,
+          "w": 108,
+          "h": 40,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT 'Ends ' || Ends FROM Projects WHERE Project = 'Mobile app'"
+          }
+        },
+        {
+          "id": "w0131",
+          "type": "Card",
+          "name": "cardP2",
+          "x": 313,
+          "y": 88,
+          "w": 265,
+          "h": 236,
+          "props": {
+            "title": "Web shop relaunch",
+            "subtitle": "Wingtip Toys",
+            "icon": "folder",
+            "accent": "#7C3AED"
+          }
+        },
+        {
+          "id": "w0132",
+          "type": "ProgressRing",
+          "name": "ringP2",
+          "x": 329,
+          "y": 170,
+          "w": 120,
+          "h": 120,
+          "props": {
+            "accent": "#7C3AED",
+            "title": "done",
+            "bindQuery": "SELECT 100.0 * SUM(CASE WHEN Status = 'Done' THEN Hours_Planned ELSE MIN(Hours_Spent, Hours_Planned) END) / SUM(Hours_Planned) FROM Tasks WHERE Project = 'Web shop relaunch'"
+          }
+        },
+        {
+          "id": "w0133",
+          "type": "Label",
+          "name": "lblP2",
+          "x": 461,
+          "y": 180,
+          "w": 108,
+          "h": 60,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT SUM(Status = 'Done') || ' of ' || COUNT(*) || ' tasks' FROM Tasks WHERE Project = 'Web shop relaunch'"
+          }
+        },
+        {
+          "id": "w0134",
+          "type": "Label",
+          "name": "lblE2",
+          "x": 461,
+          "y": 246,
+          "w": 108,
+          "h": 40,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT 'Ends ' || Ends FROM Projects WHERE Project = 'Web shop relaunch'"
+          }
+        },
+        {
+          "id": "w0135",
+          "type": "Card",
+          "name": "cardP3",
+          "x": 602,
+          "y": 88,
+          "w": 265,
+          "h": 236,
+          "props": {
+            "title": "Data warehouse",
+            "subtitle": "Trey Research",
+            "icon": "folder",
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0136",
+          "type": "ProgressRing",
+          "name": "ringP3",
+          "x": 618,
+          "y": 170,
+          "w": 120,
+          "h": 120,
+          "props": {
+            "accent": "#0F766E",
+            "title": "done",
+            "bindQuery": "SELECT 100.0 * SUM(CASE WHEN Status = 'Done' THEN Hours_Planned ELSE MIN(Hours_Spent, Hours_Planned) END) / SUM(Hours_Planned) FROM Tasks WHERE Project = 'Data warehouse'"
+          }
+        },
+        {
+          "id": "w0137",
+          "type": "Label",
+          "name": "lblP3",
+          "x": 750,
+          "y": 180,
+          "w": 108,
+          "h": 60,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT SUM(Status = 'Done') || ' of ' || COUNT(*) || ' tasks' FROM Tasks WHERE Project = 'Data warehouse'"
+          }
+        },
+        {
+          "id": "w0138",
+          "type": "Label",
+          "name": "lblE3",
+          "x": 750,
+          "y": 246,
+          "w": 108,
+          "h": 40,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT 'Ends ' || Ends FROM Projects WHERE Project = 'Data warehouse'"
+          }
+        },
+        {
+          "id": "w0139",
+          "type": "Card",
+          "name": "cardP4",
+          "x": 891,
+          "y": 88,
+          "w": 265,
+          "h": 236,
+          "props": {
+            "title": "Brand refresh",
+            "subtitle": "Margie's Travel",
+            "icon": "folder",
+            "accent": "#DB2777"
+          }
+        },
+        {
+          "id": "w0140",
+          "type": "ProgressRing",
+          "name": "ringP4",
+          "x": 907,
+          "y": 170,
+          "w": 120,
+          "h": 120,
+          "props": {
+            "accent": "#DB2777",
+            "title": "done",
+            "bindQuery": "SELECT 100.0 * SUM(CASE WHEN Status = 'Done' THEN Hours_Planned ELSE MIN(Hours_Spent, Hours_Planned) END) / SUM(Hours_Planned) FROM Tasks WHERE Project = 'Brand refresh'"
+          }
+        },
+        {
+          "id": "w0141",
+          "type": "Label",
+          "name": "lblP4",
+          "x": 1039,
+          "y": 180,
+          "w": 108,
+          "h": 60,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT SUM(Status = 'Done') || ' of ' || COUNT(*) || ' tasks' FROM Tasks WHERE Project = 'Brand refresh'"
+          }
+        },
+        {
+          "id": "w0142",
+          "type": "Label",
+          "name": "lblE4",
+          "x": 1039,
+          "y": 246,
+          "w": 108,
+          "h": 40,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "bindQuery": "SELECT 'Ends ' || Ends FROM Projects WHERE Project = 'Brand refresh'"
+          }
+        },
+        {
+          "id": "w0144",
+          "type": "Chart",
+          "name": "chartHours",
+          "x": 24,
+          "y": 344,
+          "w": 640,
+          "h": 392,
+          "props": {
+            "chartType": "bar",
+            "title": "Hours planned and spent",
+            "bindQuery": "SELECT Project, SUM(Hours_Planned) AS Planned, SUM(Hours_Spent) AS Spent FROM Tasks GROUP BY 1 ORDER BY 1"
+          }
+        },
+        {
+          "id": "w0145",
+          "type": "Card",
+          "name": "cardNext",
+          "x": 684,
+          "y": 344,
+          "w": 472,
+          "h": 392,
+          "props": {
+            "title": "Next deadlines",
+            "subtitle": "",
+            "icon": "calendar",
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0146",
+          "type": "Timeline",
+          "name": "tlNext",
+          "x": 704,
+          "y": 404,
+          "w": 436,
+          "h": 320,
+          "props": {
+            "accent": "#1D4ED8",
+            "bindQuery": "SELECT Task, Due, Project || ' - ' || Person FROM Tasks WHERE Status <> 'Done' ORDER BY Due LIMIT 6"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Team",
+      "title": "Team",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0147",
+          "type": "AppBar",
+          "name": "barTeam",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Team",
+            "subtitle": "Who has time, who has too much?",
+            "icon": "users",
+            "actions": [
+              "Balance check|scale"
+            ],
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0148",
+          "type": "Card",
+          "name": "cardTeam",
+          "x": 24,
+          "y": 88,
+          "w": 380,
+          "h": 648,
+          "props": {
+            "title": "People",
+            "subtitle": "Open hours",
+            "icon": "users",
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0149",
+          "type": "CardList",
+          "name": "listTeam",
+          "x": 36,
+          "y": 164,
+          "w": 356,
+          "h": 560,
+          "props": {
+            "rowHeight": 66,
+            "accent": "#1D4ED8",
+            "bindQuery": "SELECT p.Person, p.Role || ', ' || COUNT(t._id) || ' open tasks', IFNULL(SUM(t.Hours_Planned - t.Hours_Spent), 0) || ' h' FROM People p LEFT JOIN Tasks t ON t.Person = p.Person AND t.Status <> 'Done' GROUP BY p.Person, p.Role ORDER BY p.Person"
+          }
+        },
+        {
+          "id": "w0150",
+          "type": "Chart",
+          "name": "chartLoad",
+          "x": 424,
+          "y": 88,
+          "w": 732,
+          "h": 300,
+          "props": {
+            "chartType": "hbar",
+            "title": "Open hours per person",
+            "bindQuery": "SELECT Person, SUM(Hours_Planned - Hours_Spent) FROM Tasks WHERE Status <> 'Done' GROUP BY 1 ORDER BY 2 DESC"
+          }
+        },
+        {
+          "id": "w0151",
+          "type": "DataGrid",
+          "name": "gridTeamTasks",
+          "x": 424,
+          "y": 404,
+          "w": 732,
+          "h": 220,
+          "props": {
+            "bindQuery": "SELECT Task, Project, Status, Due, Hours_Planned AS Planned, Hours_Spent AS Spent, Person FROM Tasks WHERE Status <> 'Done' ORDER BY Due",
+            "editable": false
+          }
+        },
+        {
+          "id": "w0152",
+          "type": "Alert",
+          "name": "alertTeam",
+          "x": 424,
+          "y": 640,
+          "w": 732,
+          "h": 96,
+          "props": {
+            "title": "Balance check",
+            "text": "Press Balance check at the top right: a Python module looks for people with more open work than a week holds.",
+            "variant": "info"
+          }
+        }
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Project Tracker: the board. The checks of the Team form are in the Python module Balance.\nvar COLUMNS = [\"To do\", \"Doing\", \"Done\"];\nvar taskId = 0;\nvar boardIds = {};\n\nfunction app_start() {\n    moveDemoDates([[\"Tasks\", \"Due\"], [\"Tasks\", \"Finished\"], [\"Projects\", \"Starts\"], [\"Projects\", \"Ends\"]]);\n}\nfunction Board_load() { fillBoard(); }\n\nfunction boardFilter() {\n    var parts = [];\n    if (cboProject.value != \"(All)\") parts.push(\"Project = '\" + String(cboProject.value).replace(/'/g, \"''\") + \"'\");\n    if (cboPerson.value != \"(All)\") parts.push(\"Person = '\" + String(cboPerson.value).replace(/'/g, \"''\") + \"'\");\n    if (swLate.checked) parts.push(\"Status <> 'Done' AND Due < date('now', 'localtime')\");\n    return parts.length ? \" AND \" + parts.join(\" AND \") : \"\";\n}\n\nfunction fillBoard() {\n    var lists = { \"To do\": listTodo, \"Doing\": listDoing, \"Done\": listDone };\n    var cards = { \"To do\": cardTodo, \"Doing\": cardDoing, \"Done\": cardDone };\n    var titles = { \"To do\": \"To do\", \"Doing\": \"In progress\", \"Done\": \"Done\" };\n    var first = 0;\n    COLUMNS.forEach(function (status) {\n        var rows = db.query(\"SELECT _id, Task, Project, Person, Due FROM Tasks WHERE Status = ?\" + boardFilter() + \" ORDER BY Due\" + (status == \"Done\" ? \" DESC\" : \"\"), [status]);\n        lists[status].items = rows.map(function (r) { return r.Task + \"|\" + r.Project + \", \" + String(r.Person).split(\" \")[0] + \"|\" + String(r.Due).substring(5); });\n        boardIds[status] = rows.map(function (r) { return r._id; });\n        cards[status].title = titles[status] + \" (\" + rows.length + \")\";\n        if (!first && rows.length && status != \"Done\") first = rows[0]._id;\n    });\n    if (!db.scalar(\"SELECT COUNT(*) FROM Tasks WHERE _id = ?\", [taskId])) taskId = first;\n    showTask(taskId);\n}\nfunction cboProject_changed() { fillBoard(); }\nfunction cboPerson_changed() { fillBoard(); }\nfunction swLate_changed() { fillBoard(); }\nfunction listTodo_selected(title, index) { showTask(boardIds[\"To do\"][index]); }\nfunction listDoing_selected(title, index) { showTask(boardIds[\"Doing\"][index]); }\nfunction listDone_selected(title, index) { showTask(boardIds[\"Done\"][index]); }\n\nfunction showTask(id) {\n    taskId = id || 0;\n    var t = db.query(\"SELECT *, Status <> 'Done' AND Due < date('now', 'localtime') AS Late FROM Tasks WHERE _id = ?\", [taskId])[0];\n    [btnSaveTask, btnBack, btnForward, btnDeleteTask].forEach(function (b) { b.enabled = !!t; });\n    if (!t) { cardTask.title = \"No task\"; cardTask.set(\"subtitle\", \"Click a card on the board\"); return; }\n    cardTask.title = t.Task;\n    cardTask.set(\"subtitle\", t.Project);\n    badgePriority.text = t.Priority;\n    badgePriority.variant = t.Priority == \"High\" ? \"danger\" : t.Priority == \"Low\" ? \"neutral\" : \"info\";\n    badgeLate.text = t.Status == \"Done\" ? \"Finished\" : t.Late ? \"Late\" : \"On time\";\n    badgeLate.variant = t.Status == \"Done\" ? \"success\" : t.Late ? \"warning\" : \"neutral\";\n    cboWho.value = t.Person;\n    cboPriority.value = t.Priority;\n    dtTaskDue.value = t.Due;\n    spnSpent.value = t.Hours_Spent;\n    spnPlan.value = t.Hours_Planned;\n    prgTask.value = t.Hours_Planned > 0 ? Math.min(100, Math.round(100 * t.Hours_Spent / t.Hours_Planned)) : 0;\n    btnBack.enabled = t.Status != \"To do\";\n    btnForward.enabled = t.Status != \"Done\";\n}\n\nfunction btnSaveTask_clicked() {\n    db.update(\"Tasks\", { Person: cboWho.value, Priority: cboPriority.value, Due: dtTaskDue.value, Hours_Spent: spnSpent.value, Hours_Planned: spnPlan.value }, \"_id = ?\", [taskId]);\n    app.setStatus(\"Saved\");\n    fillBoard();\n}\nfunction moveTask(step) {\n    var status = COLUMNS[COLUMNS.indexOf(db.scalar(\"SELECT Status FROM Tasks WHERE _id = ?\", [taskId])) + step];\n    if (!status) return;\n    db.update(\"Tasks\", { Status: status, Finished: status == \"Done\" ? app.today() : null }, \"_id = ?\", [taskId]);\n    app.setStatus(cardTask.title + \": \" + status);\n    fillBoard();\n}\nfunction btnBack_clicked() { moveTask(-1); }\nfunction btnForward_clicked() { moveTask(1); }\nfunction btnDeleteTask_clicked() {\n    if (!app.confirm(\"Delete the task \\\"\" + cardTask.title + \"\\\"?\")) return;\n    db.remove(\"Tasks\", \"_id = ?\", [taskId]);\n    fillBoard();\n}\n\nfunction barBoard_action(name) {\n    if (name == \"New task\") {\n        var title = app.input(\"What has to be done?\", \"\");\n        if (!title) return;\n        var project = cboProject.value == \"(All)\" ? db.scalar(\"SELECT Project FROM Projects ORDER BY _id LIMIT 1\") : cboProject.value;\n        var person = cboPerson.value == \"(All)\" ? db.scalar(\"SELECT Person FROM People ORDER BY _id LIMIT 1\") : cboPerson.value;\n        taskId = db.insert(\"Tasks\", { Task: title, Project: project, Person: person, Status: \"To do\", Priority: \"Normal\",\n                                      Due: Format(DateAdd(\"d\", 7, app.today()), \"yyyy-mm-dd\"), Hours_Planned: 8, Hours_Spent: 0 });\n        fillBoard();\n    } else statusReport();\n}\n\nfunction statusReport() {\n    report.clear();\n    report.title(\"Project status\");\n    report.kpi(\"Open tasks\", db.count(\"Tasks\", \"Status <> 'Done'\"));\n    report.kpi(\"Late tasks\", db.count(\"Tasks\", \"Status <> 'Done' AND Due < date('now', 'localtime')\"));\n    report.kpi(\"Hours left\", db.scalar(\"SELECT SUM(Hours_Planned - Hours_Spent) FROM Tasks WHERE Status <> 'Done'\"));\n    report.chart(\"SELECT Project, SUM(Hours_Planned) AS Planned, SUM(Hours_Spent) AS Spent FROM Tasks GROUP BY 1\", \"bar\", \"Hours planned and spent\");\n    report.table(\"SELECT Project, Task, Person, Due, Priority FROM Tasks WHERE Status <> 'Done' AND Due < date('now', 'localtime') ORDER BY Due\", \"Late tasks\");\n    report.table(\"SELECT Project, Task, Person, Status, Due FROM Tasks WHERE Status <> 'Done' ORDER BY Project, Due\", \"Open tasks\");\n    report.show();\n}\n\nfunction barProjects_action() {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"projects.xlsx\");\n    if (path && excel.writeSheets(path, { \"Projects\": db.table(\"SELECT * FROM Projects\"), \"Tasks\": db.table(\"SELECT * FROM Tasks\"), \"People\": db.table(\"SELECT * FROM People\") }))\n        app.setStatus(\"Saved \" + path);\n}\n\nfunction listTeam_selected(person) {\n    gridTeamTasks.setFilter(\"Person = '\" + String(person).replace(/'/g, \"''\") + \"'\");\n}\n"
+    },
+    {
+      "name": "Balance",
+      "language": "python",
+      "code": "# Balance check (Python): compares everyone's open hours with the hours they work in a week.\n\ndef barTeam_action(name):\n    people = db.query(\"SELECT Person, Week_Hours FROM People ORDER BY Person\")\n    tasks = db.query(\"SELECT Person, Task, Hours_Planned - Hours_Spent AS Left FROM Tasks WHERE Status <> 'Done'\")\n    load = {p[\"Person\"]: 0 for p in people}\n    for t in tasks:\n        load[t[\"Person\"]] = load.get(t[\"Person\"], 0) + max(0, t[\"Left\"])\n    free = {p[\"Person\"]: p[\"Week_Hours\"] - load[p[\"Person\"]] for p in people}\n    busy = sorted((who for who in free if free[who] < 0), key=free.get)\n    if not busy:\n        alertTeam.variant = \"success\"\n        alertTeam.title = \"Everyone fits into one week\"\n        alertTeam.text = \"Most free time: \" + max(free, key=free.get)\n        return\n    helper = max(free, key=free.get)\n    alertTeam.variant = \"warning\"\n    alertTeam.title = \"Too much for one week: \" + \", \".join(busy)\n    first = busy[0]\n    text = \"%s has %d h more open work than a week holds.\" % (first, -free[first])\n    movable = sorted((t for t in tasks if t[\"Person\"] == first and 0 < t[\"Left\"] <= max(free[helper], 0)), key=lambda t: -t[\"Left\"])\n    if movable:\n        text += \" Idea: give '%s' (%d h) to %s, who has %d h free.\" % (movable[0][\"Task\"], movable[0][\"Left\"], helper, free[helper])\n    alertTeam.text = text\n"
+    }
+  ]
+}

@@ -340,15 +340,21 @@ WidgetRegistry::WidgetRegistry()
                               << P("icon", "icon", QStringLiteral("lock"))
                               << P("accent", "color", QStringLiteral("#2F6BED"))
                               << P("rememberUser", "bool", true, "Properties", "Fill in the last user name (never the password)")
-                              << P("showPasswordToggle", "bool", true, "Properties", "An eye button that shows the password while held down"),
-             QStringList() << "login" << "failed")
+                              << P("showPasswordToggle", "bool", true, "Properties", "An eye button that shows the password while held down")
+#ifndef SGAB_NO_LLM
+                              << P("faceSignIn", "bool", false, "Properties", "A Face button: people who set it up sign in by looking into the webcam (offline). "
+                                   "New accounts are offered to set it up")
+                              << P("fingerprintSignIn", "bool", false, "Properties", "A Fingerprint button: people who set it up sign in with the fingerprint reader "
+                                   "(Windows Hello, Windows 10 or newer)")
+#endif
+             , QStringList() << "login" << "failed")
         << T("UserManager", "User Manager", "Security", "👥", "Administrators add users, reset passwords, change roles, disable or unlock accounts "
              "and see the sign-in history", QSize(640, 340),
              QList<PropDef>() << P("title", "string", QStringLiteral("Users"))
                               << P("roles", "list", QStringList() << "admin" << "user" << "viewer", "Properties", "Roles offered when adding a user")
                               << P("showHistory", "bool", true, "Properties", "Show the Sign-in history tab"),
              QStringList() << "changed")
-        << T("UserMenu", "User Menu", "Security", "◉", "Who is signed in (initials, name, role) with Change password and Sign out", QSize(300, 46),
+        << T("UserMenu", "User Menu", "Security", "◉", "Who is signed in (initials, name, role) with Change password, Face and fingerprint (when the Login Panel offers them) and Sign out", QSize(300, 46),
              QList<PropDef>() << P("showRole", "bool", true) << P("showChangePassword", "bool", true)
                               << P("accent", "color", QStringLiteral("#2F6BED"), "Properties", "Colour of the initials circle"),
              QStringList() << "signedOut")

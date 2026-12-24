@@ -17,11 +17,11 @@
             "background": "#EEF2F7",
             "widgets": [
                 {
-                    "id": "68e9d4d29f44",
+                    "id": "2c1bf8e6643b",
                     "type": "Icon",
                     "name": "icoBrand",
                     "x": 506,
-                    "y": 64,
+                    "y": 24,
                     "w": 40,
                     "h": 40,
                     "props": {
@@ -31,11 +31,11 @@
                     }
                 },
                 {
-                    "id": "6d96a6bcd86d",
+                    "id": "3944c63065ed",
                     "type": "Label",
                     "name": "lblBrand",
                     "x": 552,
-                    "y": 66,
+                    "y": 26,
                     "w": 300,
                     "h": 36,
                     "props": {
@@ -46,13 +46,13 @@
                     }
                 },
                 {
-                    "id": "2cb1b575dacc",
+                    "id": "b56586467efc",
                     "type": "LoginPanel",
                     "name": "loginPanel",
                     "x": 400,
-                    "y": 140,
+                    "y": 88,
                     "w": 380,
-                    "h": 400,
+                    "h": 520,
                     "props": {
                         "title": "Welcome back",
                         "subtitle": "Sign in to see the sales data.",
@@ -60,15 +60,17 @@
                         "accent": "#2F6BED",
                         "icon": "lock",
                         "rememberUser": true,
-                        "showPasswordToggle": true
+                        "showPasswordToggle": true,
+                        "faceSignIn": true,
+                        "fingerprintSignIn": true
                     }
                 },
                 {
-                    "id": "053a860fadbb",
+                    "id": "1afdaee29ec9",
                     "type": "Label",
                     "name": "lblDemo",
                     "x": 330,
-                    "y": 580,
+                    "y": 632,
                     "w": 520,
                     "h": 44,
                     "props": {
@@ -79,16 +81,16 @@
                     }
                 },
                 {
-                    "id": "a1bb08083585",
+                    "id": "2baeac490ec6",
                     "type": "Label",
                     "name": "lblSecure",
                     "x": 330,
-                    "y": 630,
+                    "y": 682,
                     "w": 520,
-                    "h": 40,
+                    "h": 56,
                     "props": {
                         "wordWrap": true,
-                        "text": "Passwords are never stored: only salted PBKDF2-SHA256 hashes. 5 wrong passwords lock the account.",
+                        "text": "Create an account, then set up your face or fingerprint to sign in without typing. Everything stays on this PC: no picture is saved, and passwords are kept only as salted hashes.",
                         "alignment": "center",
                         "textColor": "#94A3B8"
                     }
@@ -381,12 +383,12 @@
                     "props": {}
                 },
                 {
-                    "id": "eedf08ec097b",
+                    "id": "feb8f6c7c427",
                     "type": "UserMenu",
                     "name": "userMenu",
-                    "x": 896,
+                    "x": 886,
                     "y": 9,
-                    "w": 272,
+                    "w": 286,
                     "h": 46,
                     "props": {
                         "showRole": true,
@@ -1343,7 +1345,7 @@
             "roles": "admin",
             "widgets": [
                 {
-                    "id": "456c776441b7",
+                    "id": "cd21c08b791a",
                     "type": "Panel",
                     "name": "pnlUsersHeader",
                     "x": 0,
@@ -1357,7 +1359,7 @@
                     }
                 },
                 {
-                    "id": "78e6da6aad56",
+                    "id": "8806cd223013",
                     "type": "Label",
                     "name": "lblUsersTitle",
                     "x": 24,
@@ -1372,17 +1374,17 @@
                     }
                 },
                 {
-                    "id": "3653fbaf9ea4",
+                    "id": "077941dbe933",
                     "type": "UserMenu",
                     "name": "userMenuUsers",
-                    "x": 896,
+                    "x": 886,
                     "y": 9,
-                    "w": 272,
+                    "w": 286,
                     "h": 46,
                     "props": {}
                 },
                 {
-                    "id": "4ed10259f09a",
+                    "id": "68877a88566b",
                     "type": "Label",
                     "name": "lblUsersHint",
                     "x": 24,
@@ -1396,7 +1398,7 @@
                     }
                 },
                 {
-                    "id": "c87773a656c1",
+                    "id": "ce2a44141495",
                     "type": "UserManager",
                     "name": "userManager",
                     "x": 24,
@@ -1467,8 +1469,8 @@
         "required": true,
         "form": "Login",
         "minPasswordLength": 8,
-        "allowSignUp": false,
-        "signUpRole": "user",
+        "allowSignUp": true,
+        "signUpRole": "viewer",
         "autoSignOutMinutes": 30
     }
 }
