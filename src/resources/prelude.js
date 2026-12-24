@@ -624,9 +624,10 @@ function __Row() {}
     def('keySet', function () { return Object.keys(this); });
     def('Item', function (k) { return this[k]; });
 })();
-function __rowify(o) {
+function __rowify(o, cols) {
     if (o === null || typeof o !== 'object' || __isArray(o)) return o;
     var r = new __Row();
+    if (cols) for (var i = 0; i < cols.length; i++) if (Object.prototype.hasOwnProperty.call(o, cols[i])) r[cols[i]] = o[cols[i]];   // the order of the query
     for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k];
     return r;
 }
@@ -639,10 +640,28 @@ function __rowify(o) {
                  'BuildSheet', 'PreviewSheet', 'RebuildSheet', 'RebuildSheets'];
     for (var k in raw) if (typeof raw[k] === 'function' && names.indexOf(k) < 0 && k !== 'query' && k !== 'current') names.push(k);
     names.forEach(function (n) { if (typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); }; });
-    wrapped.query = function () { return raw.query.apply(raw, arguments).map(__rowify); };
+    wrapped.query = function () { 
+        var rows = raw.query.apply(raw, arguments);
+        var cols = rows.length ? raw.queryColumns() : null;
+        return rows.map(function (o) { return __rowify(o, cols); });
+     };
     wrapped.current = function (t) { return __rowify(raw.current(t)); };
-    wrapped.previewSheet = function () { return raw.previewSheet.apply(raw, arguments).map(__rowify); };
+    wrapped.previewSheet = function () { return raw.previewSheet.apply(raw, arguments).map(function (o) { return __rowify(o); }); };
     db = wrapped;
+})();
+// excel.writeSheets(path, {name: rows}): the sheets stay in the order they were written in the code
+(function () {
+    if (typeof excel === 'undefined' || excel === null) return;
+    var raw = excel, wrapped = {};
+    Object.keys(raw).concat(['sheets', 'read', 'readObjects', 'importFile', 'importSheet', 'exportTable', 'exportTables', 'exportQuery', 'exportSource',
+                             'write', 'sources', 'lastError']).forEach(function (n) {
+        if (!wrapped[n] && typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); };
+    });
+    wrapped.writeSheets = function (path, sheets) {
+        if (sheets && typeof sheets === 'object' && !__isArray(sheets)) sheets = Object.keys(sheets).map(function (k) { return [k, sheets[k]]; });
+        return raw.writeSheets(path, sheets);
+    };
+    excel = wrapped;
 })();
 
 // Used by the host to call handlers: returns undefined, or the error the handler threw.

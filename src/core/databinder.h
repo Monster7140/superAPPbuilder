@@ -26,6 +26,7 @@ public:
 
     void bind(QWidget *w, const WidgetItem &item);
     void unbindAll();
+    void updateItem(QWidget *w, const WidgetItem &item);   // properties changed by code: later refreshes use them
     void unbind(QWidget *w);              // also drops bindings of deleted widgets
     QWidget *widget(const QString &name) const;
 
@@ -86,6 +87,7 @@ private:
     Database *m_db;
     bool m_design;
     bool m_updating = false;
+    bool m_refreshQueued = false;
     QString m_lastError;
     QHash<QString, TableContext *> m_contexts;   // lower-case table -> context
     QList<Binding> m_bindings;

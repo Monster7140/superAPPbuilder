@@ -229,7 +229,10 @@ void ChartWidget::render(QPainter &p, const QRect &rect) const
         int every = qMax(1, int(n * sgabTextWidth(fm, "MMMMMM") / qMax(1, plot.width())) + 1);
         for (int i = 0; i < n; i += every) {
             double x = plot.left() + (n > 1 ? i * dx : plot.width() / 2.0);
-            p.drawText(QRectF(x - 45, plot.bottom() + 4, 90, fm.height()), Qt::AlignCenter, fm.elidedText(m_labels.at(i), Qt::ElideRight, 90));
+            const QString text = fm.elidedText(m_labels.at(i), Qt::ElideRight, 90);
+            const double tw = sgabTextWidth(fm, text) + 2;
+            const double left = qBound(double(area.left()), x - tw / 2, qMax(double(area.left()), area.right() - tw));   // the first and last label stay inside
+            p.drawText(QRectF(left, plot.bottom() + 4, tw, fm.height()), Qt::AlignCenter, text);
         }
     } else {
         double slot = (horizontal ? plot.height() : plot.width()) / double(n);

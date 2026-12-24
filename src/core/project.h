@@ -49,6 +49,7 @@ public:
     QString database;          // path of the SQLite file, relative to the project file when possible
     QString startForm;
     bool showFormTabs = true;
+    bool stretchForms = true;    // forms fill a window larger than their designed size
     bool showConsole = false;
     bool aiAssistant = true;     // offer the offline AI data assistant when the AI pack is available
     // Sign-in (see auth.h): when required, only the login form can be seen until someone signs in.

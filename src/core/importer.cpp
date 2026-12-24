@@ -507,6 +507,16 @@ SheetData queryToSheet(Database &db, const QString &sql, const QString &sheetNam
     return resultToSheet(r, sheetName, QStringList());
 }
 
+bool writeWorkbook(const QString &path, const WorkbookData &wb, QString *error)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QLatin1String("csv") || suffix == QLatin1String("tsv")) {
+        if (wb.sheets.isEmpty()) { if (error) *error = QStringLiteral("Nothing to export"); return false; }
+        return Csv::write(path, wb.sheets.first(), suffix == QLatin1String("tsv") ? QLatin1Char('\t') : QLatin1Char(','), error);
+    }
+    return Xlsx::write(path, wb, true, error);
+}
+
 bool exportTables(Database &db, const QStringList &tables, const QString &path, QString *error)
 {
     WorkbookData wb;
@@ -514,12 +524,7 @@ bool exportTables(Database &db, const QStringList &tables, const QString &path, 
         if (!db.hasTable(t)) { if (error) *error = QStringLiteral("No such table: %1").arg(t); return false; }
         wb.sheets << tableToSheet(db, t);
     }
-    const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix == QLatin1String("csv")) {
-        if (wb.sheets.isEmpty()) return false;
-        return Csv::write(path, wb.sheets.first(), ',', error);
-    }
-    return Xlsx::write(path, wb, true, error);
+    return writeWorkbook(path, wb, error);
 }
 
 bool exportSource(Database &db, const QString &sourceFile, const QString &path, QString *error)
@@ -538,7 +543,7 @@ bool exportSource(Database &db, const QString &sourceFile, const QString &path, 
         if (error) *error = QStringLiteral("No tables were imported from %1").arg(sourceFile);
         return false;
     }
-    return Xlsx::write(path, wb, true, error);
+    return writeWorkbook(path, wb, error);
 }
 
 } // namespace Importer

@@ -58,6 +58,8 @@ bool readAny(const QString &path, WorkbookData &out, QString *error = 0);
 // Table/query -> sheet (header row + data, "_id" omitted, DATE columns restored as dates).
 SheetData tableToSheet(Database &db, const QString &table, const QString &sheetName = QString());
 SheetData queryToSheet(Database &db, const QString &sql, const QString &sheetName, QString *error = 0);
+// By the file name: .csv and .tsv hold the first sheet, anything else is an Excel workbook
+bool writeWorkbook(const QString &path, const WorkbookData &wb, QString *error = 0);
 bool exportTables(Database &db, const QStringList &tables, const QString &path, QString *error = 0);
 // Re-creates the original workbook (same sheet names) from the tables imported from `sourceFile`.
 bool exportSource(Database &db, const QString &sourceFile, const QString &path, QString *error = 0);

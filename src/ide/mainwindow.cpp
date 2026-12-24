@@ -1249,6 +1249,8 @@ void MainWindow::projectSettings()
     start->setCurrentIndex(qMax(0, start->findText(m_project.startForm)));
     QCheckBox *tabs = new QCheckBox(tr("Show a tab per form at run time"), &d);
     tabs->setChecked(m_project.showFormTabs);
+    QCheckBox *stretchForms = new QCheckBox(tr("Stretch the forms to fill larger windows"), &d);
+    stretchForms->setChecked(m_project.stretchForms);
     QCheckBox *console = new QCheckBox(tr("Show the output console at run time"), &d);
     console->setChecked(m_project.showConsole);
     QCheckBox *ai = new QCheckBox(tr("Add an \"AI Assistant\" menu to the app (not needed when a form has an AI Assistant widget)"), &d);
@@ -1291,6 +1293,7 @@ void MainWindow::projectSettings()
     f->addRow(tr("Author"), author);
     f->addRow(tr("Start form"), start);
     f->addRow(QString(), tabs);
+    f->addRow(QString(), stretchForms);
     f->addRow(QString(), console);
     f->addRow(QString(), ai);
     f->addRow(login);
@@ -1306,6 +1309,7 @@ void MainWindow::projectSettings()
     m_project.author = author->text().trimmed();
     m_project.startForm = start->currentText();
     m_project.showFormTabs = tabs->isChecked();
+    m_project.stretchForms = stretchForms->isChecked();
     m_project.showConsole = console->isChecked();
     m_project.aiAssistant = ai->isChecked();
     m_project.loginRequired = loginReq->isChecked();

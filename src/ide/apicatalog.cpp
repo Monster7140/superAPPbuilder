@@ -54,6 +54,7 @@ const Doc kDocs[] = {
     { "db.query", "list of row objects", "Runs a SELECT and returns the rows as objects (row['Column']). Use ? for parameters." },
     { "db.rows", "list of lists", "Runs a SELECT and returns the rows as plain lists, header first (for charts and excel.write)." },
     { "db.table", "table", "Runs a SELECT and returns { columns, rows }." },
+    { "db.queryColumns", "list", "Column names of the last db.query(), in the order of the SELECT." },
     { "db.scalar", "value", "Runs a query and returns the first value of the first row." },
     { "db.exec", "rows changed", "Runs INSERT / UPDATE / DELETE / CREATE statements." },
     { "db.insert", "new id", "Inserts a row from an object { Column: value }; returns the new _id." },

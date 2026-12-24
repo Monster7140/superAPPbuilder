@@ -165,6 +165,12 @@ int main(int argc, char *argv[])
     int si = args.indexOf(QStringLiteral("--screenshot"));
     if (si >= 0 && si + 1 < args.size()) {
         w->resize(1240, 860);
+        // --size 1920x1040: the size of the window
+        const int zi = args.indexOf(QStringLiteral("--size"));
+        if (zi >= 0 && zi + 1 < args.size()) {
+            const QStringList wh = args.at(zi + 1).toLower().split(QLatin1Char('x'));
+            if (wh.size() == 2 && wh.at(0).toInt() > 0 && wh.at(1).toInt() > 0) w->resize(wh.at(0).toInt(), wh.at(1).toInt());
+        }
         // --form name: show that form first
         int fi = args.indexOf(QStringLiteral("--form"));
         if (fi >= 0 && fi + 1 < args.size()) rt->showForm(args.at(fi + 1));

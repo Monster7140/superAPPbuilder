@@ -30,6 +30,8 @@
 #include <QSqlRecord>
 #include <QSqlTableModel>
 #include <QTableView>
+#include <QTimeEdit>
+#include <QTimer>
 #include <QtMath>
 #include <functional>
 
@@ -65,6 +67,15 @@ QString formatValue(const QVariant &v, int decimals)
     QLocale loc(QLocale::English);
     if (decimals <= 0) return loc.toString(qint64(qRound64(d)));
     return loc.toString(d, 'f', decimals);
+}
+
+// A date field of a record without a date is blank (it used to keep the date of the previous record).
+void showEmptyDate(QWidget *w, bool empty)
+{
+    QDateTimeEdit *d = qobject_cast<QDateTimeEdit *>(w);
+    if (!d || qobject_cast<QTimeEdit *>(w)) return;
+    d->setSpecialValueText(empty ? QStringLiteral(" ") : QString());
+    if (empty) d->setDateTime(d->minimumDateTime());
 }
 
 QString sqlLiteral(const QString &s)
@@ -105,6 +116,12 @@ void DataBinder::unbind(QWidget *w)
         m_byName.remove(m_bindings.at(i).item.name.toLower());
         m_bindings.removeAt(i);
     }
+}
+
+void DataBinder::updateItem(QWidget *w, const WidgetItem &item)
+{
+    for (int i = 0; i < m_bindings.size(); ++i)
+        if (m_bindings.at(i).widget == w) m_bindings[i].item = item;
 }
 
 QWidget *DataBinder::widget(const QString &name) const
@@ -302,6 +319,9 @@ void DataBinder::onFieldEdited()
     const QString column = w->property("sgabBindColumn").toString();
     if (table.isEmpty() || column.isEmpty()) return;
     QVariant v = WidgetAdapter::value(w);
+    // leaving a field without changing it writes nothing: an empty number shown as 0 or a value outside
+    // the widget's range would otherwise overwrite the record
+    if (w->property("sgabShown").isValid() && w->property("sgabShown") == v) return;
     if (qobject_cast<QCheckBox *>(w)) v = v.toBool() ? 1 : 0;
     QVariant current = currentRecord(table).value(column);
     if (current.toString() == v.toString() && !(current.isNull() && !v.toString().isEmpty())) return;
@@ -432,9 +452,11 @@ void DataBinder::updateFieldWidgets(const QString &table)
             static_cast<QPlainTextEdit *>(w)->setPlainText(v.toString());
             static_cast<QPlainTextEdit *>(w)->document()->setModified(false);
         } else {
+            showEmptyDate(w, v.isNull() || v.toString().isEmpty());
             WidgetAdapter::setValue(w, v);
         }
         w->blockSignals(blocked);
+        w->setProperty("sgabShown", WidgetAdapter::value(w));
     }
     m_updating = prev;
 }
@@ -791,7 +813,14 @@ void DataBinder::refreshAll()
 void DataBinder::onDatabaseChanged(const QString &table)
 {
     Q_UNUSED(table);
-    if (m_updating) return;
+    if (m_updating) {
+        // written by a handler that runs during a refresh or a grid edit: refresh when that is done
+        if (!m_refreshQueued) {
+            m_refreshQueued = true;
+            QTimer::singleShot(0, this, [this]() { m_refreshQueued = false; refreshAll(); });
+        }
+        return;
+    }
     // Bindings to tables that did not exist at bind time (e.g. created by an import) are retried.
     QList<Binding> pending;
     foreach (const Binding &b, m_bindings) {
