@@ -487,8 +487,8 @@ private slots:
         QCOMPARE(g->copyText(), QString("Ann\nBob\n"));
         g->setRangeSelected(3, g->selectedRange().x() + 1, 1, 1);
         QCOMPARE(g->pasteText("South\t11\nEast\t12\n", &err), 4);
-        QCOMPARE(columnText(g, "Qty").mid(3), QStringList() << "11" << "12");
-        QCOMPARE(columnText(g, "Region").mid(3), QStringList() << "South" << "East");
+        QCOMPARE(QStringList(columnText(g, "Qty").mid(3)), QStringList() << "11" << "12");
+        QCOMPARE(QStringList(columnText(g, "Region").mid(3)), QStringList() << "South" << "East");
         QCOMPARE(g->replaceAll("South", "West"), 2);
         QCOMPARE(db->scalar("SELECT COUNT(*) FROM Orders WHERE Region = 'West'").toInt(), 2);
         QVERIFY(g->find("cid"));

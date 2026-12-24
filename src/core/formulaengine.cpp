@@ -2,6 +2,7 @@
 #include "numberformat.h"
 
 #include <QDateTime>
+#include <qmath.h>
 #include <QRegExp>
 #include <QSet>
 #include <QVector>
