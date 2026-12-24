@@ -535,12 +535,12 @@ private slots:
 
     void selectionStatistics()
     {
-        AppRuntime *rt = run(QList<WidgetItem>() << item("Spreadsheet", "ss", QRect(0, 0, 700, 300)));
+        AppRuntime *rt = run(QList<WidgetItem>() << item("Spreadsheet", "ss", QRect(0, 0, 1800, 300)));
         SpreadsheetWidget *ss = qobject_cast<SpreadsheetWidget *>(rt->widget("ss"));
         ss->addSheet("Plan", QVector<QVariantList>() << (QVariantList() << 2.0 << 5.0) << (QVariantList() << 3.0 << 7.0));
         ss->setCurrentSheet(ss->sheetNames().indexOf("Plan"));
         QWidget *top = ss->window();
-        top->resize(800, 400);
+        top->resize(1900, 400);   // wide: without installed fonts (Windows build machines) letters are wide boxes, and the text hides when it has no room
         top->show();
         QApplication::processEvents();
         QTableWidget *t = 0;
