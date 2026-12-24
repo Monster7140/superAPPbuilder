@@ -1,0 +1,703 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Event Check-in",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "event_checkin.db",
+  "startForm": "CheckIn",
+  "showFormTabs": true,
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "CheckIn",
+      "title": "Check-in",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0001",
+          "type": "AppBar",
+          "name": "barDesk",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Event Check-in",
+            "subtitle": "Scan a ticket or a name badge to let a guest in",
+            "icon": "ticket",
+            "actions": [],
+            "accent": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0002",
+          "type": "QrScanner",
+          "name": "scanTicket",
+          "x": 24,
+          "y": 88,
+          "w": 520,
+          "h": 520,
+          "props": {
+            "accent": "#6D28D9",
+            "placeholder": "Start the camera and hold a ticket in front of it, or open a picture of one."
+          }
+        },
+        {
+          "id": "w0003",
+          "type": "Button",
+          "name": "btnTry",
+          "x": 24,
+          "y": 622,
+          "w": 250,
+          "h": 40,
+          "props": {
+            "text": "Try it without a camera",
+            "variant": "secondary",
+            "accent": "#6D28D9",
+            "icon": "sparkles",
+            "toolTip": "Makes a picture of the next guest's ticket or badge and scans it"
+          }
+        },
+        {
+          "id": "w0004",
+          "type": "LineEdit",
+          "name": "txtCode",
+          "x": 24,
+          "y": 676,
+          "w": 390,
+          "h": 38,
+          "props": {
+            "placeholder": "Or type the ticket code, e.g. EV26-1012-..."
+          }
+        },
+        {
+          "id": "w0005",
+          "type": "Button",
+          "name": "btnCheckIn",
+          "x": 426,
+          "y": 676,
+          "w": 118,
+          "h": 38,
+          "props": {
+            "text": "Check in",
+            "variant": "primary",
+            "accent": "#6D28D9",
+            "icon": "check"
+          }
+        },
+        {
+          "id": "w0006",
+          "type": "Alert",
+          "name": "alertGuest",
+          "x": 564,
+          "y": 88,
+          "w": 592,
+          "h": 96,
+          "props": {
+            "title": "Ready",
+            "text": "The guest shows up here after a scan.",
+            "variant": "info"
+          }
+        },
+        {
+          "id": "w0007",
+          "type": "KpiCard",
+          "name": "kpiHere",
+          "x": 564,
+          "y": 200,
+          "w": 188,
+          "h": 92,
+          "props": {
+            "title": "Checked in",
+            "accent": "#16A34A",
+            "bindQuery": "SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL"
+          }
+        },
+        {
+          "id": "w0008",
+          "type": "KpiCard",
+          "name": "kpiOpen",
+          "x": 766,
+          "y": 200,
+          "w": 188,
+          "h": 92,
+          "props": {
+            "title": "Still to come",
+            "accent": "#D97706",
+            "bindQuery": "SELECT COUNT(*) FROM Guests WHERE Arrived IS NULL"
+          }
+        },
+        {
+          "id": "w0009",
+          "type": "KpiCard",
+          "name": "kpiVip",
+          "x": 968,
+          "y": 200,
+          "w": 188,
+          "h": 92,
+          "props": {
+            "title": "VIPs here",
+            "accent": "#6D28D9",
+            "bindQuery": "SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL AND Type = 'VIP'"
+          }
+        },
+        {
+          "id": "w0010",
+          "type": "DataGrid",
+          "name": "gridHere",
+          "x": 564,
+          "y": 308,
+          "w": 592,
+          "h": 428,
+          "props": {
+            "bindQuery": "SELECT Arrived, Name, Company, Type, Seat FROM Guests WHERE Arrived IS NOT NULL ORDER BY Arrived DESC, _id DESC",
+            "editable": false,
+            "showStatusBar": true,
+            "columnSettings": "Arrived | width=88\nName | width=135\nCompany | width=110\nType | type=badge | width=88\nSeat | width=76"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tickets",
+      "title": "Tickets",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0011",
+          "type": "AppBar",
+          "name": "barTickets",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Tickets",
+            "subtitle": "Every guest has a QR ticket for the phone and a color badge that holds more",
+            "icon": "qr-code",
+            "actions": [
+              "Save all tickets|download"
+            ],
+            "accent": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0012",
+          "type": "SearchBox",
+          "name": "txtFind",
+          "x": 24,
+          "y": 86,
+          "w": 260,
+          "h": 34,
+          "props": {
+            "placeholder": "Search name, company, code...",
+            "targetGrid": "gridGuests"
+          }
+        },
+        {
+          "id": "w0013",
+          "type": "Button",
+          "name": "btnFindQr",
+          "x": 296,
+          "y": 86,
+          "w": 150,
+          "h": 34,
+          "props": {
+            "text": "Find by QR",
+            "variant": "outline",
+            "accent": "#6D28D9",
+            "icon": "scan"
+          }
+        },
+        {
+          "id": "w0014",
+          "type": "DataGrid",
+          "name": "gridGuests",
+          "x": 24,
+          "y": 134,
+          "w": 580,
+          "h": 602,
+          "props": {
+            "bindTable": "Guests",
+            "editable": true,
+            "showStatusBar": true,
+            "frozenColumns": 2,
+            "columnSettings": "Ticket | required | unique | width=128\nName | required | width=130\nType | list=Standard, VIP, Speaker | type=badge | width=84\nSessions | width=220"
+          }
+        },
+        {
+          "id": "w0015",
+          "type": "Card",
+          "name": "cardTicket",
+          "x": 624,
+          "y": 86,
+          "w": 532,
+          "h": 322,
+          "props": {
+            "title": "Ticket",
+            "subtitle": "Holds the ticket code; every phone and scanner reads it",
+            "icon": "ticket",
+            "accent": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0016",
+          "type": "QrCode",
+          "name": "qrTicket",
+          "x": 644,
+          "y": 164,
+          "w": 224,
+          "h": 224,
+          "props": {
+            "bindTable": "Guests",
+            "bindColumn": "Ticket",
+            "caption": "{0}"
+          }
+        },
+        {
+          "id": "w0017",
+          "type": "TabBar",
+          "name": "tabLook",
+          "x": 884,
+          "y": 168,
+          "w": 252,
+          "h": 36,
+          "props": {
+            "items": [
+              "Black and white",
+              "Color"
+            ],
+            "tabStyle": "segmented",
+            "accent": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0018",
+          "type": "Label",
+          "name": "lblGuest",
+          "x": 884,
+          "y": 216,
+          "w": 252,
+          "h": 28,
+          "props": {
+            "bindTable": "Guests",
+            "bindColumn": "Name",
+            "bold": true,
+            "fontSize": 13
+          }
+        },
+        {
+          "id": "w0019",
+          "type": "Label",
+          "name": "lblCompany",
+          "x": 884,
+          "y": 244,
+          "w": 252,
+          "h": 24,
+          "props": {
+            "bindTable": "Guests",
+            "bindColumn": "Company",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0020",
+          "type": "Button",
+          "name": "btnSaveTicket",
+          "x": 884,
+          "y": 344,
+          "w": 252,
+          "h": 38,
+          "props": {
+            "text": "Save this ticket",
+            "variant": "primary",
+            "accent": "#6D28D9",
+            "icon": "download"
+          }
+        },
+        {
+          "id": "w0021",
+          "type": "Card",
+          "name": "cardBadge",
+          "x": 624,
+          "y": 420,
+          "w": 532,
+          "h": 316,
+          "props": {
+            "title": "Name badge in three layers",
+            "subtitle": "Cyan, magenta and yellow each carry a code",
+            "icon": "layers",
+            "accent": "#DB2777"
+          }
+        },
+        {
+          "id": "w0022",
+          "type": "QrCode",
+          "name": "qrBadge",
+          "x": 644,
+          "y": 496,
+          "w": 224,
+          "h": 224,
+          "props": {
+            "colorMode": "layers",
+            "text": ""
+          }
+        },
+        {
+          "id": "w0023",
+          "type": "Label",
+          "name": "lblBadge",
+          "x": 884,
+          "y": 500,
+          "w": 252,
+          "h": 150,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "text": ""
+          }
+        },
+        {
+          "id": "w0024",
+          "type": "Button",
+          "name": "btnSaveBadge",
+          "x": 884,
+          "y": 678,
+          "w": 252,
+          "h": 38,
+          "props": {
+            "text": "Save this badge",
+            "variant": "primary",
+            "accent": "#DB2777",
+            "icon": "download"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Maker",
+      "title": "Code maker",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0025",
+          "type": "AppBar",
+          "name": "barMaker",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Code maker",
+            "subtitle": "Any text or link as a QR code, in black and white or in color",
+            "icon": "palette",
+            "actions": [],
+            "accent": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "Card",
+          "name": "cardMaker",
+          "x": 24,
+          "y": 86,
+          "w": 460,
+          "h": 650,
+          "props": {
+            "title": "Your code",
+            "subtitle": "The preview follows every change",
+            "icon": "pencil",
+            "accent": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0027",
+          "type": "TextEdit",
+          "name": "memoText",
+          "x": 44,
+          "y": 162,
+          "w": 420,
+          "h": 110,
+          "props": {
+            "text": "https://example.com/event/2026"
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "Label",
+          "name": "lblcboMode",
+          "x": 44,
+          "y": 288,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Kind",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0029",
+          "type": "ComboBox",
+          "name": "cboMode",
+          "x": 164,
+          "y": 288,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "Black and white",
+              "Color",
+              "Three layers"
+            ]
+          }
+        },
+        {
+          "id": "w0030",
+          "type": "Label",
+          "name": "lblcboShape",
+          "x": 44,
+          "y": 330,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Shape",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0031",
+          "type": "ComboBox",
+          "name": "cboShape",
+          "x": 164,
+          "y": 330,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "square",
+              "rounded",
+              "dots"
+            ]
+          }
+        },
+        {
+          "id": "w0032",
+          "type": "Label",
+          "name": "lblclrCode",
+          "x": 44,
+          "y": 372,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Code",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0033",
+          "type": "ColorPicker",
+          "name": "clrCode",
+          "x": 164,
+          "y": 372,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "value": "#6D28D9"
+          }
+        },
+        {
+          "id": "w0034",
+          "type": "Label",
+          "name": "lblclrFade",
+          "x": 44,
+          "y": 414,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Fades to",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0035",
+          "type": "ColorPicker",
+          "name": "clrFade",
+          "x": 164,
+          "y": 414,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "value": "#DB2777"
+          }
+        },
+        {
+          "id": "w0036",
+          "type": "Label",
+          "name": "lblclrEyes",
+          "x": 44,
+          "y": 456,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Corners",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0037",
+          "type": "ColorPicker",
+          "name": "clrEyes",
+          "x": 164,
+          "y": 456,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "value": "#0F172A"
+          }
+        },
+        {
+          "id": "w0038",
+          "type": "Label",
+          "name": "lblclrBack",
+          "x": 44,
+          "y": 498,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Background",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0039",
+          "type": "ColorPicker",
+          "name": "clrBack",
+          "x": 164,
+          "y": 498,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "value": "#FFFFFF"
+          }
+        },
+        {
+          "id": "w0040",
+          "type": "Label",
+          "name": "lblfileLogo",
+          "x": 44,
+          "y": 540,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Logo",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0041",
+          "type": "FilePicker",
+          "name": "fileLogo",
+          "x": 164,
+          "y": 540,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "filter": "Pictures (*.png *.jpg *.jpeg *.bmp)",
+            "placeholder": "No logo"
+          }
+        },
+        {
+          "id": "w0042",
+          "type": "Button",
+          "name": "btnSaveCode",
+          "x": 44,
+          "y": 680,
+          "w": 420,
+          "h": 38,
+          "props": {
+            "text": "Save as picture or PDF",
+            "variant": "primary",
+            "accent": "#6D28D9",
+            "icon": "download",
+            "toolTip": "Code: C# module Maker"
+          }
+        },
+        {
+          "id": "w0043",
+          "type": "QrCode",
+          "name": "qrPreview",
+          "x": 504,
+          "y": 86,
+          "w": 652,
+          "h": 470,
+          "props": {
+            "text": "https://example.com/event/2026"
+          }
+        },
+        {
+          "id": "w0044",
+          "type": "Alert",
+          "name": "alertPreview",
+          "x": 504,
+          "y": 572,
+          "w": 652,
+          "h": 72,
+          "props": {
+            "title": "Black and white",
+            "text": "",
+            "variant": "success"
+          }
+        },
+        {
+          "id": "w0045",
+          "type": "Button",
+          "name": "btnReadBack",
+          "x": 504,
+          "y": 660,
+          "w": 200,
+          "h": 40,
+          "props": {
+            "text": "Read a picture",
+            "variant": "outline",
+            "accent": "#6D28D9",
+            "icon": "image"
+          }
+        },
+        {
+          "id": "w0046",
+          "type": "Label",
+          "name": "lblReadBack",
+          "x": 720,
+          "y": 660,
+          "w": 436,
+          "h": 76,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "text": "Reads any QR code, black and white or color, from a picture file."
+          }
+        }
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "// Event Check-in: scanning, tickets and badges. The Code maker form is in the C# module Maker.\nvar tries = 0;\n\nfunction app_start() {\n    showBadge();\n    cboMode.value = \"Color\";\n}\n\n// ---------------------------------------------------------------- the check-in desk\n// A ticket holds only its code; a three-layer badge holds everything about the guest.\nfunction scanTicket_scanned(text) { checkIn(text); }\nfunction scanTicket_failed(message) { show(\"Nothing scanned\", message, \"warning\"); }\n\nfunction btnCheckIn_clicked() {\n    if (txtCode.text.trim() != \"\") checkIn(txtCode.text.trim());\n    txtCode.text = \"\";\n}\nfunction txtCode_entered() { btnCheckIn_clicked(); }\n\nfunction checkIn(text) {\n    var code = text;\n    if (text.charAt(0) == \"{\") {\n        try { code = JSON.parse(text).ticket; } catch (e) { code = \"\"; }\n    }\n    var found = db.query(\"SELECT * FROM Guests WHERE Ticket = ?\", [code]);\n    if (!found.length) { show(\"Not a ticket of this event\", text.substring(0, 80), \"danger\"); return; }\n    var g = found[0];\n    if (g.Arrived) { show(g.Name + \" is already here\", \"Checked in at \" + g.Arrived + \". Is this ticket used twice?\", \"warning\"); return; }\n    var now = new Date();\n    db.exec(\"UPDATE Guests SET Arrived = ? WHERE Ticket = ?\", [(\"0\" + now.getHours()).slice(-2) + \":\" + (\"0\" + now.getMinutes()).slice(-2), code]);\n    show(\"Welcome, \" + g.Name, g.Type + \", \" + g.Company + \". \" + g.Seat + \". Sessions: \" + g.Sessions, \"success\");\n}\n\nfunction show(title, text, variant) {\n    alertGuest.title = title;\n    alertGuest.text = text;\n    alertGuest.variant = variant;\n}\n\n// Makes a picture of the next guest's code, first a ticket, then a badge, and scans it like a camera picture\nfunction btnTry_clicked() {\n    var next = db.query(\"SELECT * FROM Guests WHERE Arrived IS NULL ORDER BY _id LIMIT 1\");\n    if (!next.length) { show(\"Everybody is here\", \"All guests are checked in.\", \"info\"); return; }\n    var kinds = [[next[0].Ticket, \"blackWhite\"], [badgeText(next[0]), \"layers\"], [next[0].Ticket, ticketColors(next[0].Type)]];\n    var k = kinds[tries++ % 3], path = app.tempDir() + \"/event_checkin_sample.png\";\n    if (qr.save(k[0], path, k[1])) scanTicket.load(path);\n}\n\n// ---------------------------------------------------------------- tickets and badges\nfunction gridGuests_selected(row) { showBadge(); }\nfunction gridGuests_edited() { showBadge(); }\n\nfunction badgeText(g) {\n    return JSON.stringify({ ticket: g.Ticket, name: g.Name, company: g.Company, type: g.Type, seat: g.Seat, sessions: g.Sessions });\n}\n\nfunction showBadge() {\n    var g = db.current(\"Guests\");\n    if (!g || !g.Ticket) { qrBadge.text = \"\"; lblBadge.text = \"\"; return; }\n    var text = badgeText(g);\n    qrBadge.text = text;\n    lblBadge.text = \"Holds the whole guest: name, company, seat and sessions, \" + text.length + \" characters. The check-in desk reads it without looking anything up. Phones cannot read this kind.\";\n    paintTicket(g.Type);\n}\n\n// Every ticket type has its own colors\nfunction ticketColors(type) {\n    if (type == \"VIP\") return { colorMode: \"color\", codeColor: \"#92400E\", codeColor2: \"#B45309\", eyeColor: \"#0F172A\", backColor: \"#FFFBEB\", shape: \"rounded\" };\n    if (type == \"Speaker\") return { colorMode: \"color\", codeColor: \"#0F766E\", codeColor2: \"#1D4ED8\", eyeColor: \"#0F172A\", backColor: \"#FFFFFF\", shape: \"dots\" };\n    return { colorMode: \"color\", codeColor: \"#6D28D9\", codeColor2: \"#BE185D\", eyeColor: \"#4C1D95\", backColor: \"#FFFFFF\", shape: \"rounded\" };\n}\n\nfunction tabLook_changed(look) { showBadge(); }\n\nfunction paintTicket(type) {\n    var style = tabLook.value == \"Color\" ? ticketColors(type) : { colorMode: \"blackWhite\", shape: \"square\" };\n    for (var name in style) if (qrTicket.get(name) != style[name]) qrTicket.set(name, style[name]);\n}\n\nfunction btnSaveTicket_clicked() { saveCode(qrTicket, \"ticket\"); }\nfunction btnSaveBadge_clicked() { saveCode(qrBadge, \"badge\"); }\n\nfunction saveCode(code, kind) {\n    var g = db.current(\"Guests\");\n    var path = app.saveFile(\"PNG picture (*.png);;PDF (*.pdf)\", kind + \" \" + g.Name + \".png\");\n    if (path && code.save(path)) app.setStatus(\"Saved \" + path);\n}\n\nfunction barTickets_action() {\n    var path = app.saveFile(\"PNG pictures (*.png)\", \"ticket.png\");\n    if (!path) return;\n    var guests = db.query(\"SELECT * FROM Guests ORDER BY _id\"), base = path.replace(/\\.png$/i, \"\");\n    for (var i = 0; i < guests.length; i++)\n        qr.save(guests[i].Ticket, base + \" \" + guests[i].Ticket + \".png\", tabLook.value == \"Color\" ? ticketColors(guests[i].Type) : \"blackWhite\");\n    app.message(guests.length + \" tickets saved as \" + base + \" ...\");\n}\n\nfunction btnFindQr_clicked() {\n    var text = qr.scan(\"Find a guest\");\n    if (!text) return;\n    if (text.charAt(0) == \"{\") text = JSON.parse(text).ticket;\n    if (gridGuests.find(text)) showBadge(); else app.message(\"No guest has the ticket \" + text);\n}\n"
+    },
+    {
+      "name": "Maker",
+      "language": "csharp",
+      "code": "// Code maker (C#): the preview follows the fields\nvoid memoText_changed(string text) { Preview(); }\nvoid cboMode_changed(string mode) { Preview(); }\nvoid cboShape_changed(string shape) { Preview(); }\nvoid clrCode_changed(string color) { Preview(); }\nvoid clrFade_changed(string color) { Preview(); }\nvoid clrEyes_changed(string color) { Preview(); }\nvoid clrBack_changed(string color) { Preview(); }\nvoid fileLogo_changed(string path) { Preview(); }\nvoid Maker_load() { Preview(); }\n\nvoid Preview()\n{\n    string mode = cboMode.Text;\n    qrPreview.Set(\"colorMode\", mode == \"Color\" ? \"color\" : mode == \"Three layers\" ? \"layers\" : \"blackWhite\");\n    qrPreview.Set(\"shape\", cboShape.Text);\n    qrPreview.Set(\"codeColor\", clrCode.Value);\n    qrPreview.Set(\"codeColor2\", clrFade.Value);\n    qrPreview.Set(\"eyeColor\", clrEyes.Value);\n    qrPreview.Set(\"backColor\", clrBack.Value);\n    qrPreview.Set(\"logo\", fileLogo.Text);\n    qrPreview.Text = memoText.Text;\n    alertPreview.Title = mode + \", \" + memoText.Text.Length + \" characters\";\n    if (mode == \"Three layers\")\n    {\n        alertPreview.Text = \"Three codes on top of each other: three times the text. Only the QR scanner of these apps reads it, not a phone.\";\n        alertPreview.Set(\"variant\", \"warning\");\n    }\n    else\n    {\n        alertPreview.Text = mode == \"Color\" ? \"Phones read it as long as the code is much darker than the background.\" : \"Every phone reads it.\";\n        alertPreview.Set(\"variant\", \"success\");\n    }\n}\n\nvoid btnSaveCode_clicked()\n{\n    string path = App.SaveFile(\"PNG picture (*.png);;PDF (*.pdf)\", \"qrcode.png\");\n    if (path != \"\" && qrPreview.Save(path)) App.SetStatus(\"Saved \" + path);\n}\n\nvoid btnReadBack_clicked()\n{\n    string path = App.OpenFile(\"Pictures (*.png *.jpg *.jpeg *.bmp)\");\n    if (path == \"\") return;\n    string text = qr.Read(path);\n    lblReadBack.Text = text != \"\" ? text : qr.LastError();\n}\n"
+    }
+  ]
+}

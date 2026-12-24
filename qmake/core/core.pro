@@ -13,6 +13,7 @@ SOURCES += \
     $$S/runtime.cpp $$S/payload.cpp $$S/formcode.cpp $$S/extrawidgets.cpp $$S/sheetbuilder.cpp \
     $$S/onefile.cpp $$S/codeconverter.cpp $$S/aiassistant.cpp $$S/aiactions.cpp $$S/aipanel.cpp \
     $$S/appspec.cpp $$S/appdesigner.cpp $$S/theme.cpp $$S/iconset.cpp $$S/modernwidgets.cpp \
+    $$S/qrcode.cpp $$S/qrwidgets.cpp $$S/qr/qrcodegen.cpp $$S/qr/quirc_all.c \
     $$S/auth.cpp $$S/loginwidgets.cpp $$S/winarch.cpp $$S/winhello.cpp \
     $$S/numberformat.cpp $$S/gridcolumns.cpp $$S/datagrid.cpp $$S/griddialogs.cpp \
     $$S/tabletools.cpp $$S/tablemanager.cpp $$S/formulaengine.cpp $$S/spreadsheet.cpp

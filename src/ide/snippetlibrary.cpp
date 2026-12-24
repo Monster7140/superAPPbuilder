@@ -308,6 +308,28 @@ const Def kDefs[] = {
       "if (Auth.HasRole(\"${1:manager}\"))\n{\n    $0\n}",
       "if (auth.hasRole(\"${1:manager}\")) {\n    $0\n}",
       "if (auth.hasRole(\"${1:manager}\")) {\n    $0\n}" },
+    // ------------------------------------------------------------ QR codes
+    { "qrscan", "scan a QR code", "QR codes", "Opens the scanner (webcam or picture) and uses the text.",
+      "var code = qr.scan();\nif (code !== '') {\n    ${0:app.message(code);}\n}",
+      "code = qr.scan()\nif code:\n    ${0:app.message(code)}",
+      "Dim code\ncode = qr.Scan()\nIf code <> \"\" Then\n    ${0:MsgBox code}\nEnd If",
+      "var code = qr.Scan();\nif (code != \"\")\n{\n    ${0:MessageBox.Show(code);}\n}",
+      "String code = qr.scan();\nif (!code.equals(\"\")) {\n    ${0:app.message(code);}\n}",
+      "auto code = qr.scan();\nif (code != \"\") {\n    ${0:app.message(code);}\n}" },
+    { "qrread", "read a QR picture", "QR codes", "The text of the QR code in a picture file.",
+      "var code = qr.read('${1:picture.png}');\nprint(code !== '' ? code : qr.lastError());",
+      "code = qr.read('${1:picture.png}')\nprint(code or qr.lastError())",
+      "Dim code\ncode = qr.Read(\"${1:picture.png}\")\nIf code = \"\" Then code = qr.LastError()\nDebug.Print code",
+      "var code = qr.Read(\"${1:picture.png}\");\nConsole.WriteLine(code != \"\" ? code : qr.LastError());",
+      "String code = qr.read(\"${1:picture.png}\");\nSystem.out.println(!code.equals(\"\") ? code : qr.lastError());",
+      "auto code = qr.read(\"${1:picture.png}\");\nstd::cout << (code != \"\" ? code : qr.lastError()) << std::endl;" },
+    { "qrsave", "save a QR code", "QR codes", "Saves a text as a QR code: blackWhite, color or layers.",
+      "qr.save('${1:https://example.com}', '${2:code.png}', '${3:color}');",
+      "qr.save('${1:https://example.com}', '${2:code.png}', '${3:color}')",
+      "qr.Save \"${1:https://example.com}\", \"${2:code.png}\", \"${3:color}\"",
+      "qr.Save(\"${1:https://example.com}\", \"${2:code.png}\", \"${3:color}\");",
+      "qr.save(\"${1:https://example.com}\", \"${2:code.png}\", \"${3:color}\");",
+      "qr.save(\"${1:https://example.com}\", \"${2:code.png}\", \"${3:color}\");" },
     { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 };
 

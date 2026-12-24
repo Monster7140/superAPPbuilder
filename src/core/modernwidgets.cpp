@@ -1,6 +1,7 @@
 #include "modernwidgets.h"
 #include "compat.h"
 #include "iconset.h"
+#include "qrwidgets.h"
 
 #include <QColorDialog>
 #include <QLineEdit>
@@ -1485,7 +1486,7 @@ bool isModern(const QString &t)
 {
     static const QStringList types = QStringList() << "Tags" << "Badge" << "Avatar" << "Icon" << "Alert" << "ProgressRing" << "Spinner"
                                                    << "Timeline" << "Card" << "AppBar" << "TabBar" << "Steps" << "Breadcrumb" << "Accordion"
-                                                   << "Rating" << "ColorPicker" << "CardList";
+                                                   << "Rating" << "ColorPicker" << "CardList" << "QrCode" << "QrScanner";
     return types.contains(t);
 }
 
@@ -1508,6 +1509,8 @@ QWidget *create(const QString &t, QWidget *parent)
     if (t == QLatin1String("Rating")) return new RatingWidget(parent);
     if (t == QLatin1String("ColorPicker")) return new ColorPickerWidget(parent);
     if (t == QLatin1String("CardList")) return new CardListWidget(parent);
+    if (t == QLatin1String("QrCode")) return new QrCodeWidget(parent);
+    if (t == QLatin1String("QrScanner")) return new QrScannerWidget(parent);
     return 0;
 }
 
@@ -1667,6 +1670,32 @@ bool apply(QWidget *w, const WidgetItem &item, bool designMode, const QString &b
         l->setRowHeight(I("rowHeight") > 0 ? I("rowHeight") : 60);
         l->setProperty("sgabPrefix", S("prefix"));
         if (S("bindQuery").trimmed().isEmpty() || designMode) l->setItemsText(L("items"));
+    } else if (t == QLatin1String("QrCode")) {
+        QrCodeWidget *q = static_cast<QrCodeWidget *>(w);
+        QVariantMap o;
+        foreach (const char *k, QList<const char *>() << "colorMode" << "codeColor" << "codeColor2" << "eyeColor" << "backColor" << "shape" << "logo" << "level")
+            o.insert(QLatin1String(k), mprop(item, k));
+        q->setDesignMode(designMode);
+        q->setStyle(QrTools::styleFrom(o));
+        const bool bound = !S("bindQuery").trimmed().isEmpty() || (!S("bindTable").trimmed().isEmpty() && !S("bindColumn").trimmed().isEmpty());
+        q->setFormat(bound ? S("format") : QStringLiteral("{0}"));
+        q->setText(S("text"));
+        q->setCaption(S("caption"));
+        const QString problem = designMode ? (q->problem().isEmpty() ? Qr::colorProblem(q->codeStyle()) : q->problem()) : QString();
+        if (!problem.isEmpty()) q->setToolTip(problem);
+    } else if (t == QLatin1String("QrScanner")) {
+        QrScannerWidget *q = static_cast<QrScannerWidget *>(w);
+        q->setDesignMode(designMode);
+        q->setScannerAccent(colorProp(item, "accent", blue));
+        q->setPlaceholder(S("placeholder"));
+        q->setAllowPictures(B("allowPictures"));
+        q->setBeep(B("beep"));
+        q->setShowResult(B("showResult"));
+        if (QrScannerWidget::cameraSupported()) {
+            q->setAllowCamera(B("allowCamera"));
+            q->setKeepScanning(B("keepScanning"));
+            q->setAutoStart(B("autoStart"));
+        }
     }
 #undef S
 #undef I
@@ -1712,6 +1741,8 @@ bool value(QWidget *w, QVariant *out)
     if (RatingWidget *r = qobject_cast<RatingWidget *>(w)) { *out = r->value(); return true; }
     if (ColorPickerWidget *c = qobject_cast<ColorPickerWidget *>(w)) { *out = c->color().name().toUpper(); return true; }
     if (CardListWidget *l = qobject_cast<CardListWidget *>(w)) { *out = l->selectedTitle(); return true; }
+    if (QrCodeWidget *q = qobject_cast<QrCodeWidget *>(w)) { *out = q->text(); return true; }
+    if (QrScannerWidget *q = qobject_cast<QrScannerWidget *>(w)) { *out = q->value(); return true; }
     return false;
 }
 
@@ -1755,6 +1786,8 @@ bool setValue(QWidget *w, const QVariant &v)
     if (AccordionWidget *a = qobject_cast<AccordionWidget *>(w)) { a->setOpen(v.toInt()); return true; }
     if (RatingWidget *r = qobject_cast<RatingWidget *>(w)) { r->setValue(v.toDouble()); return true; }
     if (ColorPickerWidget *c = qobject_cast<ColorPickerWidget *>(w)) { c->setColor(QColor(v.toString())); return true; }
+    if (QrCodeWidget *q = qobject_cast<QrCodeWidget *>(w)) { q->setText(v.toString()); return true; }
+    if (QrScannerWidget *q = qobject_cast<QrScannerWidget *>(w)) { q->setValue(v.toString()); return true; }
     if (CardListWidget *l = qobject_cast<CardListWidget *>(w)) {
         for (int i = 0; i < l->count(); ++i) if (l->item(i)->data(Qt::UserRole).toStringList().value(0) == v.toString()) { l->setCurrentRow(i); break; }
         return true;

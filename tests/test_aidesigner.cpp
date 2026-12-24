@@ -292,6 +292,8 @@ private slots:
         QCOMPARE(AppSpec::widgetTypeFor("card"), QStringLiteral("KpiCard"));     // old meaning kept
         QCOMPARE(AppSpec::widgetTypeFor("spinner"), QStringLiteral("SpinBox"));
         QCOMPARE(AppSpec::widgetTypeFor("accordian"), QStringLiteral("Accordion"));
+        QCOMPARE(AppSpec::widgetTypeFor("qr code"), QStringLiteral("QrCode"));
+        QCOMPARE(AppSpec::widgetTypeFor("qr reader"), QStringLiteral("QrScanner"));
 
         AppDesigner d(&m_db);
         d.setProject(&m_project);
@@ -315,6 +317,15 @@ private slots:
             if (w.type == "LineEdit" || w.type == "ComboBox") field = true;
         }
         QVERIFY(timeline && rating && !field);
+        r = d.request("add a color qr code and a qr scanner");
+        QVERIFY2(r.ok, qPrintable(r.reply));
+        bool code = false, scanner = false;
+        foreach (const WidgetItem &w, r.compiled.form.widgets) {
+            if (w.type == "QrCode") code = w.props.value("colorMode").toString() == "color" && !w.props.value("bindColumn").toString().isEmpty();
+            if (w.type == "QrScanner") scanner = true;
+        }
+        QVERIFY2(code && scanner, qPrintable(r.reply + names(r.compiled.form).join(", ")));
+        checkValid(r.compiled);
         r = d.request("remove the tags");
         QVERIFY2(r.ok, qPrintable(r.reply));
         foreach (const WidgetItem &w, r.compiled.form.widgets) QVERIFY(w.type != "Tags");

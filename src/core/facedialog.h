@@ -23,6 +23,7 @@ public:
     virtual QStringList cameras() const { return QStringList(); }
     virtual void start(int camera) = 0;
     virtual void stop() = 0;
+    virtual bool mirrored(int camera) const { Q_UNUSED(camera); return true; }   // shown like a mirror (not the back camera of a tablet)
 signals:
     void picture(const QImage &image);
     void problem(const QString &text);
@@ -37,10 +38,14 @@ public:
     QStringList cameras() const override;
     void start(int camera) override;
     void stop() override;
+    bool mirrored(int camera) const override;
+    // the smallest picture that is at least this big (default 480 x 360); before start()
+    void setWantedSize(const QSize &size) { m_wanted = size; }
     static int count();
 private:
     struct Private;
     Private *d;
+    QSize m_wanted = QSize(480, 360);
 };
 
 // Runs the session beside the window, so the picture stays smooth on slow PCs.

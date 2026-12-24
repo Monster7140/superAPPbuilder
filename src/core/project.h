@@ -25,6 +25,8 @@ struct FormModel {
     // Sign-in: comma-separated roles that may open this form ("admin, manager"); empty = every
     // signed-in user (or everybody when the app does not require sign-in). Admins open every form.
     QString roles;
+    // Guide lines of the designer (pixels from the left / top edge); not shown in the running app.
+    QList<int> guidesX, guidesY;
     QList<WidgetItem> widgets;     // z-order = list order (last is on top)
     int indexOf(const QString &id) const;
     WidgetItem *find(const QString &id);

@@ -1,6 +1,7 @@
 #pragma once
 #include "project.h"
 #include "appspec.h"
+#include <functional>
 #include <QMainWindow>
 class QActionGroup;
 #include <QPointer>
@@ -161,6 +162,10 @@ private:
 
     QAction *m_actUndo, *m_actRedo, *m_actCut, *m_actCopy, *m_actPaste, *m_actDuplicate, *m_actDelete;
     QAction *m_actGrid;
+    QAction *m_actRulers = 0, *m_actSnapGuides = 0, *m_actMeasure = 0;
+    QActionGroup *m_rulerUnits = 0;
+    void applyRulerSettings(DesignerCanvas *c);
+    void eachCanvas(const std::function<void(DesignerCanvas *)> &f);
     QAction *m_actTheme;
     QActionGroup *m_themeActions;
     void updateThemeAction();

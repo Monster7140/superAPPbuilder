@@ -15,7 +15,7 @@ class QObject;
 class PythonBridge : public QObject {
     Q_OBJECT
 public:
-    // resolver maps a target ("app", "db", "excel", "analysis", "report", "w:<name>") to the API object.
+    // resolver maps a target ("app", "db", "excel", "analysis", "report", "auth", "qr", "w:<name>") to the API object.
     typedef QObject *(*Resolver)(void *ctx, const QString &target);
 
     explicit PythonBridge(QObject *parent = 0);

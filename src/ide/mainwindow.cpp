@@ -360,6 +360,47 @@ void MainWindow::createActions()
     connect(snap, &QAction::toggled, this, [this](bool v) {
         for (int i = 0; i < m_formTabs->count(); ++i) if (DesignerCanvas *c = qobject_cast<DesignerCanvas *>(m_formTabs->widget(i))) c->setSnapToGrid(v);
     });
+    form->addSeparator();
+    QSettings rs;
+    m_actRulers = form->addAction(tr("Show r&ulers"));
+    m_actRulers->setCheckable(true);
+    m_actRulers->setChecked(rs.value(QStringLiteral("designer/rulers"), true).toBool());
+    m_actRulers->setShortcut(QKeySequence(Qt::CTRL + Qt::ALT + Qt::Key_R));
+    connect(m_actRulers, &QAction::toggled, this, [this](bool v) {
+        QSettings().setValue(QStringLiteral("designer/rulers"), v);
+        eachCanvas([v](DesignerCanvas *c) { c->setRulersVisible(v); });
+    });
+    QMenu *units = form->addMenu(tr("Ruler un&its"));
+    m_rulerUnits = new QActionGroup(this);
+    const RulerUnit::Unit savedUnit = RulerUnit::fromSymbol(rs.value(QStringLiteral("designer/rulerUnit")).toString());
+    foreach (RulerUnit::Unit u, RulerUnit::all()) {
+        QAction *a = units->addAction(RulerUnit::label(u));
+        a->setCheckable(true);
+        a->setData(int(u));
+        a->setChecked(u == savedUnit);
+        m_rulerUnits->addAction(a);
+        connect(a, &QAction::toggled, this, [this, u](bool on) {
+            if (!on) return;
+            QSettings().setValue(QStringLiteral("designer/rulerUnit"), RulerUnit::symbol(u));
+            eachCanvas([u](DesignerCanvas *c) { c->setRulerUnit(u); });
+        });
+    }
+    m_actSnapGuides = form->addAction(tr("Snap to gui&des"));
+    m_actSnapGuides->setCheckable(true);
+    m_actSnapGuides->setChecked(rs.value(QStringLiteral("designer/snapGuides"), true).toBool());
+    connect(m_actSnapGuides, &QAction::toggled, this, [this](bool v) {
+        QSettings().setValue(QStringLiteral("designer/snapGuides"), v);
+        eachCanvas([v](DesignerCanvas *c) { c->setSnapToGuides(v); });
+    });
+    m_actMeasure = form->addAction(tr("&Measure distances"));
+    m_actMeasure->setCheckable(true);
+    m_actMeasure->setShortcut(QKeySequence(Qt::CTRL + Qt::ALT + Qt::Key_M));
+    connect(m_actMeasure, &QAction::toggled, this, [this](bool v) {
+        eachCanvas([v](DesignerCanvas *c) { c->setMeasuring(v); });
+        if (v) statusBar()->showMessage(tr("Drag on the form to measure. Shift keeps the line straight, Alt turns off snapping, Esc ends measuring."));
+        else statusBar()->clearMessage();
+    });
+    form->addAction(tr("Remove all guides"), this, [this]() { if (DesignerCanvas *c = currentCanvas()) c->clearGuides(); });
 
     QMenu *run = menuBar()->addMenu(tr("&Run"));
     QAction *aRun = iconed(run->addAction(tr("&Run app"), this, SLOT(runApp()), QKeySequence(Qt::Key_F5)), "run");
@@ -835,6 +876,7 @@ void MainWindow::rebuildFormTabs()
     foreach (const FormModel &f, m_project.forms) {
         DesignerCanvas *c = new DesignerCanvas(&m_project, f.name, m_db, m_formTabs);
         c->setGridVisible(m_actGrid ? m_actGrid->isChecked() : true);
+        applyRulerSettings(c);
         m_formTabs->addTab(c, f.name);
         connect(c, SIGNAL(changed()), this, SLOT(onCanvasChanged()));
         connect(c, SIGNAL(selectionChanged()), this, SLOT(onSelectionChanged()));
@@ -843,6 +885,28 @@ void MainWindow::rebuildFormTabs()
         connect(c, SIGNAL(editHandlerRequested(QString,QString)), this, SLOT(editHandler(QString,QString)));
     }
     if (cur >= 0 && cur < m_formTabs->count()) m_formTabs->setCurrentIndex(cur);
+}
+
+// The rulers look the same on every form; a change from a canvas' own menu goes through the
+// actions of the Form menu to the other forms and the settings.
+void MainWindow::applyRulerSettings(DesignerCanvas *c)
+{
+    c->setRulersVisible(m_actRulers->isChecked());
+    if (QAction *a = m_rulerUnits->checkedAction()) c->setRulerUnit(RulerUnit::Unit(a->data().toInt()));
+    c->setSnapToGuides(m_actSnapGuides->isChecked());
+    c->setMeasuring(m_actMeasure->isChecked());
+    connect(c, &DesignerCanvas::rulersVisibleChanged, m_actRulers, &QAction::setChecked);
+    connect(c, &DesignerCanvas::snapToGuidesChanged, m_actSnapGuides, &QAction::setChecked);
+    connect(c, &DesignerCanvas::measuringChanged, m_actMeasure, &QAction::setChecked);
+    connect(c, &DesignerCanvas::rulerUnitChanged, this, [this](int unit) {
+        foreach (QAction *a, m_rulerUnits->actions()) if (a->data().toInt() == unit) a->setChecked(true);
+    });
+}
+
+void MainWindow::eachCanvas(const std::function<void(DesignerCanvas *)> &f)
+{
+    for (int i = 0; i < m_formTabs->count(); ++i)
+        if (DesignerCanvas *c = qobject_cast<DesignerCanvas *>(m_formTabs->widget(i))) f(c);
 }
 
 DesignerCanvas *MainWindow::currentCanvas() const
@@ -1138,12 +1202,13 @@ void MainWindow::onWidgetPropertyChanged(const QString &key, const QVariant &val
         // keep the default caption in sync when it was the old name
         if (it->props.value(QStringLiteral("text")).toString() == old) it->props.insert(QStringLiteral("text"), n);
         it->name = n;
-        // widgets referring to the old name (search box target grid)
+        // widgets referring to the old name (search box target grid, QR scanner target)
         foreach (const FormModel &f, m_project.forms) Q_UNUSED(f);
         for (int fi = 0; fi < m_project.forms.size(); ++fi)
             for (int wi = 0; wi < m_project.forms[fi].widgets.size(); ++wi) {
                 WidgetItem &w = m_project.forms[fi].widgets[wi];
                 if (w.props.value(QStringLiteral("targetGrid")).toString() == old) w.props.insert(QStringLiteral("targetGrid"), n);
+                if (w.props.value(QStringLiteral("target")).toString() == old) w.props.insert(QStringLiteral("target"), n);
             }
         renameInCode(old, n);
         c->refreshItem(it->id);
@@ -1675,6 +1740,8 @@ void MainWindow::showQuickStart()
         "<h2>Keyboard</h2><table><tr><td>F5</td><td>Run app</td></tr><tr><td>Ctrl+Shift+B</td><td>Check scripts</td></tr>"
         "<tr><td>Arrows / Ctrl+Arrows</td><td>Move selection by grid / 1 px</td></tr><tr><td>Shift+Arrows</td><td>Resize selection</td></tr>"
         "<tr><td>Ctrl+C / V / D / Del</td><td>Copy / paste / duplicate / delete widgets</td></tr><tr><td>Alt+drag</td><td>Move without snapping</td></tr>"
+        "<tr><td>Ctrl+Alt+R / Ctrl+Alt+M</td><td>Show or hide the rulers / measure distances on the form</td></tr>"
+        "<tr><td>Drag from a ruler</td><td>Add a guide line that widgets snap to (Shift: on the ruler's ticks)</td></tr>"
         "<tr><td>Enter / double-click</td><td>Go to the widget's event handler</td></tr><tr><td>Ctrl+Space</td><td>Code completion</td></tr></table>"));
 }
 
@@ -1900,6 +1967,8 @@ bool MainWindow::applyAiDesign(const AppSpec::Compiled &design, const QString &l
         for (int i = 0; i < f.widgets.size(); ++i)
             foreach (const WidgetItem &o, old.widgets) if (o.name.compare(f.widgets.at(i).name, Qt::CaseInsensitive) == 0) f.widgets[i].id = o.id;
         if (m_project.startForm == old.name) m_project.startForm = f.name;
+        f.guidesX = old.guidesX;
+        f.guidesY = old.guidesY;
         m_project.forms[at] = f;
     } else {
         m_project.forms << f;

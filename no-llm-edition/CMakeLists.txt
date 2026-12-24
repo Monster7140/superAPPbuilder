@@ -9,7 +9,7 @@
 # src/, nothing is downloaded, and "Design with AI" is left out. Building the main folder with
 # -DSGAB_NO_LLM=ON gives the same result.
 cmake_minimum_required(VERSION 3.5)
-project(SuperGUIAppBuilderNoLLM LANGUAGES CXX)
+project(SuperGUIAppBuilderNoLLM LANGUAGES C CXX)
 set(SGAB_NO_LLM ON CACHE BOOL "Build the no-LLM edition" FORCE)
 enable_testing()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/.. sgab)

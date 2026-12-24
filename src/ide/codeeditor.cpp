@@ -399,7 +399,7 @@ void CodeHighlighter::setLanguage(const QString &language)
         m_rules << r;
     }
     Rule api;
-    api.re = QRegExp(QStringLiteral("\\b(app|db|excel|analysis|report|auth|Me)\\b(?=\\s*\\.)"), cs);
+    api.re = QRegExp(QStringLiteral("\\b(app|db|excel|analysis|report|auth|qr|Me)\\b(?=\\s*\\.)"), cs);
     api.fmt = m_api;
     m_rules << api;
     Rule num;

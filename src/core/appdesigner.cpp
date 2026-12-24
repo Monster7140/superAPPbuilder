@@ -133,6 +133,7 @@ struct Analysis {
     QList<Token> tokens;
     QStringList understood;
     QString quoted;      // text in quotes ("call it 'Stock list'")
+    bool colored = false;    // "a color QR code"
     QStringList modern;  // modern widgets named in the request ("tags", "a rating", "progress ring")
     bool has(const QString &kw) const { foreach (const Token &t, tokens) if (t.keyword == kw) return true; return false; }
     int index(const QString &kw, int from = 0) const
@@ -379,6 +380,8 @@ QString chartTypeFrom(const Analysis &a)
 // The modern widgets by the words people use for them. Two-word names first.
 struct ModernWord { const char *words; const char *type; };
 const ModernWord kModernWords[] = {
+    {"qr code scanner", "QrScanner"}, {"qr code reader", "QrScanner"}, {"qr scanner", "QrScanner"}, {"qr reader", "QrScanner"}, {"scan qr", "QrScanner"},
+    {"qr code", "QrCode"}, {"qr codes", "QrCode"},
     {"app bar", "AppBar"}, {"header bar", "AppBar"}, {"top bar", "AppBar"}, {"nav bar", "AppBar"}, {"title bar", "AppBar"},
     {"tab bar", "TabBar"}, {"segmented control", "TabBar"}, {"card list", "CardList"}, {"progress ring", "ProgressRing"},
     {"circular progress", "ProgressRing"}, {"progress circle", "ProgressRing"}, {"color picker", "ColorPicker"}, {"colour picker", "ColorPicker"},
@@ -392,6 +395,7 @@ const ModernWord kModernWords[] = {
     {"alert", "Alert"}, {"banner", "Alert"}, {"notice", "Alert"},
     {"timeline", "Timeline"}, {"breadcrumb", "Breadcrumb"}, {"breadcrumbs", "Breadcrumb"},
     {"appbar", "AppBar"}, {"navbar", "AppBar"}, {"tabbar", "TabBar"}, {"cardlist", "CardList"}, {"leaderboard", "CardList"},
+    {"qr", "QrCode"}, {"qrcode", "QrCode"}, {"qrscanner", "QrScanner"},
     {"ring", "ProgressRing"}, {"spinner", "Spinner"}, {"icon", "Icon"}, {"colorpicker", "ColorPicker"},
     {0, 0}};
 
@@ -434,7 +438,7 @@ QString modernPhrase(const QString &type)
 {
     if (type == QLatin1String("Tags")) return QObject::tr("tags");
     const WidgetType *wt = WidgetRegistry::instance().type(type);
-    const QString n = wt ? wt->displayName.toLower() : type;
+    const QString n = wt ? (type.startsWith(QLatin1String("Qr")) ? QStringLiteral("QR ") + wt->displayName.mid(3).toLower() : wt->displayName.toLower()) : type;
     return (QStringLiteral("aeiou").contains(n.at(0)) ? QObject::tr("an %1") : QObject::tr("a %1")).arg(n);
 }
 
@@ -633,6 +637,24 @@ QJsonObject Planner::modernItem(const QString &type, const Analysis &a, const QS
             it[QStringLiteral("w")] = 320;
             it[QStringLiteral("h")] = 240;
         }
+    } else if (type == QLatin1String("QrCode") || type == QLatin1String("QrScanner")) {
+        // the column that tells the records apart: a code, a number, a link
+        QString key;
+        if (!table.isEmpty()) {
+            static const char *const wanted[] = {"qr|barcode|ticket", "sku|code|serial", "number|(^|_)(no|nr|id)$|[a-z]id$", "url|link|website|email", 0};
+            for (int k = 0; wanted[k] && key.isEmpty(); ++k)
+                foreach (const QString &c, m_voc.columns(table))
+                    if (key.isEmpty() && !c.startsWith(QLatin1Char('_')) &&
+                        QRegularExpression(QLatin1String(wanted[k]), QRegularExpression::CaseInsensitiveOption).match(c).hasMatch()) key = c;
+            if (key.isEmpty()) key = !nameCol.isEmpty() ? nameCol : textCol;
+        }
+        if (!key.isEmpty()) {
+            props[QStringLiteral("bindTable")] = table;
+            props[QStringLiteral("bindColumn")] = key;
+        }
+        if (type == QLatin1String("QrCode") && a.colored) props[QStringLiteral("colorMode")] = QStringLiteral("color");
+        it[QStringLiteral("w")] = type == QLatin1String("QrCode") ? 180 : 320;
+        it[QStringLiteral("h")] = type == QLatin1String("QrCode") ? 180 : 300;
     } else if (type == QLatin1String("Rating")) {
         if (!table.isEmpty())
             foreach (const QString &c, m_voc.columns(table))
@@ -1222,6 +1244,7 @@ QJsonObject Planner::plan(const QString &request, const QJsonObject &current, QS
     Analysis a = m_voc.analyse(request, prefer);
     QSet<QString> consumed;
     a.modern = modernWidgetsIn(request, &consumed);
+    a.colored = QRegularExpression(QStringLiteral("colou?r"), QRegularExpression::CaseInsensitiveOption).match(request).hasMatch();
     for (int i = 0; i < a.tokens.size(); ++i)
         if (consumed.contains(a.tokens.at(i).word)) a.tokens[i].keyword.clear();   // "card list" is not a KPI card and a list
     if (understood) {
