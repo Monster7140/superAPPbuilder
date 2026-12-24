@@ -773,6 +773,119 @@ private slots:
         delete rt;
     }
 
+    // Rows written, charted and reported from scripts keep the columns of the query and the sheets of the code.
+    void scriptRowsKeepColumnOrder_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::newRow("javascript") << "javascript";
+        QTest::newRow("python") << "python";
+    }
+
+    void scriptRowsKeepColumnOrder()
+    {
+        QFETCH(QString, language);
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>()));
+        const QString dir = m_tmp.filePath(QStringLiteral("order_") + language);
+        QDir().mkpath(dir);
+        const QString code = QStringLiteral(
+            "excel.writeSheets('%1/a.xlsx', {'Zeta': db.table('SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Amount FROM Sales GROUP BY Region'),"
+            " 'Alpha': db.query('SELECT Region, Quantity, Amount FROM Sales LIMIT 2')})\n"
+            "chart1.setData(db.query('SELECT Product, SUM(Amount) AS Amount FROM Sales GROUP BY Product'))\n"
+            "excel.exportQuery('SELECT Region, Amount FROM Sales LIMIT 2', '%1/q.csv')\n"
+            "report.table(db.query('SELECT Region, Amount FROM Sales LIMIT 2'), 'x')\n").arg(dir);
+        bool ok = false;
+        rt->scripts()->evaluate(code, language, &ok);
+        QVERIFY2(ok, qPrintable(rt->outputLog().join('\n')));
+        rt->scripts()->waitForPython();
+        WorkbookData wb;
+        QVERIFY(Importer::readAny(dir + "/a.xlsx", wb));
+        QCOMPARE(wb.sheetNames(), QStringList() << "Zeta" << "Alpha");
+        QCOMPARE(wb.sheets.at(0).cell(0, 0).toString(), QStringLiteral("Region"));
+        QCOMPARE(wb.sheets.at(0).cell(0, 1).toString(), QStringLiteral("Orders"));
+        QVERIFY(wb.sheets.at(0).cell(1, 2).toDouble() > 0);
+        QCOMPARE(wb.sheets.at(1).cell(0, 1).toString(), QStringLiteral("Quantity"));
+        QCOMPARE(wb.sheets.at(1).rows.size(), 3);
+        ChartWidget *c = qobject_cast<ChartWidget *>(rt->widget("chart1"));
+        QVERIFY(c->labels().contains(rt->database()->scalar("SELECT Product FROM Sales LIMIT 1").toString()));
+        QFile csv(dir + "/q.csv");
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        QVERIFY(csv.readAll().contains("Region,Amount"));   // a real CSV file, not a renamed workbook
+        const QString html = rt->report().toHtml(true);
+        QVERIFY(html.indexOf("<th>Region") >= 0 && html.indexOf("<th>Region") < html.indexOf("<th>Amount"));
+    }
+
+    void codeKeepsWhatTheUserEntered()
+    {
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>()));
+        auto run = [&](const QString &js) { bool ok = false; QString r = rt->scripts()->evaluate(js, "javascript", &ok); return ok ? r : "ERROR " + r; };
+        // styling a box from code (a validation message) keeps the text typed into it
+        qobject_cast<QLineEdit *>(rt->widget("txtInput"))->setText("typed by the user");
+        run("txtInput.set('background', '#FFE0E0'); txtInput.enabled = false; txtInput.set('fontSize', 14);");
+        QCOMPARE(run("txtInput.text"), QStringLiteral("typed by the user"));
+        QVERIFY(!rt->widget("txtInput")->isEnabled());
+        qobject_cast<QComboBox *>(rt->widget("cboProduct"))->setCurrentIndex(2);
+        const QString picked = run("cboProduct.value");
+        run("cboProduct.set('toolTip', 'x')");
+        QCOMPARE(run("cboProduct.value"), picked);
+        // properties set by code are used by later refreshes
+        run("kpiTotal.set('prefix', 'EUR '); chart1.title = 'Mine'; chart1.set('bindQuery', 'SELECT Region, SUM(Amount) FROM Sales GROUP BY 1'); chart1.title = 'Mine';"
+            "db.exec('UPDATE Sales SET Quantity = Quantity')");
+        QVERIFY(run("kpiTotal.text").startsWith("EUR "));
+        QCOMPARE(run("chart1.title"), QStringLiteral("Mine"));
+        // widgets without a text ignore it (this used to recurse until the app crashed)
+        foreach (const WidgetType &t, WidgetRegistry::instance().types())
+            QVERIFY2(!run(QStringLiteral("var w = app.createWidget('%1', 't%1', 0, 0); w.text = 'x'; w.value = 'x'; w.title = 'x'; w.remove(); 'ok'").arg(t.id)).startsWith("ERROR"), qPrintable(t.id));
+        run("app.createWidget('Label', 'lblNew', 0, 0)");
+        QCOMPARE(run("app.widgets().indexOf('lblNew') >= 0"), QStringLiteral("true"));
+    }
+
+    void untouchedFieldsAreNotWritten()
+    {
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>()));
+        Database *db = rt->database();
+        db->exec("UPDATE Sales SET Quantity = NULL WHERE _id = 1");
+        QSpinBox *q = qobject_cast<QSpinBox *>(rt->widget("spnQty"));
+        QMetaObject::invokeMethod(q, "editingFinished");   // tabbing through the field
+        QVERIFY(db->scalar("SELECT Quantity FROM Sales WHERE _id = 1").isNull());
+        q->setValue(7);
+        QMetaObject::invokeMethod(q, "editingFinished");
+        QCOMPARE(db->scalar("SELECT Quantity FROM Sales WHERE _id = 1").toInt(), 7);
+        // a record without a date shows a blank date field, not the date of the record before it
+        QVariantMap p;
+        p["bindTable"] = "Sales";
+        p["bindColumn"] = "Date";
+        QString err;
+        QVERIFY(rt->createWidget("DateEdit", "dtDate", QRect(0, 0, 120, 26), p, QString(), &err));
+        db->exec("UPDATE Sales SET Date = NULL WHERE _id = 2");
+        bool ok = false;
+        QVERIFY(!rt->scripts()->evaluate("dtDate.value", "javascript", &ok).isEmpty());
+        rt->binder()->setCurrentRow("Sales", 1);
+        QCOMPARE(rt->scripts()->evaluate("dtDate.value", "javascript", &ok), QString());
+        QMetaObject::invokeMethod(rt->widget("dtDate"), "editingFinished");
+        QVERIFY(db->scalar("SELECT Date FROM Sales WHERE _id = 2").isNull());
+    }
+
+    void transactionsRefreshOnceAndRollBack()
+    {
+        ScriptModule m;
+        m.name = "M";
+        m.language = "javascript";
+        m.code = "function btnCalc_clicked() { db.begin(); db.exec('DELETE FROM Sales'); throw new Error('stop'); }";
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>() << m));
+        Database *db = rt->database();
+        const int n = db->scalar("SELECT COUNT(*) FROM Sales").toInt();
+        QSignalSpy spy(db, SIGNAL(dataChanged(QString)));
+        bool ok = false;
+        rt->scripts()->evaluate("db.begin(); for (var i = 0; i < 50; i++) db.insert('Sales', {Region: 'New'}); db.commit();", "javascript", &ok);
+        QVERIFY(ok);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Sales").toInt(), n + 50);
+        // a handler that fails half way changes nothing and leaves no transaction open
+        qobject_cast<QPushButton *>(rt->widget("btnCalc"))->click();
+        QVERIFY(!db->inTransaction());
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Sales").toInt(), n + 50);
+    }
+
     void handlerKeys()
     {
         QCOMPARE(Transpiler::handlerKey("btnSave_Click"), QStringLiteral("btnsave_clicked"));

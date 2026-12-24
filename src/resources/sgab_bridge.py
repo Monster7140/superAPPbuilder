@@ -124,6 +124,21 @@ class _Api(object):
         return "<sgab %s>" % object.__getattribute__(self, "_target")
 
 
+class _Db(_Api):
+    def query(self, sql, *params):
+        """Rows as Row dictionaries, with the columns in the order of the SELECT."""
+        rows = _call("db", "query", sql, *params)
+        cols = _call("db", "queryColumns") if rows else []
+        return [Row((c, r[c]) for c in cols if c in r) for r in rows]
+
+
+class _Excel(_Api):
+    def writeSheets(self, path, sheets):
+        if isinstance(sheets, dict):
+            sheets = [[k, v] for k, v in sheets.items()]   # keeps the order of the sheets
+        return _call("excel", "writeSheets", path, sheets)
+
+
 class Widget(_Api):
     """A widget of the user's app. Properties map to the widget; anything else is a method call."""
 
@@ -274,8 +289,8 @@ class Auth(_Api):
 
 
 app = App("app")
-db = _Api("db")
-excel = _Api("excel")
+db = _Db("db")
+excel = _Excel("excel")
 analysis = _Api("analysis")
 report = _Api("report")
 auth = Auth("auth")

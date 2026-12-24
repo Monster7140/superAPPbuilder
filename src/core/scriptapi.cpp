@@ -62,6 +62,104 @@ QVariantList toList(const QVariant &vIn)
     return QVariantList() << v;
 }
 
+// Rows travel through QVariantMap, which sorts its keys. The column order of recent queries is kept
+// here, so a table, chart or Excel sheet made from db.query() rows has the columns as they were selected.
+static QList<QStringList> &recentColumns()
+{
+    static QList<QStringList> l;
+    return l;
+}
+
+void rememberColumns(const QStringList &columns)
+{
+    QList<QStringList> &l = recentColumns();
+    l.removeAll(columns);
+    l.prepend(columns);
+    while (l.size() > 40) l.removeLast();
+}
+
+QStringList orderedKeys(const QVariantMap &row)
+{
+    const QStringList keys = row.keys();
+    foreach (const QStringList &columns, recentColumns()) {
+        bool all = !columns.isEmpty() && columns.size() <= keys.size();
+        for (int i = 0; all && i < columns.size(); ++i) all = row.contains(columns.at(i));
+        if (!all) continue;
+        QStringList out = columns;
+        out.removeDuplicates();
+        foreach (const QString &k, keys) if (!out.contains(k)) out << k;   // added by the script
+        return out;
+    }
+    return keys;
+}
+
+void tabular(const QVariant &value, QStringList *columns, QList<QVariantList> *rows)
+{
+    const QVariant v = normalize(value);
+    if (v.type() == QVariant::Map && v.toMap().contains(QStringLiteral("columns")) && v.toMap().contains(QStringLiteral("rows"))) {   // db.table()
+        *columns = v.toMap().value(QStringLiteral("columns")).toStringList();
+        foreach (const QVariant &r, toList(v.toMap().value(QStringLiteral("rows")))) *rows << toList(r);
+        return;
+    }
+    const QVariantList list = toList(v);
+    foreach (const QVariant &r, list) {
+        if (r.type() != QVariant::Map) continue;
+        const QVariantMap m = r.toMap();
+        if (columns->isEmpty()) *columns = orderedKeys(m);
+        else foreach (const QString &k, m.keys()) if (!columns->contains(k)) *columns << k;
+    }
+    foreach (const QVariant &r, list) {
+        if (r.type() != QVariant::Map) { *rows << toList(r); continue; }
+        const QVariantMap m = r.toMap();
+        QVariantList row;
+        foreach (const QString &c, *columns) row << m.value(c);
+        *rows << row;
+    }
+}
+
+static bool isNumber(const QVariant &v)
+{
+    return v.type() == QVariant::Int || v.type() == QVariant::LongLong || v.type() == QVariant::Double;
+}
+
+QVariantList chartRows(const QVariant &value, QStringList *series)
+{
+    QStringList columns;
+    QList<QVariantList> rows;
+    tabular(value, &columns, &rows);
+    QVariantList out;
+    if (columns.isEmpty()) {
+        foreach (const QVariantList &r, rows) out << QVariant(r);
+        return out;
+    }
+    // {label, value} objects, or the first column (a text column when the order is not known) against the numbers
+    int label = columns.indexOf(QStringLiteral("label"));
+    QList<int> values;
+    if (label >= 0 && columns.contains(QStringLiteral("value"))) values << columns.indexOf(QStringLiteral("value"));
+    if (values.isEmpty()) {
+        const QVariantList first = rows.value(0);
+        label = 0;
+        QStringList sorted = columns;
+        sorted.sort();
+        if (sorted == columns && isNumber(first.value(0)))
+            for (int i = 1; i < first.size(); ++i) if (!isNumber(first.at(i)) && !first.at(i).isNull()) { label = i; break; }
+        for (int i = 0; i < columns.size(); ++i) {
+            bool number = false;
+            foreach (const QVariantList &r, rows) if (isNumber(r.value(i))) { number = true; break; }
+            if (i != label && number) values << i;
+        }
+        if (values.isEmpty() && columns.size() > 1) values << (label == 0 ? 1 : 0);
+        if (series) foreach (int i, values) *series << columns.at(i);
+    }
+    foreach (const QVariantList &r, rows) {
+        QVariantList row;
+        row << r.value(label);
+        foreach (int i, values) row << r.value(i);
+        out << QVariant(row);
+    }
+    return out;
+}
+
 bool invoke(QObject *target, const QString &method, const QVariantList &args, QVariant *result, QString *error)
 {
     if (!target) { if (error) *error = QStringLiteral("No such object"); return false; }
@@ -338,6 +436,8 @@ QVariant DbApi::query(const QVariant &sql, const QVariant &p)
     QueryResult r = m_rt->database()->query(str(sql), params(p));
     m_lastError = r.error;
     if (!r.ok()) { m_rt->reportError(QStringLiteral("db.query: ") + r.error); return QVariantList(); }
+    ScriptApi::rememberColumns(r.columns);
+    m_queryColumns = r.columns;
     return r.toMaps();
 }
 
@@ -428,7 +528,7 @@ bool DbApi::createTable(const QVariant &table, const QVariant &columns)
 }
 
 bool DbApi::dropTable(const QVariant &table) { return m_rt->database()->dropTable(str(table)); }
-bool DbApi::begin() { return m_rt->database()->transaction(); }
+bool DbApi::begin() { return !m_rt->database()->inTransaction() && m_rt->database()->transaction(); }
 bool DbApi::commit() { bool ok = m_rt->database()->commit(); m_rt->database()->notifyChanged(); return ok; }
 bool DbApi::rollback() { bool ok = m_rt->database()->rollback(); m_rt->database()->notifyChanged(); return ok; }
 QVariant DbApi::current(const QVariant &table) { return m_rt->binder() ? m_rt->binder()->currentRecord(str(table)) : QVariantMap(); }
@@ -611,7 +711,7 @@ bool ExcelApi::exportQuery(const QVariant &sql, const QVariant &path, const QVar
     if (!err.isEmpty()) { m_lastError = err; m_rt->reportError(QStringLiteral("excel.exportQuery: ") + err); return false; }
     WorkbookData wb;
     wb.sheets << s;
-    bool ok = Xlsx::write(str(path), wb, true, &m_lastError);
+    bool ok = Importer::writeWorkbook(str(path), wb, &m_lastError);
     if (!ok) m_rt->reportError(QStringLiteral("excel.exportQuery: ") + m_lastError);
     return ok;
 }
@@ -627,24 +727,15 @@ static SheetData rowsToSheet(const QVariant &rowsV, const QString &name)
 {
     SheetData s;
     s.name = name;
-    QVariantList rows = toList(rowsV);
     QStringList columns;
-    foreach (const QVariant &rv, rows) {
-        if (rv.type() == QVariant::Map) {
-            QVariantMap m = rv.toMap();
-            if (columns.isEmpty()) {
-                columns = m.keys();
-                QVariantList header;
-                foreach (const QString &c, columns) header << c;
-                s.rows << header;
-            }
-            QVariantList row;
-            foreach (const QString &c, columns) row << m.value(c);
-            s.rows << row;
-        } else {
-            s.rows << toList(rv);
-        }
+    QList<QVariantList> rows;
+    ScriptApi::tabular(rowsV, &columns, &rows);
+    if (!columns.isEmpty()) {
+        QVariantList header;
+        foreach (const QString &c, columns) header << c;
+        s.rows << header;
     }
+    foreach (const QVariantList &r, rows) s.rows << r;
     return s;
 }
 
@@ -652,7 +743,7 @@ bool ExcelApi::write(const QVariant &path, const QVariant &rows, const QVariant 
 {
     WorkbookData wb;
     wb.sheets << rowsToSheet(rows, str(sheetName).isEmpty() ? QStringLiteral("Sheet1") : str(sheetName));
-    bool ok = Xlsx::write(str(path), wb, true, &m_lastError);
+    bool ok = Importer::writeWorkbook(str(path), wb, &m_lastError);
     if (!ok) m_rt->reportError(QStringLiteral("excel.write: ") + m_lastError);
     return ok;
 }
@@ -660,9 +751,12 @@ bool ExcelApi::write(const QVariant &path, const QVariant &rows, const QVariant 
 bool ExcelApi::writeSheets(const QVariant &path, const QVariant &sheets)
 {
     WorkbookData wb;
-    QVariantMap m = normalize(sheets).toMap();
+    const QVariant v = normalize(sheets);
+    // [[name, rows], ...] keeps the order of the sheets (scripts pass {name: rows}, see prelude.js)
+    if (v.type() == QVariant::List) foreach (const QVariant &p, v.toList()) wb.sheets << rowsToSheet(toList(p).value(1), toList(p).value(0).toString());
+    QVariantMap m = v.toMap();
     for (QVariantMap::const_iterator it = m.constBegin(); it != m.constEnd(); ++it) wb.sheets << rowsToSheet(it.value(), it.key());
-    bool ok = Xlsx::write(str(path), wb, true, &m_lastError);
+    bool ok = Importer::writeWorkbook(str(path), wb, &m_lastError);
     if (!ok) m_rt->reportError(QStringLiteral("excel.writeSheets: ") + m_lastError);
     return ok;
 }
@@ -737,23 +831,22 @@ void ReportApi::table(const QVariant &rowsOrSql, const QVariant &caption)
 {
     QVariant v = normalize(rowsOrSql);
     if (v.type() == QVariant::String) m_rt->report().tableFromSql(v.toString(), str(caption));
-    else m_rt->report().tableFromVariant(v, str(caption));
+    else {
+        QStringList columns;
+        QList<QVariantList> rows;
+        ScriptApi::tabular(v, &columns, &rows);
+        if (columns.isEmpty() && !rows.isEmpty()) foreach (const QVariant &h, rows.takeFirst()) columns << h.toString();   // 2D array: titles first
+        m_rt->report().table(columns, rows.toVector(), str(caption));
+    }
 }
 void ReportApi::chart(const QVariant &rowsOrSql, const QVariant &type, const QVariant &title)
 {
     QVariant v = normalize(rowsOrSql);
     QString t = str(type).isEmpty() ? QStringLiteral("bar") : str(type);
     if (v.type() == QVariant::String) { m_rt->report().chartFromSql(v.toString(), t, str(title)); return; }
-    QVariantList rows;
-    foreach (const QVariant &r, toList(v)) {
-        if (r.type() == QVariant::Map) {
-            QVariantMap m = r.toMap();
-            QVariant label = m.contains("label") ? m.value("label") : m.values().value(0);
-            QVariant value = m.contains("value") ? m.value("value") : m.values().value(1);
-            rows << QVariant(QVariantList() << label << value);
-        } else rows << r;
-    }
-    m_rt->report().chart(rows, t, str(title));
+    QStringList series;
+    const QVariantList rows = ScriptApi::chartRows(v, &series);
+    m_rt->report().chart(rows, t, str(title), series);
 }
 void ReportApi::analysis(const QVariant &table, const QVariant &charts)
 {
@@ -853,9 +946,9 @@ QVariant WidgetProxy::isChecked()
 }
 void WidgetProxy::setChecked(const QVariant &v) { REQUIRE_W(); if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w())) { b->setChecked(normalize(v).toBool()); remember("checked", normalize(v).toBool()); writeBack(); } }
 QVariant WidgetProxy::isEnabled() { REQUIRE_W(false); return w()->isEnabled(); }
-void WidgetProxy::setEnabled(const QVariant &v) { REQUIRE_W(); w()->setEnabled(normalize(v).toBool()); }
+void WidgetProxy::setEnabled(const QVariant &v) { REQUIRE_W(); w()->setEnabled(normalize(v).toBool()); remember("enabled", normalize(v).toBool()); }
 QVariant WidgetProxy::isVisible() { REQUIRE_W(false); return !w()->isHidden(); }
-void WidgetProxy::setVisible(const QVariant &v) { REQUIRE_W(); w()->setVisible(normalize(v).toBool()); }
+void WidgetProxy::setVisible(const QVariant &v) { REQUIRE_W(); w()->setVisible(normalize(v).toBool()); remember("visible", normalize(v).toBool()); }
 QVariant WidgetProxy::getItems() { REQUIRE_W(QVariantList()); return WidgetAdapter::items(w()); }
 void WidgetProxy::setItems(const QVariant &items) { REQUIRE_W(); WidgetAdapter::setItems(w(), toList(items)); remember("items", toList(items)); }
 void WidgetProxy::addItem(const QVariant &item) { REQUIRE_W(); WidgetAdapter::addItem(w(), normalize(item)); }
@@ -876,6 +969,8 @@ QVariant WidgetProxy::getTitle()
     if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) return c->title();
     QString mt;
     if (ModernFactory::title(w(), &mt)) return mt;
+    const WidgetType *wt = WidgetRegistry::instance().type(m_type);
+    if (wt && wt->prop(QStringLiteral("title"))) return m_rt->widgetProperty(m_name, QStringLiteral("title"));
     return WidgetAdapter::text(w());
 }
 void WidgetProxy::setTitle(const QVariant &t)
@@ -883,7 +978,11 @@ void WidgetProxy::setTitle(const QVariant &t)
     REQUIRE_W();
     if (KpiCard *k = qobject_cast<KpiCard *>(w())) k->setTitle(str(t));
     else if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) c->setTitle(str(t));
-    else if (!ModernFactory::setTitle(w(), str(t))) WidgetAdapter::setText(w(), str(t));
+    else if (!ModernFactory::setTitle(w(), str(t))) {
+        const WidgetType *wt = WidgetRegistry::instance().type(m_type);
+        if (wt && wt->prop(QStringLiteral("title"))) { m_rt->setWidgetProperty(m_name, QStringLiteral("title"), str(t)); return; }
+        WidgetAdapter::setText(w(), str(t));
+    }
     remember("title", str(t));
 }
 QVariant WidgetProxy::getHtml()
@@ -1036,7 +1135,7 @@ void WidgetProxy::addSheet(const QVariant &name, const QVariant &rowsV)
 {
     REQUIRE_SHEET();
     QVector<QVariantList> rows;
-    foreach (const QVariant &r, toList(rowsV)) rows << toList(r);
+    foreach (const QVariantList &r, rowsToSheet(rowsV, QString()).rows) rows << r;
     sw->addSheet(str(name).isEmpty() ? QStringLiteral("Sheet%1").arg(sw->sheetCount() + 1) : str(name), rows);
 }
 
@@ -1098,17 +1197,11 @@ void WidgetProxy::setData(const QVariant &rowsV, const QVariant &seriesNames)
     REQUIRE_W();
     ChartWidget *c = qobject_cast<ChartWidget *>(w());
     if (!c) { m_rt->reportError(QStringLiteral("%1.setData: not a chart").arg(m_name)); return; }
-    QVariantList rows;
-    foreach (const QVariant &r, toList(rowsV)) {
-        if (r.type() == QVariant::Map) {
-            QVariantMap m = r.toMap();
-            rows << QVariant(QVariantList() << (m.contains("label") ? m.value("label") : m.values().value(0))
-                                            << (m.contains("value") ? m.value("value") : m.values().value(1)));
-        } else rows << r;
-    }
+    QStringList series;
+    const QVariantList rows = ScriptApi::chartRows(rowsV, &series);
     QStringList names;
     foreach (const QVariant &n, toList(seriesNames)) names << n.toString();
-    c->setRows(rows, names);
+    c->setRows(rows, names.isEmpty() ? series : names);
 }
 void WidgetProxy::setChartType(const QVariant &type) { REQUIRE_W(); if (ChartWidget *c = qobject_cast<ChartWidget *>(w())) c->setChartType(str(type)); }
 void WidgetProxy::start(const QVariant &intervalMs)

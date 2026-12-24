@@ -65,6 +65,7 @@ void Database::close()
         QSqlDatabase::removeDatabase(m_connName);
     }
     m_path.clear();
+    m_txDepth = 0;
 }
 
 bool Database::isOpen() const
@@ -176,7 +177,7 @@ static QString firstTableOf(const QString &sql)
 QueryResult Database::exec(const QString &sql, const QVariantList &params)
 {
     QueryResult r = query(sql, params);
-    if (r.ok() && !isReadOnlySql(sql)) emit dataChanged(firstTableOf(sql));
+    if (r.ok() && !isReadOnlySql(sql)) notifyChanged(firstTableOf(sql));
     return r;
 }
 
@@ -207,12 +208,12 @@ bool Database::execScript(const QString &sql, QString *error)
         QueryResult r = query(s);
         if (!r.ok()) {
             if (error) *error = r.error;
-            if (changed) emit dataChanged(QString());
+            if (changed) notifyChanged(QString());
             return false;
         }
         if (!isReadOnlySql(s)) changed = true;
     }
-    if (changed) emit dataChanged(QString());
+    if (changed) notifyChanged(QString());
     return true;
 }
 
@@ -229,7 +230,7 @@ QVariant Database::insertRow(const QString &table, const QVariantMap &values)
                                  : QStringLiteral("INSERT INTO %1 (%2) VALUES (%3)").arg(quoteIdent(table), cols.join(", "), marks.join(", "));
     QueryResult r = query(sql, params);
     if (!r.ok()) return QVariant();
-    emit dataChanged(table);
+    notifyChanged(table);
     return r.lastInsertId;
 }
 
@@ -246,7 +247,7 @@ int Database::updateRows(const QString &table, const QVariantMap &values, const 
     if (!where.trimmed().isEmpty()) sql += QStringLiteral(" WHERE ") + where;
     QueryResult r = query(sql, all);
     if (!r.ok()) return -1;
-    emit dataChanged(table);
+    notifyChanged(table);
     return r.affected;
 }
 
@@ -256,7 +257,7 @@ int Database::deleteRows(const QString &table, const QString &where, const QVari
     if (!where.trimmed().isEmpty()) sql += QStringLiteral(" WHERE ") + where;
     QueryResult r = query(sql, params);
     if (!r.ok()) return -1;
-    emit dataChanged(table);
+    notifyChanged(table);
     return r.affected;
 }
 
@@ -264,7 +265,7 @@ bool Database::dropTable(const QString &table)
 {
     QueryResult r = query(QStringLiteral("DROP TABLE IF EXISTS %1").arg(quoteIdent(table)));
     query(QStringLiteral("DELETE FROM _sgab_sources WHERE table_name = ?"), QVariantList() << table);
-    if (r.ok()) emit dataChanged(table);
+    if (r.ok()) notifyChanged(table);
     return r.ok();
 }
 
@@ -272,13 +273,31 @@ bool Database::renameTable(const QString &from, const QString &to)
 {
     QueryResult r = query(QStringLiteral("ALTER TABLE %1 RENAME TO %2").arg(quoteIdent(from), quoteIdent(to)));
     query(QStringLiteral("UPDATE _sgab_sources SET table_name = ? WHERE table_name = ?"), QVariantList() << to << from);
-    if (r.ok()) emit dataChanged(QString());
+    if (r.ok()) notifyChanged(QString());
     return r.ok();
 }
 
-bool Database::transaction() { return connection().transaction(); }
-bool Database::commit() { return connection().commit(); }
-bool Database::rollback() { return connection().rollback(); }
+bool Database::transaction()
+{
+    if (m_txDepth > 0) { ++m_txDepth; return true; }
+    if (!connection().transaction()) return false;
+    m_txDepth = 1;
+    return true;
+}
+
+bool Database::commit()
+{
+    if (m_txDepth > 1) { --m_txDepth; return true; }
+    const bool ok = connection().commit();
+    if (ok) m_txDepth = 0;   // after a failed commit the transaction is still open and can be rolled back
+    return ok;
+}
+
+bool Database::rollback()
+{
+    m_txDepth = 0;
+    return connection().rollback();
+}
 
 void Database::recordSource(const QString &table, const QString &file, const QString &sheet, int headerRow, int rows)
 {

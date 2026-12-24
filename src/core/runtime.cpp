@@ -1,5 +1,6 @@
 #include "theme.h"
 #include "runtime.h"
+#include "compat.h"
 #include "aipanel.h"
 #include "extrawidgets.h"
 #include "loginwidgets.h"
@@ -207,6 +208,27 @@ bool AppRuntime::removeWidget(const QString &name)
     return true;
 }
 
+// The property that holds what the user enters in a widget
+static QString contentProperty(const QString &type)
+{
+    static const QHash<QString, QString> keys = []() {
+        QHash<QString, QString> h;
+        foreach (const char *t, QList<const char *>() << "LineEdit" << "TextEdit" << "FilePicker") h.insert(QLatin1String(t), QStringLiteral("text"));
+        foreach (const char *t, QList<const char *>() << "SpinBox" << "DoubleSpinBox" << "Slider" << "Dial" << "ProgressBar" << "Rating" << "ColorPicker"
+                                                      << "TimeEdit" << "DateTimeEdit" << "ProgressRing" << "Gauge" << "LcdNumber")
+            h.insert(QLatin1String(t), QStringLiteral("value"));
+        foreach (const char *t, QList<const char *>() << "CheckBox" << "RadioButton" << "ToggleSwitch") h.insert(QLatin1String(t), QStringLiteral("checked"));
+        foreach (const char *t, QList<const char *>() << "TabBar" << "Steps") h.insert(QLatin1String(t), QStringLiteral("current"));
+        h.insert(QStringLiteral("Accordion"), QStringLiteral("open"));
+        h.insert(QStringLiteral("Tags"), QStringLiteral("selected"));
+        h.insert(QStringLiteral("DateEdit"), QStringLiteral("date"));
+        h.insert(QStringLiteral("ComboBox"), QStringLiteral("items"));
+        h.insert(QStringLiteral("ListBox"), QStringLiteral("items"));
+        return h;
+    }();
+    return keys.value(type);
+}
+
 bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, const QVariant &value)
 {
     const QString lname = name.toLower();
@@ -225,7 +247,36 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
     else if (l == QLatin1String("height") || l == QLatin1String("h")) item.geometry.setHeight(qMax(1, value.toInt()));
     else if (wt && wt->prop(key)) item.props.insert(key, value);
     else return false;
+    if (m_binder) m_binder->updateItem(w, item);
+    if (l == QLatin1String("x") || l == QLatin1String("y") || l == QLatin1String("w") || l == QLatin1String("h") ||
+        l == QLatin1String("width") || l == QLatin1String("height")) {
+        w->setGeometry(item.geometry);
+        return true;
+    }
     const bool visible = w->isVisible() || !w->isHidden();
+    // What the user typed or picked stays when code changes the look of a widget (a red border, another font...).
+    const QString contentKey = contentProperty(item.type);
+    const bool keepContent = !contentKey.isEmpty() && key != contentKey;
+    const bool isList = item.type == QLatin1String("ComboBox") || item.type == QLatin1String("ListBox");
+    const QVariant content = isList ? WidgetAdapter::value(w) : QVariant();
+    const bool blocked = w->signalsBlocked();
+    if (keepContent) {
+        if (isList) {
+            if (key != QLatin1String("addAllItem") && key != QLatin1String("itemsQuery") && key != QLatin1String("itemsTable") && key != QLatin1String("itemsColumn")) {
+                QVariantList items = WidgetAdapter::items(w);
+                if (item.prop("addAllItem", false).toBool() && !items.isEmpty()) items.removeFirst();
+                item.props.insert(contentKey, items);
+            }
+        } else if (contentKey == QLatin1String("current") || contentKey == QLatin1String("open")) {
+            item.props.insert(contentKey, WidgetAdapter::currentIndex(w));
+        } else if (contentKey == QLatin1String("selected")) {
+            if (item.prop("selectable", QStringLiteral("none")).toString() != QLatin1String("none"))
+                item.props.insert(contentKey, WidgetAdapter::value(w).toString().split(QStringLiteral(", "), SGAB_SKIP_EMPTY));
+        } else {
+            item.props.insert(contentKey, qobject_cast<QAbstractButton *>(w) ? QVariant(static_cast<QAbstractButton *>(w)->isChecked()) : WidgetAdapter::value(w));
+        }
+        w->blockSignals(true);
+    }
     WidgetFactory::applyProperties(w, item, false);
     if (!visible && !(wt && wt->prop(key) && key == QLatin1String("visible"))) w->setVisible(false);
     if (key.startsWith(QLatin1String("bind")) || key == QLatin1String("filter") || key == QLatin1String("labelColumn") ||
@@ -236,6 +287,8 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
     } else if (m_binder) {
         m_binder->refreshWidget(w);
     }
+    if (keepContent && isList && WidgetAdapter::items(w).contains(content.toString())) WidgetAdapter::setValue(w, content);
+    w->blockSignals(blocked);
     return true;
 }
 
@@ -246,7 +299,7 @@ void AppRuntime::rememberProperty(const QString &name, const QString &key, const
     WidgetItem &item = m_items[lname];
     const WidgetType *wt = WidgetRegistry::instance().type(item.type);
     if (!wt) return;
-    if (wt->prop(key)) { item.props.insert(key, value); return; }
+    if (wt->prop(key)) { item.props.insert(key, value); if (m_binder) m_binder->updateItem(m_widgets.value(lname), item); return; }
     // .value / .text of widgets that keep it under another name (Badge text, Card title...)
     if (key == QLatin1String("value") && wt->prop(QStringLiteral("text"))) item.props.insert(QStringLiteral("text"), value);
     else if ((key == QLatin1String("text") || key == QLatin1String("value")) && wt->prop(QStringLiteral("title"))) item.props.insert(QStringLiteral("title"), value);
@@ -805,8 +858,15 @@ const WidgetItem *AppRuntime::item(const QString &name) const
 QStringList AppRuntime::widgetNames() const
 {
     QStringList n;
-    foreach (const FormModel &f, m_project.forms) foreach (const WidgetItem &w, f.widgets) n << w.name;
-    return n;
+    foreach (const FormModel &f, m_project.forms)
+        foreach (const WidgetItem &w, f.widgets)
+            if (!m_started || m_items.contains(w.name.toLower())) n << w.name;
+    // widgets created by code
+    QStringList created;
+    for (QHash<QString, WidgetItem>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it)
+        if (!n.contains(it.value().name)) created << it.value().name;
+    created.sort();
+    return n + created;
 }
 
 void AppRuntime::print(const QString &text)
@@ -915,11 +975,7 @@ bool AppRuntime::exportExcel(const QStringList &tables, const QString &sql, cons
         wb.sheets << Importer::queryToSheet(*m_db, sql, QStringLiteral("Query"), &err);
         if (!err.isEmpty()) { if (error) *error = err; return false; }
     }
-    if (QFileInfo(path).suffix().compare(QLatin1String("csv"), Qt::CaseInsensitive) == 0) {
-        if (wb.sheets.isEmpty()) return false;
-        return Importer::exportTables(*m_db, tables.mid(0, 1), path, error);
-    }
-    bool ok = Xlsx::write(path, wb, true, error);
+    bool ok = Importer::writeWorkbook(path, wb, error);
     if (ok) print(QStringLiteral("Exported %1 sheet(s) to %2").arg(wb.sheets.size()).arg(path));
     return ok;
 }

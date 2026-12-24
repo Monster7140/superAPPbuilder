@@ -114,6 +114,7 @@ class DbApi : public QObject {
 public:
     explicit DbApi(AppRuntime *rt, QObject *parent = 0) : QObject(parent), m_rt(rt) {}
     Q_INVOKABLE QVariant query(const QVariant &sql, const QVariant &params = QVariant());
+    Q_INVOKABLE QVariant queryColumns() { return m_queryColumns; }   // of the last query(), in the order of the SELECT
     Q_INVOKABLE QVariant rows(const QVariant &sql, const QVariant &params = QVariant());
     Q_INVOKABLE QVariant table(const QVariant &sql, const QVariant &params = QVariant());
     Q_INVOKABLE QVariant scalar(const QVariant &sql, const QVariant &params = QVariant());
@@ -150,6 +151,7 @@ public:
 private:
     AppRuntime *m_rt;
     QString m_lastError;
+    QStringList m_queryColumns;
 };
 
 class ExcelApi : public QObject {
@@ -434,6 +436,11 @@ namespace ScriptApi {
 // Normalizes values coming from QJSEngine (QJSValue wrapped in QVariant) to plain QVariant.
 QVariant normalize(const QVariant &v);
 QVariantList toList(const QVariant &v);
+void rememberColumns(const QStringList &columns);      // column order of a query whose rows go to a script
+QStringList orderedKeys(const QVariantMap &row);
+// Rows given by a script (objects, arrays or the result of db.table()); columns stays empty for plain arrays
+void tabular(const QVariant &value, QStringList *columns, QList<QVariantList> *rows);
+QVariantList chartRows(const QVariant &value, QStringList *series);
 // Calls a Q_INVOKABLE method by name with QVariant arguments (used by the Python bridge).
 bool invoke(QObject *target, const QString &method, const QVariantList &args, QVariant *result, QString *error);
 }
