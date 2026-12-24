@@ -262,6 +262,8 @@ public:
     QStringList lastSummaryFacts() const { return m_lastSummaryFacts; }
     AiSetup runSetup() const { return m_setup.forRole(QStringLiteral("analyst")); }
 
+    // Corrects misspelled names and text values of a query; names the read tables do not have go to unknown.
+    QString fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown);
 signals:
     void progress(const QString &text);
 
@@ -270,7 +272,6 @@ private:
     QJsonObject plan(const QString &question, const QString &understood, const QList<AiText::Correction> &fixes,
                      const QString &previousSql, const QString &previousError, QString *error);
     QString explain(const QString &question, const QString &context, QString *error);
-    QString fixSqlValues(const QString &sql, const QList<AiText::Correction> &questionFixes, QStringList *fixes, QStringList *unknown);
     QueryResult runSql(const QString &sql);
     AiAnswer runActionInner(const AiAction &action);
     const TableAnalysis &analysis(const QString &table);

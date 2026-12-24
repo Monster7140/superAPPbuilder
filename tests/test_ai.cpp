@@ -65,6 +65,29 @@ private slots:
         QCOMPARE(AiText::editDistance("same", "same"), 0);
     }
 
+    // SQLite reads an unknown "name" as text: a column that only another table has must not slip through
+    void columnsOfTheQueriedTables()
+    {
+        Database db;
+        QVERIFY(db.open(m_tmp.filePath("stock.db")));
+        db.exec("CREATE TABLE Products (Name TEXT, Stock INTEGER)");
+        db.exec("CREATE TABLE Movements (Product TEXT, Quantity INTEGER)");
+        db.exec("INSERT INTO Products VALUES ('Hammer', 3), ('Drill', 9)");
+        db.exec("INSERT INTO Movements VALUES ('Hammer', 1)");
+        AiAssistant ai(&db);
+        QStringList fixes, unknown;
+        QString sql = ai.fixSqlValues("SELECT \"Product\", SUM(\"Stock\") AS \"Total\" FROM \"Products\" GROUP BY \"Product\" ORDER BY \"Total\" LIMIT 1",
+                                      QList<AiText::Correction>(), &fixes, &unknown);
+        QVERIFY2(unknown.isEmpty(), qPrintable(unknown.join(", ")));
+        QCOMPARE(db.query(sql).rows.value(0).value(0).toString(), QStringLiteral("Hammer"));
+        ai.fixSqlValues("SELECT \"Quantity\" FROM \"Products\"", QList<AiText::Correction>(), &fixes, &unknown);
+        QCOMPARE(unknown, QStringList() << "Quantity");
+        unknown.clear();
+        const QString join = "SELECT p.\"Name\", m.\"Quantity\" FROM Products p JOIN \"Movements\" m ON m.\"Product\" = p.\"Name\"";
+        QCOMPARE(ai.fixSqlValues(join, QList<AiText::Correction>(), &fixes, &unknown), join);
+        QVERIFY(unknown.isEmpty());
+    }
+
     void spellingFixes()
     {
         Database db;
