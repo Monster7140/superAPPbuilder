@@ -144,7 +144,7 @@ jobs:
           Copy-Item build/SuperGUIAppBuilder.exe dist/
           Copy-Item build/sgab_player.exe dist/
           Copy-Item build/sgab_launcher.exe dist/
-          Copy-Item build/face.sgm dist/
+          Copy-Item build/face.sgm, src/resources/face/LICENSE-face-models.txt dist/
           # the launcher must not need any DLL (static C runtime): list its imports
           dumpbin /dependents dist/sgab_launcher.exe | Out-Host
           windeployqt --release --no-translations --no-system-d3d-compiler dist/SuperGUIAppBuilder.exe
@@ -603,7 +603,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item build/SuperGUIAppBuilder.exe, build/sgab_player.exe, build/sgab_launcher.exe, build/face.sgm dist/
+          Copy-Item build/SuperGUIAppBuilder.exe, build/sgab_player.exe, build/sgab_launcher.exe, build/face.sgm, src/resources/face/LICENSE-face-models.txt dist/
           # the launcher must need no DLL but Windows' own (C/C++ runtime linked in)
           $imports = objdump -p dist/sgab_launcher.exe | Select-String "DLL Name"
           $imports | Out-Host
