@@ -996,7 +996,7 @@ private slots:
 
     // Every ordered pair of languages: each module of the example travels through all 30
     // conversions (JavaScript -> Python -> VBA -> ... -> JavaScript, an Euler circuit over the
-    // six languages), every intermediate result must be valid code of its language, and the
+    // seven languages), every intermediate result must be valid code of its language, and the
     // app must still behave exactly like the original at the end.
     void conversionChainCoversEveryPair()
     {
@@ -1045,7 +1045,7 @@ private slots:
             m.code = code;
             m.language = lang;
         }
-        QCOMPARE(conversions, 7 * 30);   // 7 convertible modules x 30 language pairs
+        QCOMPARE(conversions, 7 * 42);   // 7 convertible modules x 42 language pairs
         runExampleChecks(p);
     }
 
@@ -1154,11 +1154,6 @@ private slots:
             "}\n";
         CodeConverter::Result r = CodeConverter::convert(js, "javascript", language, QStringList() << "lblResult" << "btnGo", "Constructs");
         QVERIFY2(r.ok, qPrintable(r.error));
-        // VBA has no "continue" and no try/catch: those statements are reported, the rest converts
-        if (language == "vba") {
-            QVERIFY2(r.code.contains("TODO"), qPrintable(r.code));
-            return;
-        }
         QVERIFY2(!r.code.contains("TODO"), qPrintable(r.code));
         Project p;
         FormModel f;
@@ -1179,6 +1174,104 @@ private slots:
         QVERIFY(rt.scripts()->dispatch("btnGo", "clicked"));
         QVERIFY(rt.scripts()->waitForPython(20000));
         QCOMPARE(WidgetAdapter::text(rt.widget("lblResult")), QStringLiteral("19|East,South,West,east ,south |big!3|16|ok"));
+    }
+
+    // Module variables, dictionaries, error handling, continue, do/while and text functions:
+    // JavaScript -> A -> B for every pair of languages, and the program of B is run.
+    void harderConstructsEveryPair_data()
+    {
+        QTest::addColumn<QString>("first");
+        QTest::addColumn<QString>("second");
+        foreach (const QString &a, Project::languages())
+            foreach (const QString &b, Project::languages()) QTest::newRow(qPrintable(a + "-" + b)) << a << b;
+    }
+    void harderConstructsEveryPair()
+    {
+        QFETCH(QString, first);
+        QFETCH(QString, second);
+        if ((first == "python" || second == "python") && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        const QString js =
+            "// a counter used by two functions\n"
+            "var count = 2;\n"
+            "var log = [];\n"
+            "\n"
+            "function btnGo_clicked() {\n"
+            "    var out = [], seen = {}, words = ['red', 'blue', 'red', '', 'green'];\n"
+            "    for (var i = 0; i < words.length; i++) {\n"
+            "        if (words[i] === '') continue;\n"
+            "        var w = words[i];\n"
+            "        if (seen[w]) { seen[w] = seen[w] + 1; } else { seen[w] = 1; }\n"
+            "        out.push(w.toUpperCase().substring(0, 3));\n"
+            "    }\n"
+            "    do { count++; } while (count < 5);\n"
+            "    remember('go');\n"
+            "    remember('stop');\n"
+            "    var info = { name: 'Ann', tags: ['x', 'y'] };\n"
+            "    info.name = info.name + '!';\n"
+            "    lblResult.text = out.join('-') + '|' + seen['red'] + '|' + count + '|' + log.join('/') + '|' + info.name + info.tags.length + '|' +\n"
+            "        safe(0) + '|' + safe(4) + '|' + kind('b') + kind('z') + '|' + twice(2.5).toFixed(2) + '|' + 'a-b-c'.replace(/-/g, '+') + '|' + pick([3, 8, 5]);\n"
+            "}\n"
+            "\n"
+            "function remember(text) {\n"
+            "    log.push(text + count);\n"
+            "    count += 1;\n"
+            "}\n"
+            "\n"
+            "function safe(n) {\n"
+            "    var state = 'ok';\n"
+            "    try {\n"
+            "        if (n == 0) throw new Error('zero');\n"
+            "        state = 'n' + n;\n"
+            "    } catch (e) {\n"
+            "        return 'failed: ' + e.message;\n"
+            "    }\n"
+            "    return state;\n"
+            "}\n"
+            "\n"
+            "function kind(k) {\n"
+            "    var text;\n"
+            "    switch (k) {\n"
+            "    case 'a': case 'b': text = 'first'; break;\n"
+            "    case 'c': text = 'second'; break;\n"
+            "    default: text = 'other';\n"
+            "    }\n"
+            "    return text;\n"
+            "}\n"
+            "\n"
+            "function twice(x) { return x * 2; }\n"
+            "\n"
+            "function pick(list) {\n"
+            "    var best = list[0];\n"
+            "    for (var i = 1; i < list.length; i++) if (list[i] > best) best = list[i];\n"
+            "    for (var k = list.length - 1; k >= 0; k--) { if (list[k] == best) return 'max ' + best + ' at ' + k; }\n"
+            "    return '';\n"
+            "}\n";
+        const QStringList names = QStringList() << "lblResult" << "btnGo";
+        CodeConverter::Result a = CodeConverter::convert(js, "javascript", first, names, "Harder");
+        QVERIFY2((a.ok || first == "javascript") && !a.code.contains("TODO"), qPrintable(a.error + a.code));
+        const QString codeA = first == "javascript" ? js : a.code;
+        CodeConverter::Result b = CodeConverter::convert(codeA, first, second, names, "Harder");
+        QVERIFY2((b.ok || first == second) && !b.code.contains("TODO"), qPrintable(b.error + b.code));
+        const QString codeB = first == second ? codeA : b.code;
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        f.widgets << makeItem("Label", "lblResult", QRect(0, 0, 400, 20)) << makeItem("Button", "btnGo", QRect(0, 30, 100, 30));
+        p.forms << f;
+        ScriptModule m;
+        m.name = "Harder";
+        m.language = second;
+        m.code = codeB;
+        p.scripts << m;
+        AppRuntime rt(p);
+        rt.setHeadless(true);
+        QTemporaryDir tmp;
+        QString err;
+        QVERIFY2(rt.start(&err, tmp.filePath("x.db")), qPrintable(err));
+        QVERIFY2(rt.scripts()->dispatch("btnGo", "clicked"), qPrintable(rt.outputLog().join("\n") + codeB));
+        QVERIFY(rt.scripts()->waitForPython(20000));
+        const QString expected = QStringLiteral("RED-BLU-RED-GRE|2|7|go5/stop6|Ann!2|failed: zero|n4|firstother|5.00|a+b+c|max 8 at 1");
+        QVERIFY2(WidgetAdapter::text(rt.widget("lblResult")) == expected, qPrintable(WidgetAdapter::text(rt.widget("lblResult")) + "\n" + rt.outputLog().join("\n") + "\n---- " + first + "\n" + codeA + "\n---- " + second + "\n" + codeB));
     }
 
     // The modern widgets driven from every language: events in, properties out.

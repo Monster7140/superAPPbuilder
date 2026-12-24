@@ -2163,7 +2163,8 @@ private:
         }
         // widgets, sheets, environments
         Node *base = t->k.at(0);
-        if (t->t == nDollar && kind(base) == kObject) return ex(base, pCall) + member(t->s) + QStringLiteral(" = ") + this->value(value);
+        const bool result = bare(base)->t == nCall && bare(base)->k.at(0)->t == nDollar;     // ws$Cells(2, 1)$Value <- 5
+        if (t->t == nDollar && (result || kind(base) == kObject)) return ex(base, pCall) + member(t->s) + QStringLiteral(" = ") + this->value(value);
         if (t->t == nIndex2 && t->k.size() == 2 && kind(base) == kObject) return ex(base, pCall) + '[' + ex(t->k.at(1)) + QStringLiteral("] = ") + this->value(value);
         return assignInto(t, ex(value), super, n->line);
     }

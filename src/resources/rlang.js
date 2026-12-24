@@ -744,7 +744,10 @@ var __R = RLang;
     def('names', 'x', function (x) { return isDf(x) ? colsOf(x).slice() : namesOf(x); });
     def('colnames', 'x', function (x) { return isDf(x) ? colsOf(x).slice() : namesOf(x); });
     def('rownames', 'x', function (x) { return x.map(function (r, i) { return rowName(x, i); }); });
-    def('setNames', 'object,nm', function (x, n) { return R.names_set(x, n); });
+    def('setNames', 'object,nm', function (x, n) {
+        if (isArr(x) && !x.length && !A(n).length) return new __Map();          // a list for names that come later
+        return R.names_set(x, n);
+    });
     def('unname', 'obj', function (x) { return isDf(x) ? x : A(x).slice(); });
     def('levels', 'x', function (x) { return x && x.__levels ? x.__levels.slice() : R.sort(R.unique(x)); });
     def('factor', 'x,levels,labels', function (x, levels, labels) {
@@ -1434,6 +1437,7 @@ var __R = RLang;
     // JavaScript's view of values, used by code that was converted to R: "a || b", conditions that
     // are not TRUE or FALSE, and elements, sizes and members of values that can be a text or a list.
     this.orElse = function (a, b) { return a ? a : b; };
+    this.plus = function (a, b) { return a + b; };
     this.truthy = function (a) { return !!a; };
     this.itemAt = function (x, k) { return x === null || x === undefined ? undefined : x[k]; };            // a position from 0, or a name
     this.withItem = function (x, k, v) { if (x === null || x === undefined) x = typeof k === 'number' ? [] : new __Map(); x[k] = v; return x; };

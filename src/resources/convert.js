@@ -641,6 +641,7 @@ var __Convert = (function () {
             var out = [];
             for (var i = 0; i < list.length; i++) {
                 var st = list[i];
+                if (out.length && out[out.length - 1].type === 'Return' && st && st.type === 'Return') continue;
                 if (st && st.type === 'Assign' && st.op === '=' && isRv(st.target) && list[i + 1] && list[i + 1].type === 'Return' && isRv(list[i + 1].value)) {
                     out.push({ type: 'Return', value: st.value, loc: st.loc });
                     i++;
@@ -720,6 +721,7 @@ var __Convert = (function () {
                     var change = this.rChange(e.left, e.right, s.loc);
                     if (change) return change;
                 }
+                if (isCall(e, 'Err.Raise') && e.arguments.length > 2) return { type: 'Throw', value: this.expr(e.arguments[2]), loc: s.loc };
                 if (e.type === 'CallExpression' && /^(__R|RLang)\./.test(calleeName(e.callee) || '')) {
                     var rs = this.rStatement(calleeName(e.callee).replace(/^\w+\./, ''), e, s.loc);
                     if (rs !== undefined) return rs;
@@ -770,9 +772,11 @@ var __Convert = (function () {
                 var tryBody = this.block(s.block), param = s.handler && s.handler.param ? s.handler.param.name : 'e', outerErrors = this.errors, handler = null;
                 this.errors = Object.create(outerErrors || null);
                 this.errors[param] = true;
-                try { if (s.handler) handler = this.block(s.handler.body); } finally { this.errors = outerErrors; }
+                var outerVba = this.vbaError;
+                if (this.lang === 'vba') this.vbaError = param;
+                try { if (s.handler) handler = this.block(s.handler.body); } finally { this.errors = outerErrors; this.vbaError = outerVba; }
                 var fin = s.finalizer ? this.block(s.finalizer) : null;
-                return { type: 'Try', body: tryBody, param: param === '__err' ? 'e' : param, handler: handler, finalizer: fin && fin.length ? fin : null, loc: s.loc };
+                return { type: 'Try', body: tryBody, param: param === '__err' || param === '__e' ? 'e' : param, handler: handler, finalizer: fin && fin.length ? fin : null, loc: s.loc };
             }
             case 'SwitchStatement': {
                 var cases = s.cases.map(function (c) {
@@ -800,7 +804,7 @@ var __Convert = (function () {
             var self = this, x = function (i) { return self.expr(a[i]); };
             var lit = function (i) { return a[i] && a[i].type === 'Literal' ? a[i].value : undefined; };
             var math = function (m, args) { return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: m }, args: args }; };
-            if (plain) {
+            if (plain || f === 'isin') {
                 if (has(R_OPS, f)) return f === 'add' ? plusChain(x(0), x(1)) : { type: 'Binary', op: R_OPS[f], left: x(0), right: x(1) };
                 switch (f) {
                 case 'test': case 'v': case 'n': case 'items': return x(0);
@@ -813,7 +817,14 @@ var __Convert = (function () {
                 case 'coalesce': return { type: 'Cond', test: { type: 'Binary', op: '==', left: x(0), right: { type: 'Lit', value: null } }, then: x(1), other: x(0) };
                 case 'get': if (lit(1) === 'message' && this.isError(a[0])) return { type: 'ErrText', value: x(0) }; return keyed(x(0), x(1));
                 case 'key': return keyed(x(0), x(1));
-                case 'at': case 'at1': return { type: 'Index', object: x(0), index: addConst(x(1), -1) };
+                case 'at': case 'at1':
+                    if (lit(1) === 1 && a[0].type === 'CallExpression') {       // strsplit(x, ", ")[[1]]
+                        var cut = a[0].arguments, how = calleeName(a[0].callee);
+                        if (how === 'RLang.strsplit' && cut.length >= 2 && ((cut[2] && cut[2].value === true) || (cut[1].type === 'Literal' && isPlainPattern(cut[1].value)))) return mcall(self.expr(cut[0]), 'split', [self.expr(cut[1])]);
+                        if (how === 'RLang.call' && cut[0].value === 'strsplit' && cut[1].elements.length === 3 && cut[2].elements[2].value === 'fixed' && cut[1].elements[2].value === true)
+                            return mcall(self.expr(cut[1].elements[0]), 'split', [self.expr(cut[1].elements[1])]);
+                    }
+                    return { type: 'Index', object: x(0), index: addConst(x(1), -1) };
                 case 'cell': return typeof lit(2) === 'string' ? keyed({ type: 'Index', object: x(0), index: addConst(x(1), -1) }, x(2)) : rFn('sub2', [x(0), x(1), x(2)]);
                 case 'callm': return { type: 'Call', callee: { type: 'Member', object: x(0), name: lit(1) }, args: a[2].elements.map(function (y) { return self.expr(y); }) };
                 case 'callf': return { type: 'Call', callee: x(0), args: a[1].elements.map(function (y) { return self.expr(y); }) };
@@ -831,6 +842,7 @@ var __Convert = (function () {
                 if (special) return special;
             }
             var args = a.map(function (y) { return self.expr(y); });
+            if (f === 'Sys_time' && !args.length) return { type: 'Call', callee: { type: 'Id', name: 'Now' }, args: [] };
             switch (args.length ? f : '') {
             case 'combine': return rFn('c', args);
             case 'c': if (args.every(singleValue)) return { type: 'Array', items: args }; break;
@@ -857,7 +869,21 @@ var __Convert = (function () {
             case 'round': return math('round', args);
             case 'max': case 'min': if (args.length > 1) return math(f, args); break;
             case 'log': if (args.length === 1) return math('log', args); break;
-            case 'gsub': break;
+            case 'names': if (args.length === 1) return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Object' }, name: 'keys' }, args: args }; break;
+            case 'setNames': if (args.length === 2 && ((args[0].type === 'Array' && !args[0].items.length) || isCall(a[0], 'RLang.list')) && isCall(a[1], 'RLang.character')) return { type: 'Object', props: [] }; break;
+            case 'substring': case 'substr':
+                if (args.length === 3 && f === 'substring') return mcall(args[0], 'substring', [addConst(args[1], -1), args[2]]);
+                if (args.length === 3 && args[1].type === 'Lit' && args[2].type === 'Lit') return mcall(args[0], 'substring', [addConst(args[1], -1), args[2]]);
+                if (args.length === 2) return mcall(args[0], 'substring', [addConst(args[1], -1)]);
+                break;
+            case 'el': if (a[1].type === 'Identifier' && this.keyNames && has(this.keyNames, a[1].name)) return { type: 'Index', object: args[0], index: args[1] }; break;
+            case 'format': {
+                var day = args.length === 2 && typeof lit(1) === 'string' ? datePattern(lit(1)) : null;
+                if (day) return { type: 'Call', callee: { type: 'Id', name: 'Format' }, args: [args[0], { type: 'Lit', value: day }] };
+                break;
+            }
+            case 'sprintf': { var filled = typeof lit(0) === 'string' && args.every(singleValue) ? rFilled(lit(0), args.slice(1)) : null; if (filled) return filled; break; }
+            case 'gsub': if (args.length === 3 && args[1].type === 'Lit' && isPlainPattern(lit(0)) && String(lit(1)).indexOf('\\') < 0) return { type: 'ReplaceAll', value: args[2], find: args[0], repl: args[1] }; break;
             }
             return rFn(f, args);
         },
@@ -924,7 +950,9 @@ var __Convert = (function () {
             else return null;
             var loop = this.stmt(body[0]);
             if (loop.type !== 'ForRange' || !loop.inclusive || (op !== '<=' && op !== '>=')) return null;
-            var same = JSON.stringify(this.expr(l)) === JSON.stringify(loop.from) && JSON.stringify(this.expr(r)) === JSON.stringify(loop.to);
+            var plain = function (x) { return JSON.stringify(x, function (k, v) { return k === 'parens' || k === 'loc' ? undefined : v; }); };
+            var same = plain(this.expr(l)) === plain(loop.from) && plain(this.expr(r)) === plain(loop.to);
+            if (same && op === '>=') loop.step = { type: 'Lit', value: -1 };
             return same ? loop : null;
         },
         unsupportedStmt: function (s, why) {
@@ -938,6 +966,10 @@ var __Convert = (function () {
                 s.test.right.type === 'Identifier' && s.test.right.name === '__END') {
                 var decls = s.init.declarations;
                 var itDecl = decls[decls.length - 1];
+                if (itDecl.init && isCall(itDecl.init, '__iter') && isCall(itDecl.init.arguments[0], '__R.items') && isCall(itDecl.init.arguments[0].arguments[0], 'RLang.names')) {
+                    this.keyNames = this.keyNames || {};
+                    this.keyNames[decls[0].id.name] = true;
+                }
                 if (itDecl.init && isCall(itDecl.init, '__iter'))
                     return { type: 'ForEach', name: decls[0].id.name, iter: this.expr(itDecl.init.arguments[0]), body: this.block(s.body), loc: s.loc };
             }
@@ -1027,6 +1059,7 @@ var __Convert = (function () {
                 }) };
             case 'MemberExpression': {
                 // Python's js.<name>: the JavaScript runtime name itself
+                if (!e.computed && e.object.type === 'Identifier' && e.object.name === 'Err' && e.property.name === 'Description' && this.vbaError) return { type: 'ErrText', value: { type: 'Id', name: this.vbaError } };
                 if (!e.computed && e.object.type === 'Identifier' && e.object.name === 'js' && this.source && this.source.python) return { type: 'Id', name: e.property.name };
                 var obj = this.expr(e.object);
                 if (!e.computed) {
@@ -1098,15 +1131,17 @@ var __Convert = (function () {
                 };
                 e = { type: 'CallExpression', callee: stripJs(e.callee), arguments: e.arguments, loc: e.loc };
             }
-            if (name && /^(__R|RLang)\.\w+$/.test(name)) return this.rCall(name.replace(/^\w+\./, ''), /^__R/.test(name), e.arguments, e);
+            if (name && (this.lang === 'r' ? /^(__R|RLang)\.\w+$/ : /^RLang\.\w+$/).test(name)) return this.rCall(name.replace(/^\w+\./, ''), /^__R/.test(name), e.arguments, e);
             if (e.callee.type === 'MemberExpression' && !e.arguments.length && /^(getMessage|what|toString)$/.test(e.callee.property.name) && this.isError(e.callee.object))
                 return { type: 'ErrText', value: this.expr(e.callee.object) };
             if (/^(str|String|CStr|__str|String\.valueOf|std\.to_string|Convert\.ToString)$/.test(name || '') && e.arguments.length === 1 && this.isError(e.arguments[0]))
                 return { type: 'ErrText', value: this.expr(e.arguments[0]) };
             var isRegexReplace = e.callee.type === 'MemberExpression' && e.arguments.length === 2 && e.arguments[0].type === 'Literal' && e.arguments[0].regex;
             var args = isRegexReplace ? [] : e.arguments.map(function (a) { return self.expr(a); });
+            if (name === 'Err.Caught') return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Err' }, name: 'Caught' }, args: [{ type: 'ErrText', value: { type: 'Id', name: 'e' } }] };
             if (name === '__cat') return { type: 'Concat', parts: args };
             if (name === 'orElse' && args.length === 2) return { type: 'Binary', op: '||', left: args[0], right: args[1] };
+            if (name === 'plus' && args.length === 2) return { type: 'Binary', op: '+', left: args[0], right: args[1] };
             if (name === 'truthy' && args.length === 1) return args[0];
             if (name === 'itemAt' && args.length === 2) return { type: 'Index', object: args[0], index: args[1] };
             if (name === 'sizeOf' && args.length === 1) return { type: 'Len', value: args[0] };
@@ -1141,14 +1176,23 @@ var __Convert = (function () {
             if ((name === 'MsgBox' && (args.length === 1 || (args.length >= 2 && args[1].type === 'Id' && /^vb(Information|Exclamation|Critical|OKOnly)$/.test(args[1].name)))) ||
                 (name === 'MessageBox.Show' && args.length === 1) || name === 'app.message' || name === 'alert')
                 return { type: 'Message', text: args[0], title: name === 'app.message' && args.length > 1 ? args[1] : (name === 'MsgBox' && args.length > 2 ? args[2] : null) };
+            if (name === 'MessageBox.Show' && args.length === 2) return { type: 'Message', text: args[0], title: args[1] };
             if (name === 'JOptionPane.showMessageDialog' && args.length >= 2) return { type: 'Message', text: args[1], title: args.length > 2 ? args[2] : null };
+            if (name === 'list' && this.lang === 'python' && args.length === 1 && args[0].type === 'Call' && args[0].callee.type === 'Member' && args[0].callee.name === 'keys' && !args[0].args.length)
+                return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Object' }, name: 'keys' }, args: [args[0].callee.object] };
             if (name === 'len' || name === 'Len') return { type: 'Len', value: args[0] };
             if (name === 'Join' && args.length >= 1) return { type: 'Join', list: args[0], sep: args.length > 1 ? args[1] : { type: 'Lit', value: ' ' } };
+            if (name === 'CreateObject' && args.length === 1 && /^Scripting\.Dictionary$/i.test(args[0].value)) return { type: 'Object', props: [] };
+            if ((name === 'Application.Max' || name === 'Application.Min') && args.length > 1) return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: name === 'Application.Max' ? 'max' : 'min' }, args: args };
+            if (name === 'Mid' && args.length > 1 && args.slice(1).every(function (x) { return x.type === 'Lit' && x.value > 0; }))
+                return mcall(args[0], 'substring', [{ type: 'Lit', value: args[1].value - 1 }].concat(args.length > 2 ? [{ type: 'Lit', value: args[1].value - 1 + args[2].value }] : []));
             if (name === 'UCase') return mcall(args[0], 'toUpperCase', []);
             if (name === 'LCase') return mcall(args[0], 'toLowerCase', []);
             if (name === 'Trim') return mcall(args[0], 'trim', []);
+            var std = /^std\.(floor|ceil|sqrt|pow|round|abs|fabs|max|min)$/.exec(name || '');
+            if (std) return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: std[1].replace('fabs', 'abs') }, args: args };
             if (name === 'abs') return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: 'abs' }, args: args };
-            if (name === 'round' && args.length === 1) return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: 'round' }, args: args };
+            if ((name === 'round' || (name === 'Round' && this.lang === 'r')) && args.length === 1) return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: 'round' }, args: args };
             if ((name === 'min' || name === 'max') && args.length >= 2) return { type: 'Call', callee: { type: 'Member', object: { type: 'Id', name: 'Math' }, name: name }, args: args };
             if (e.callee.type === 'MemberExpression' && !e.callee.computed && e.callee.property.name === 'replace' && e.arguments.length === 2 &&
                 e.arguments[0].type === 'Literal' && e.arguments[0].regex && e.arguments[0].regex.flags === 'g' &&
@@ -1163,10 +1207,19 @@ var __Convert = (function () {
                 var obj = this.expr(e.callee.object), m = e.callee.property.name;
                 var api = this.isApi(obj);
                 if (!api) {
+                    // replaces every match in these languages, only the first one in JavaScript
+                    if (args.length === 2 && ((m === 'replace' && (this.lang === 'python' || this.lang === 'java')) || (m === 'Replace' && (this.lang === 'csharp' || this.lang === 'java'))))
+                        return { type: 'ReplaceAll', value: obj, find: args[0], repl: args[1] };
+                    if (m === 'join' && args.length === 1 && args[0].type === 'Lit' && obj.type === 'Call' && obj.callee.type === 'Member' && obj.callee.name === 'split' && obj.args.length === 1 && obj.args[0].type === 'Lit' && obj.args[0].value !== '')
+                        return { type: 'ReplaceAll', value: obj.callee.object, find: obj.args[0], repl: args[0] };
                     if ((m === 'size' || m === 'Count' || m === 'count' || m === 'length' || m === 'Length') && args.length === 0) return { type: 'Len', value: obj };
                     if (m === 'push' || m === 'push_back' || m === 'Add' || m === 'add' || (m === 'append' && this.source.python)) return mcall(obj, 'push', args);
                     if (m === 'upper' || m === 'ToUpper') return mcall(obj, 'toUpperCase', []);
                     if (m === 'lower' || m === 'ToLower') return mcall(obj, 'toLowerCase', []);
+                    if (m === 'get' && this.lang === 'python' && (args.length === 1 || args.length === 2)) {
+                        var item = { type: 'Index', object: obj, index: args[0] };
+                        return args.length === 1 || isNull(args[1]) ? item : { type: 'Cond', test: { type: 'Binary', op: '==', left: item, right: { type: 'Lit', value: null } }, then: args[1], other: item };
+                    }
                     if (m === 'strip' || m === 'Trim') return mcall(obj, 'trim', []);
                     if (m === 'join' && obj.type === 'Lit' && typeof obj.value === 'string' && args.length === 1) return { type: 'Join', list: unwrapMapStr(args[0]), sep: obj };
                     if (m === 'format' && obj.type === 'Lit' && typeof obj.value === 'string' && this.source && this.source.python) {
@@ -1221,6 +1274,43 @@ var __Convert = (function () {
         return { type: 'Call', callee: { type: 'Id', name: 'Format' }, args: [x, { type: 'Lit', value: (mark ? '#,##0' : '0') + (digits > 0 ? '.' + new Array(digits + 1).join('0') : '') }] };
     }
     // calls with named arguments: paste(a, b, sep = "-"), format(x, nsmall = 2), formatC(x, format = "f", digits = 2)
+    // "%d/%m/%Y" -> "dd/mm/yyyy"
+    var DATE_PARTS = { Y: 'yyyy', y: 'yy', m: 'mm', d: 'dd', H: 'hh', M: 'nn', S: 'ss', B: 'mmmm', b: 'mmm', A: 'dddd', a: 'ddd' };
+    function datePattern(p) {
+        if (p.indexOf('%') < 0) return null;
+        var ok = !/[A-Za-z]/.test(p.replace(/%[A-Za-z]/g, '')), out = p.replace(/%([A-Za-z%])/g, function (all, c) { if (!has(DATE_PARTS, c)) ok = false; return DATE_PARTS[c]; });
+        return ok ? out : null;
+    }
+    function rDatePattern(p) {        // and back; null: not a pattern of a date
+        if (/[#0]/.test(p) || !/(yy|mm|dd|hh)/i.test(p)) return null;
+        var names = { yyyy: 'Y', yy: 'y', mmmm: 'B', mmm: 'b', mm: 'm', dddd: 'A', ddd: 'a', dd: 'd', hh: 'H', nn: 'M', ss: 'S' }, ok = true, hour = false;
+        var out = p.replace(/([A-Za-z])\1*/g, function (part) {
+            var k = part.toLowerCase();
+            if (k === 'hh') hour = true;
+            if (k === 'mm' && hour && part === 'mm') { hour = false; return '%M'; }      // hh:mm
+            if (!has(names, k)) ok = false;
+            return '%' + names[k];
+        });
+        return ok ? out : null;
+    }
+    // sprintf("%s has %d items, %.2f", ...) with a pattern that joining texts can express
+    function rFilled(pattern, values) {
+        var parts = [{ type: 'Lit', value: '' }], at = 0, k = 0, m, re = /%(%|s|d|i|\.(\d+)f)/g;
+        if (/%(?!%|s|d|i|\.\d+f)/.test(pattern.replace(/%%/g, ''))) return null;
+        while ((m = re.exec(pattern))) {
+            var text = pattern.substring(at, m.index) + (m[1] === '%' ? '%' : '');
+            if (text) parts.push({ type: 'Lit', value: text });
+            at = re.lastIndex;
+            if (m[1] === '%') continue;
+            if (k >= values.length) return null;
+            var v = values[k++];
+            parts.push(m[2] !== undefined ? mcall(v, 'toFixed', [{ type: 'Lit', value: Number(m[2]) }]) : v);
+        }
+        if (k !== values.length) return null;
+        if (at < pattern.length) parts.push({ type: 'Lit', value: pattern.substring(at) });
+        return parts.length === 2 && parts[1].type === 'Call' ? parts[1] : { type: 'Concat', parts: parts };
+    }
+    function isPlainPattern(s) { return typeof s === 'string' && s !== '' && !/[\\.*+?()\[\]{}|^$]/.test(s); }
     function rNamed(f, rest, named) {
         var names = Object.keys(named), text = function (n) { return named[n] && named[n].type === 'Lit' ? named[n].value : undefined; };
         if (f === 'paste' || f === 'paste0') {
@@ -1228,6 +1318,7 @@ var __Convert = (function () {
             if (names.length === 1 && names[0] === 'sep' && typeof text('sep') === 'string' && rest.every(singleValue)) return rJoin(rest, text('sep'));
         }
         if (f === 'cat' && names.length === 1 && typeof text('sep') === 'string') return rLine(rest, text('sep'));
+        if (f === 'gsub' && rest.length === 3 && names.length === 1 && text('fixed') === true) return { type: 'ReplaceAll', value: rest[2], find: rest[0], repl: rest[1] };
         var mark = text('big.mark') === ',';
         if (named['big.mark'] && !mark) return null;
         if (f === 'formatC' && rest.length === 1 && names.every(function (n) { return n === 'format' || n === 'digits' || n === 'big.mark'; })) {
@@ -1467,7 +1558,7 @@ var __Convert = (function () {
             var lop = op;
             // string concatenation with "+" stays "+" (VBA: "&" when one side is a string)
             if (L === 'vba') lop = { '||': 'Or', '&&': 'And', '==': '=', '!=': '<>', '%': 'Mod' }[op] || op;
-            if (L === 'vba' && op === '+' && (isStr(n.left) || isStr(n.right))) { lop = '&'; pp = 8; }
+            if (L === 'vba' && op === '+' && (isStr(n.left) || isStr(n.right) || kindOf(w, n) === 'str')) { lop = '&'; pp = 8; }
             if (L === 'python') {
                 lop = { '||': 'or', '&&': 'and' }[op] || op;
                 if ((op === '==' || op === '!=') && (isNull(n.left) || isNull(n.right))) {
@@ -1475,8 +1566,8 @@ var __Convert = (function () {
                     s = E(w, a, 7) + (op === '==' ? ' is None' : ' is not None');
                     return prec > 6 ? '(' + s + ')' : s;
                 }
-                if (op === '+' && (isStr(n.left) !== isStr(n.right))) {
-                    return E(w, { type: 'Concat', parts: [n.left, n.right] }, prec);
+                if (op === '+' && (isStr(n.left) !== isStr(n.right) || (kindOf(w, n) === 'str' && !(kindOf(w, n.left) === 'str' && kindOf(w, n.right) === 'str')))) {
+                    return E(w, { type: 'Concat', parts: textParts(w, n) }, prec);
                 }
             }
             if (L === 'vba' && (op === '==' || op === '!=') && (isNull(n.left) || isNull(n.right))) {
@@ -1510,10 +1601,11 @@ var __Convert = (function () {
         }
         case 'Member':
             // Python dictionaries: o["name"], not o.name
-            if (L === 'python' && (n.key || kindOf(w, n.object) === 'obj')) return E(w, n.object, 13) + '[' + pyStr(n.name) + ']';
+            if (L === 'python' && (n.key || kindOf(w, n.object) === 'obj' || (n.object.type === 'Index' && !/^(Worksheets|Sheets)$/.test(rootOf(n.object))))) return E(w, n.object, 13) + '[' + pyStr(n.name) + ']';
             if (L === 'python' && n.name === 'PI' && n.object.name === 'Math') { w.usesMath = true; return 'math.pi'; }
             return E(w, n.object, 13) + (L === 'cpp' && w.opts.arrowFor && w.opts.arrowFor[rootName(n.object)] && n.object.type === 'Id' ? '->' : '.') + n.name;
         case 'Index':
+            if (L === 'python' && !w.place && kindOf(w, n.object) === 'obj') return E(w, n.object, 13) + '.get(' + E(w, n.index, 0) + ')';      // None when the key is missing
             if (L === 'vba') return E(w, n.object, 13) + '(' + E(w, n.index, 0) + ')';
             return E(w, n.object, 13) + '[' + E(w, n.index, 0) + ']';
         case 'Array': {
@@ -1650,7 +1742,9 @@ var __Convert = (function () {
         // Math.*
         if (c.type === 'Member' && c.object.type === 'Id' && c.object.name === 'Math') {
             var mm = c.name;
+            if (L === 'python' && mm === 'pow' && args.length === 2) return '(' + E(w, args[0], 13) + ' ** ' + E(w, args[1], 13) + ')';
             if (L === 'python' && has(MATH_PY, mm)) { if (/^math\./.test(MATH_PY[mm])) w.usesMath = true; return MATH_PY[mm] + '(' + argStr() + ')'; }
+            if (L === 'python' && c.object.type === 'Id' && c.object.name === 'Object' && mm === 'keys' && args.length === 1) return 'list(' + E(w, args[0], 13) + '.keys())';
             if (L === 'vba' && has(MATH_VBA, mm)) return MATH_VBA[mm] + '(' + argStr() + ')';
             if (mm === 'round' && args.length === 2 && L !== 'csharp') return 'Round(' + argStr() + ')';
             if (L === 'vba' && mm === 'pow') return '(' + E(w, args[0], 13) + ' ^ ' + E(w, args[1], 13) + ')';
@@ -1663,6 +1757,9 @@ var __Convert = (function () {
             if (!api) {
                 var map = L === 'python' ? PY_METHODS : L === 'csharp' ? CS_METHODS : L === 'java' ? JAVA_METHODS : L === 'cpp' ? CPP_METHODS : L === 'vba' ? VBA_METHODS : {};
                 if (has(map, m)) m = map[m];
+                if (L === 'vba' && m === 'toFixed' && args.length <= 1 && (!args.length || args[0].type === 'Lit')) return 'Format(' + E(w, obj, 0) + ', "0' + (args.length && args[0].value > 0 ? '.' + new Array(args[0].value + 1).join('0') : '') + '")';
+                if (L === 'vba' && (m === 'substring' || m === 'slice') && args.length && args.every(function (x) { return x.type === 'Lit' && x.value >= 0; }) && (m === 'substring' || kindOf(w, obj) === 'str'))
+                    return 'Mid(' + E(w, obj, 0) + ', ' + (args[0].value + 1) + (args.length > 1 ? ', ' + Math.max(args[1].value - args[0].value, 0) : '') + ')';
                 if (L === 'vba' && (m === 'toUpperCase' || m === 'toLowerCase' || m === 'trim')) return { toUpperCase: 'UCase', toLowerCase: 'LCase', trim: 'Trim' }[m] + '(' + E(w, obj, 0) + ')';
                 if (L === 'python' && m === 'indexOf' && kindOf(w, obj) === 'str') m = 'find';
                 if (L === 'python' && m === 'startsWith') m = 'startswith';
@@ -1738,6 +1835,7 @@ var __Convert = (function () {
         case 'Call': {
             var c = n.callee;
             if (c.type === 'Id') {
+                if (w.functionKinds && has(w.functionKinds, c.name)) return w.functionKinds[c.name];
                 if (/^(Format|Left|Right|Mid|UCase|LCase|Trim|CStr|FormatNumber|FormatCurrency|FormatPercent|FormatDateTime|InputBox|StrReverse|Chr|Hex)$/.test(c.name)) return 'str';
                 if (/^(IsNumeric|IsEmpty|IsNull|IsDate|IsArray)$/.test(c.name)) return 'bool';
                 if (/^(InStr|InStrRev|Year|Month|Day|Hour|Minute|Second|DateDiff|Val|Round|UBound|LBound|Abs|Int|Fix|Sqr|Rnd|Timer|Asc)$/.test(c.name)) return 'num';
@@ -1760,13 +1858,14 @@ var __Convert = (function () {
         }
         return null;
     }
+    function isKeys(n) { return n.type === 'Call' && n.callee.type === 'Member' && n.callee.object.name === 'Object' && n.callee.name === 'keys'; }
     function rootOf(n) { while (n && (n.type === 'Member' || n.type === 'Index')) n = n.object; return n && n.type === 'Id' ? n.name : ''; }
-    function findKinds(w, body, params) {
+    function findKinds(w, body, params, fn) {
         w.kinds = {};
         w.sized = {};
         for (var round = 0; round < 3; round++) {
             var found = {};
-            var note = function (name, k) { found[name] = joinKinds(has(found, name) ? found[name] : undefined, k); };
+            var note = function (name, k) { if (k || round) found[name] = joinKinds(has(found, name) ? found[name] : undefined, k); };
             (function walk(list) {
                 (list || []).forEach(function (s) {
                     if (!s) return;
@@ -1778,12 +1877,15 @@ var __Convert = (function () {
                     var made = s.type === 'Var' ? s.init : s.type === 'Assign' && s.target.type === 'Id' ? s.value : null;
                     if (made && !(made.type === 'Array' && !made.items.length)) w.sized[s.name || s.target.name] = true;
                     if (s.type === 'ForRange') note(s.name, 'num');
-                    if (s.type === 'ForEach') note(s.name, s.iter.type === 'Array' && s.iter.items.length ? s.iter.items.map(function (x) { return kindOf(w, x); }).reduce(joinKinds) : null);
+                    if (s.type === 'ForEach') note(s.name, isKeys(s.iter) ? 'str' : s.iter.type === 'Array' && s.iter.items.length ? s.iter.items.map(function (x) { return kindOf(w, x); }).reduce(joinKinds) : null);
                     ['then', 'alt', 'body', 'handler', 'finalizer'].forEach(function (k) { if (s[k] && s[k].length !== undefined) walk(s[k]); });
                     if (s.cases) s.cases.forEach(function (c) { walk(c.body); });
                 });
             })(body);
-            params.forEach(function (p) { found[p] = null; });
+            params.forEach(function (p, i) {
+                var k = w.paramKinds && fn && has(w.paramKinds, fn) ? w.paramKinds[fn][i] || null : null;
+                found[p] = has(found, p) ? joinKinds(k, found[p]) : k;
+            });
             (function walk(list) {       // declared here, nothing known: not the module variable of the same name
                 (list || []).forEach(function (s) {
                     if (!s) return;
@@ -1803,6 +1905,54 @@ var __Convert = (function () {
                 if (s.cases) s.cases.forEach(function (c) { walk(c.body); });
             });
         })(body);
+    }
+
+    // What the module's functions return, and what their parameters are in every call of the module.
+    // A parameter without calls is a number when the function calculates with it.
+    function findFunctionKinds(w, items) {
+        var functions = {};
+        items.forEach(function (f) { if (f.type === 'Function') functions[f.name] = f; });
+        w.functionKinds = {};
+        w.paramKinds = {};
+        var visit = function (n, fn) {
+            if (!n || typeof n !== 'object') return;
+            if (Array.isArray(n)) { n.forEach(function (x) { visit(x, fn); }); return; }
+            if (n.type === 'Function') return;
+            fn(n);
+            for (var k in n) if (k !== 'loc' && has(n, k) && n[k] && typeof n[k] === 'object') visit(n[k], fn);
+        };
+        for (var round = 0; round < 3; round++) {
+            var params = {}, returns = {}, seen = {};
+            var look = function (n, own) {
+                if (n.type === 'Return' && own && n.value && (round || kindOf(w, n.value))) { returns[own] = joinKinds(has(returns, own) ? returns[own] : undefined, kindOf(w, n.value)); }
+                if (n.type !== 'Call' || n.callee.type !== 'Id' || !has(functions, n.callee.name)) return;
+                var name = n.callee.name;
+                params[name] = params[name] || [];
+                functions[name].params.forEach(function (p, i) { params[name][i] = joinKinds(params[name][i], n.args[i] ? kindOf(w, n.args[i]) : null); });
+                seen[name] = true;
+            };
+            w.kinds = w.moduleKinds;
+            items.forEach(function (s) { if (s.type !== 'Function') visit(s, function (n) { look(n, ''); }); });
+            Object.keys(functions).forEach(function (name) {
+                findKinds(w, functions[name].body, functions[name].params, name);
+                visit(functions[name].body, function (n) { look(n, name); });
+            });
+            Object.keys(functions).forEach(function (name) {
+                if (!seen[name]) params[name] = functions[name].params.map(function () { return null; });
+                functions[name].params.forEach(function (p, i) {
+                    if (params[name][i]) return;
+                    var counts = false, is = function (x) { return x && x.type === 'Id' && x.name === p; };
+                    visit(functions[name].body, function (n) {
+                        if (n.type === 'Binary' && /^[-*\/%]$/.test(n.op) && (is(n.left) || is(n.right))) counts = true;
+                        if (n.type === 'Binary' && /^[<>]=?$/.test(n.op) && ((is(n.left) && kindOf(w, n.right) === 'num') || (is(n.right) && kindOf(w, n.left) === 'num'))) counts = true;
+                    });
+                    if (counts) params[name][i] = 'num';
+                });
+            });
+            w.paramKinds = params;
+            w.functionKinds = returns;
+        }
+        w.kinds = w.moduleKinds;
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1850,6 +2000,7 @@ var __Convert = (function () {
     function rExpr(w, n, prec) {
         var s, p, a;
         prec = prec || 0;
+        if (prec < 0 && (n.type !== 'Object' || n.props.length)) prec = 0;
         switch (n.type) {
         case 'Id':
             if (n.name === 'Infinity') return 'Inf';
@@ -1878,6 +2029,8 @@ var __Convert = (function () {
                 return prec > 4 && n.op === '!=' ? '(' + s + ')' : s;
             }
             if (n.op === '+' && kindOf(w, n) === 'str') return rExpr(w, { type: 'Concat', parts: [n.left, n.right] }, prec);
+            // text or number? JavaScript joins texts with the same +
+            if (n.op === '+' && !kindOf(w, n) && !kindOf(w, n.left) && !kindOf(w, n.right)) return 'plus(' + rExpr(w, n.left, 0) + ', ' + rExpr(w, n.right, 0) + ')';
             p = R_PREC[n.op];
             s = rExpr(w, n.left, p === 5 ? 6 : p) + ' ' + (n.op === '%' ? '%%' : n.op) + ' ' + rExpr(w, n.right, p + 1);
             return prec > p ? '(' + s + ')' : s;
@@ -1909,6 +2062,7 @@ var __Convert = (function () {
             return (plain ? 'c(' : 'list(') + (multi ? '\n' + ind + w.indentUnit + s + '\n' + ind : s) + ')';
         }
         case 'Object': {
+            if (!n.props.length) return prec === -1 ? 'setNames(list(), character(0))' : 'list()';
             var ind2 = w.exprIndent || '', wide = n.props.length > 3 || n.props.some(function (x) { return x.value.type === 'Array' || x.value.type === 'Object'; }), saved2 = w.exprIndent;
             if (wide) w.exprIndent = ind2 + w.indentUnit;
             s = n.props.map(function (x) { return rName(x.key) + ' = ' + rExpr(w, x.value, 1); }).join(wide ? ',\n' + ind2 + w.indentUnit : ', ');
@@ -1984,10 +2138,13 @@ var __Convert = (function () {
         if (c.type === 'Id') {
             var name = c.name;
             if (name === 'Format' && args.length === 2 && args[1].type === 'Lit') {
+                var when = rDatePattern(String(args[1].value));
+                if (when && args[0].type === 'Call' && args[0].callee.name === 'Now') return 'format(' + t(0) + ', ' + rStr(when) + ')';
                 var fm = /^(#,##)?0(?:\.(0+))?$/.exec(String(args[1].value));
                 if (fm) return 'formatC(' + t(0) + ', format = "f", digits = ' + (fm[2] ? fm[2].length : 0) + (fm[1] ? ', big.mark = ","' : '') + ')';
             }
             if (name === 'Now' && !args.length) return 'Sys.time()';
+            if (name === 'Round' && args.length) return 'round(' + list() + ')';
             if (name === 'Date' && !args.length) return 'Sys.Date()';
             return rName(name) + '(' + list() + ')';
         }
@@ -2023,7 +2180,7 @@ var __Convert = (function () {
         case 'Var':
             if (s.init === null && has(ctx.declared, s.name)) return;
             ctx.declared[s.name] = true;
-            out(rName(s.name) + ' <- ' + (s.init ? rExpr(w, s.init, 0) : 'NULL'));
+            out(rName(s.name) + ' <- ' + (s.init ? rExpr(w, s.init, has(w.keyed || {}, s.name) ? -1 : 0) : 'NULL'));
             return;
         case 'Assign': {
             var value = s.op === '=' ? s.value : { type: 'Binary', op: s.op.charAt(0), left: s.target, right: s.value };
@@ -2045,7 +2202,7 @@ var __Convert = (function () {
                 out(rExpr(w, t.object, 13) + arrow + 'withItem(' + rExpr(w, t.object, 0) + ', ' + rExpr(w, t.index, 0) + ', ' + rExpr(w, value, 0) + ')');
                 return;
             }
-            out(rExpr(w, t, 0) + arrow + rExpr(w, value, 0));
+            out(rExpr(w, t, 0) + arrow + rExpr(w, value, t.type === 'Id' && has(w.keyed || {}, t.name) ? -1 : 0));
             return;
         }
         case 'Expr': {
@@ -2137,7 +2294,7 @@ var __Convert = (function () {
             var leaves = s.handler && containsReturnNode(s.handler), result = leaves ? freeName(w, ctx, ['failed']) : '';
             w.out(ind, (leaves ? result + ' <- ' : '') + 'tryCatch({');
             rBlock(w, s.body, ind + 1, ctx);
-            if (leaves) w.out(ind + 1, 'NULL');
+            if (leaves && (!s.body.length || s.body[s.body.length - 1].type !== 'Return')) w.out(ind + 1, 'NULL');
             if (s.handler) {
                 var was = ctx.handler;
                 w.out(ind, '}, error = function(' + rName(s.param || 'e') + ') {');
@@ -2201,8 +2358,27 @@ var __Convert = (function () {
     }
 
     // ---- statements
+    // R has no declarations: "var x; x = 5;" is x <- 5
+    function usesName(n, name) {
+        if (!n || typeof n !== 'object') return false;
+        if ((n.type === 'Id' || n.type === 'Var') && n.name === name) return true;
+        for (var k in n) if (k !== 'loc' && has(n, k) && usesName(n[k], name)) return true;
+        return false;
+    }
+    function setLater(w, list, i) {
+        var s = list[i], counter = false;
+        if (!s || s.type !== 'Var' || (s.init && !isNull(s.init))) return false;
+        for (var k = i + 1; k < list.length; k++) {
+            var t = list[k];
+            if (t.type === 'Assign' && t.op === '=' && t.target.type === 'Id' && t.target.name === s.name) return !usesName(t.value, s.name);
+            if (!usesName(t, s.name) && t.name !== s.name) continue;
+            if ((t.type !== 'ForRange' && t.type !== 'ForEach') || t.name !== s.name || usesName(t.from, s.name) || usesName(t.to, s.name) || usesName(t.iter, s.name)) return false;
+            counter = true;
+        }
+        return counter;
+    }
     function writeBody(w, list, ind, ctx) {
-        for (var i = 0; i < list.length; i++) writeStmt(w, list[i], ind, ctx, i === list.length - 1);
+        for (var i = 0; i < list.length; i++) if (ctx.done) return; else if (w.lang === 'vba' && list[i].type === 'Try') { ctx.after = list.slice(i + 1); writeStmt(w, list[i], ind, ctx, i === list.length - 1); } else if (w.lang === 'r' && setLater(w, list, i)) { ctx.declared[list[i].name] = true; } else writeStmt(w, list[i], ind, ctx, i === list.length - 1);
     }
 
     function lineOf(s) { return s && s.loc && s.loc.start ? s.loc.start.line : undefined; }
@@ -2230,6 +2406,28 @@ var __Convert = (function () {
         return E(w, x, 0);
     }
 
+    // try/catch at the level of a Sub: On Error GoTo Failed ... Exit Sub ... Failed: ...
+    function writeOnError(w, s, ind, ctx, isLast) {
+        if (ctx.depth !== 1 || !s.handler || ctx.onError || !ctx.fn) return false;
+        var after = ctx.after || [], ends = function (list) { var x = list[list.length - 1]; return !!x && (x.type === 'Return' || x.type === 'Throw'); };
+        var final = s.finalizer || [], leaves = ends(s.handler);
+        if (final.length && (containsReturnNode(s.body) || containsReturnNode(s.handler.slice(0, -1)))) return false;
+        if (after.length && !leaves && (after.length > 8 || containsReturnNode(s.handler))) return false;
+        if (/"type":"Try"/.test(JSON.stringify(s.body.concat(s.handler, after)))) return false;
+        var label = freeName(w, ctx, ['Failed', 'ErrorHandler', 'OnFailed']);
+        ctx.onError = true;
+        w.out(ind, 'On Error GoTo ' + label);
+        writeBody(w, s.body, ind, ctx);
+        if (final.length) { w.out(ind, 'On Error GoTo 0'); writeBody(w, final, ind, ctx); }
+        if (after.length) { if (!final.length) w.out(ind, 'On Error GoTo 0'); writeBody(w, after, ind, ctx); }
+        if (!ends(after.length ? after : final.length ? final : s.body)) w.out(ind, ctx.isFunction ? 'Exit Function' : 'Exit Sub');
+        w.out(Math.max(ind - 1, 0), label + ':');
+        var again = withoutPlaces(final.concat(leaves ? [] : after));
+        if (leaves) { writeBody(w, s.handler.slice(0, -1), ind, ctx); writeBody(w, again, ind, ctx); ctx.lastLine = true; writeStmt(w, s.handler[s.handler.length - 1], ind, ctx, true); }
+        else { writeBody(w, s.handler, ind, ctx); writeBody(w, again, ind, ctx); }
+        ctx.done = true;
+        return true;
+    }
     function writeStmtInner(w, s, ind, ctx, isLast) {
         if (w.lang === 'r') { rStmt(w, s, ind, ctx, isLast); return; }
         var L = w.lang, U = w.indentUnit;
@@ -2273,7 +2471,9 @@ var __Convert = (function () {
                 return;
             }
             if (L === 'python' && s.grows && !w.sized[rootOf(s.target)]) { simpleStmt(w, s, ind, E(w, s.grows.args[0], 0) + ' = ' + E(w, s.grows, 0), ctx); return; }
-            var tgt = E(w, s.target, 0);
+            w.place = true;
+            var tgt;
+            try { tgt = E(w, s.target, 0); } finally { w.place = false; }
             if (L === 'vba' && op !== '=') {
                 var bop = op.charAt(0);
                 var rhs = { type: 'Binary', op: bop, left: s.target, right: value };
@@ -2335,6 +2535,11 @@ var __Convert = (function () {
                 s = { type: 'ForRange', name: s.name, from: from, to: to.left, step: null, inclusive: true, body: s.body, loc: s.loc };
                 to = s.to;
             }
+            // i <= n - 1  is  i < n
+            if (s.inclusive && !step && to.type === 'Binary' && to.op === '-' && to.right.type === 'Lit' && to.right.value === 1 && L !== 'python' && L !== 'vba') {
+                s = { type: 'ForRange', name: s.name, from: from, to: to.left, step: null, inclusive: false, body: s.body, loc: s.loc };
+                to = s.to;
+            }
             var neg = step && step.type === 'Lit' && step.value < 0;
             var stepStr = step ? E(w, step, 0) : null;
             if (L === 'python') {
@@ -2346,14 +2551,14 @@ var __Convert = (function () {
                 w.out(ind, 'For ' + s.name + ' = ' + E(w, from, 0) + ' To ' + E(w, last, 0) + (step ? ' Step ' + stepStr : ''));
             } else {
                 var cmp = neg ? (s.inclusive ? ' >= ' : ' > ') : (s.inclusive ? ' <= ' : ' < ');
-                var inc = !step ? s.name + '++' : (neg && step.value === -1 ? s.name + '--' : s.name + ' += ' + stepStr);
+                var inc = !step ? s.name + '++' : (neg && step.value === -1 ? s.name + '--' : neg ? s.name + ' -= ' + (-step.value) : s.name + ' += ' + stepStr);
                 var decl = L === 'javascript' ? 'var ' : 'int ';
                 w.out(ind, 'for (' + decl + s.name + ' = ' + E(w, from, 0) + '; ' + s.name + cmp + E(w, to, 7) + '; ' + inc + ') {');
             }
             var hadName = ctx.declared[s.name];
             ctx.declared[s.name] = true;
             ctx.loops.push('For');
-            writeBlock(w, s.body, ind + 1, ctx);
+            writeBlock(w, L === 'vba' ? withoutContinue(s.body) : s.body, ind + 1, ctx);
             ctx.loops.pop();
             if (!hadName && L !== 'python' && L !== 'vba') delete ctx.declared[s.name];
             if (L === 'vba') w.out(ind, 'Next ' + s.name);
@@ -2380,7 +2585,7 @@ var __Convert = (function () {
             var had = ctx.declared[s.name];
             ctx.declared[s.name] = true;
             ctx.loops.push('For');
-            writeBlock(w, s.body, ind + 1, ctx);
+            writeBlock(w, L === 'vba' ? withoutContinue(s.body) : s.body, ind + 1, ctx);
             ctx.loops.pop();
             if (!had && C) delete ctx.declared[s.name];
             if (L === 'vba') w.out(ind, 'Next ' + s.name);
@@ -2393,7 +2598,7 @@ var __Convert = (function () {
             else if (L === 'vba') w.out(ind, 'Do While ' + c2);
             else w.out(ind, 'while (' + c2 + ') {');
             ctx.loops.push('Do');
-            writeBlock(w, s.body, ind + 1, ctx);
+            writeBlock(w, L === 'vba' ? withoutContinue(s.body) : s.body, ind + 1, ctx);
             ctx.loops.pop();
             if (L === 'vba') w.out(ind, 'Loop');
             else if (C) w.out(ind, '}');
@@ -2429,7 +2634,7 @@ var __Convert = (function () {
         case 'Return': {
             if (L === 'vba') {
                 if (s.value) w.out(ind, (isObjectish(s.value) ? 'Set ' : '') + ctx.fn + ' = ' + E(w, s.value, 0));
-                if (!(isLast && ctx.depth === 1)) w.out(ind, ctx.isFunction ? 'Exit Function' : 'Exit Sub');
+                if (!(isLast && ctx.depth === 1 && (!ctx.onError || ctx.lastLine))) w.out(ind, ctx.isFunction ? 'Exit Function' : 'Exit Sub');
                 return;
             }
             simpleStmt(w, s, ind, 'return' + (s.value ? ' ' + E(w, s.value, 0) : ''), ctx);
@@ -2443,6 +2648,7 @@ var __Convert = (function () {
             return;
         }
         case 'Try': {
+            if (L === 'vba' && writeOnError(w, s, ind, ctx, isLast)) return;
             if (L === 'vba') {
                 w.warn('VBA has no Try/Catch: the error handling of this block was left out', lineOf(s));
                 w.out(ind, w.commentPrefix() + 'TODO: this block had error handling (try/catch); VBA has no Try.');
@@ -2560,6 +2766,24 @@ var __Convert = (function () {
         return out;
     }
 
+    // VBA has no "continue": "if (a) continue; b" is "If Not a Then b End If"
+    function withoutContinue(list) {
+        for (var i = 0; i < list.length; i++) {
+            var s = list[i];
+            if (s.type === 'Continue') return list.slice(0, i);
+            if (s.type !== 'If' || !containsContinue([s])) continue;
+            var rest = list.slice(i + 1), then = s.then, alt = s.alt || [];
+            var ends = function (b) { return b.length > 0 && b[b.length - 1].type === 'Continue'; };
+            if (!rest.length) { then = withoutContinue(then); alt = withoutContinue(alt); }
+            else if (ends(then) && !containsContinue(then.slice(0, -1)) && (!containsContinue(alt) || ends(alt))) { then = then.slice(0, -1); alt = withoutContinue(ends(alt) ? alt : alt.concat(rest)); }
+            else if (ends(alt) && !containsContinue(alt.slice(0, -1)) && !containsContinue(then)) { alt = alt.slice(0, -1); then = withoutContinue(then.concat(rest)); }
+            else return list;
+            var test = s.test;
+            if (!then.length && alt.length) { test = test.type === 'Unary' && test.op === '!' ? test.value : { type: 'Unary', op: '!', value: test }; then = alt; alt = []; }
+            return list.slice(0, i).concat([{ type: 'If', test: test, then: then, alt: alt.length ? alt : null, elseIf: false, loc: s.loc }]);
+        }
+        return list;
+    }
     function writeBlock(w, list, ind, ctx) {
         var before = w.lines.length;
         ctx.depth++;
@@ -2599,15 +2823,32 @@ var __Convert = (function () {
         }).join(', ');
     }
 
+    // module variables the function gives a new value: Python wants "global count"
+    function sharedNames(f, globals) {
+        var own = {}, set = {};
+        f.params.forEach(function (p) { own[p] = true; });
+        (function walk(list) {
+            (list || []).forEach(function (s) {
+                if (!s) return;
+                if (s.type === 'Var') own[s.name] = true;
+                if (s.type === 'ForRange' || s.type === 'ForEach') own[s.name] = own[s.name] || !has(globals, s.name);
+                if (s.type === 'Assign' && (s.target.type === 'Id' || s.grows)) set[rootOf(s.target)] = true;
+                ['then', 'alt', 'body', 'handler', 'finalizer'].forEach(function (k) { if (s[k] && s[k].length !== undefined) walk(s[k]); });
+                if (s.cases) s.cases.forEach(function (c) { walk(c.body); });
+            });
+        })(f.body);
+        return Object.keys(set).filter(function (n) { return has(globals, n) && !has(own, n); });
+    }
     function writeFunction(w, f, ind, globals) {
         var L = w.lang;
         var ctx = { declared: {}, params: {}, pending: {}, loops: [], fn: f.name, isFunction: hasValueReturn(f.body), depth: 0, globals: globals, sourceLines: w.sourceLines };
         w.locals = ctx.declared;
+        var shared = L === 'python' ? sharedNames(f, globals) : [];
         w.usedNames = collectNames(f.body, {});
         f.params.forEach(function (p) { ctx.params[p] = true; ctx.declared[p] = true; });
-        findKinds(w, f.body, f.params);
+        findKinds(w, f.body, f.params, f.name);
         var startLine = lineOf(f);
-        w.flushComments(ind, startLine);
+        if (startLine) w.flushComments(ind, startLine);
         var ret = ctx.isFunction;
         if (L === 'python') w.out(ind, 'def ' + f.name + '(' + f.params.map(function (p) { return p + '=None'; }).join(', ') + '):');
         else if (L === 'r') w.out(ind, rName(f.name) + ' <- function(' + f.params.map(rName).join(', ') + ') {');
@@ -2617,6 +2858,7 @@ var __Convert = (function () {
         else if (L === 'cpp') w.out(ind, (ret ? 'QVariant ' : 'void ') + f.name + '(' + paramList(w, f) + ') {');
         else w.out(ind, 'function ' + f.name + '(' + f.params.join(', ') + ') {');
         if (L === 'csharp') w.out(ind, '{');
+        if (shared.length) w.out(ind + 1, 'global ' + shared.join(', '));
         writeBlock(w, f.body, ind + 1, ctx);
         // comments inside the function body after its last statement
         if (f.loc && f.loc.end) w.flushComments(ind + 1, f.loc.end.line);
@@ -2644,7 +2886,14 @@ var __Convert = (function () {
         items.forEach(function (s) { if (s.type === 'Var') globals[s.name] = true; });
         findKinds(w, items, []);
         w.moduleKinds = {};
+        w.keyed = {};           // variables with keys that are not known before the program runs: o[text] = v
+        (function walk(n) {
+            if (!n || typeof n !== 'object') return;
+            if (n.type === 'Assign' && n.target.type === 'Index' && n.target.object.type === 'Id' && n.target.index.type !== 'Lit') w.keyed[n.target.object.name] = true;
+            for (var k in n) if (k !== 'loc' && has(n, k)) walk(n[k]);
+        })(items);
         Object.keys(globals).forEach(function (name) { if (has(w.kinds, name)) w.moduleKinds[name] = w.kinds[name]; });
+        findFunctionKinds(w, items);
         var moduleCtx = { declared: {}, params: {}, pending: {}, loops: [], fn: '', depth: 0, globals: {}, sourceLines: sourceLines };
         var prevWasFn = false;
         for (var i = 0; i < items.length; i++) {
@@ -2719,6 +2968,7 @@ var __Convert = (function () {
         markTrailing(parsed.comments, jsLines);
         var raiser = new Raiser(args.js || args.source, known);
         raiser.lines = sourceLines;
+        raiser.lang = from;
         if (from === 'python') raiser.source = { python: true, substring: function () { return ''; } };
         var items = [];
         for (var i = 0; i < parsed.body.length; i++) {
@@ -2732,8 +2982,196 @@ var __Convert = (function () {
             if (!r) continue;
             if (r.type === 'Many') Array.prototype.push.apply(items, r.list); else items.push(r);
         }
+        if (from === 'python') {
+            var made = {};
+            items = items.map(function (s) {
+                if (s.type !== 'Assign' || !s.maybeDecl || s.target.type !== 'Id' || has(made, s.target.name) || has(known, s.target.name)) return s;
+                made[s.target.name] = true;
+                return { type: 'Var', name: s.target.name, init: s.value, loc: s.loc };
+            });
+        }
+        if (from === 'vba') items = withoutInitialize(items);
+        if (to === 'vba') items = withInitialize(items);
         // statements inside functions that failed to raise were caught per statement below
         var out = writeModule(to, items, parsed.comments, { known: known, pyFunctions: pyFunctions, jsGlobals: jsGlobals }, sourceLines, args.module);
+        return out;
+    }
+
+    // R: x <- tryCatch({ ... }, error = function(e) { ... }) with a handler of several statements runs
+    // the handler as a function; the other languages want its statements in the catch block.
+    function plainTries(arr) {
+        var out = [];
+        for (var i = 0; i < arr.length; i++) {
+            var s = arr[i], last = s.type === 'TryStatement' && s.handler && s.handler.body.body.length === 1 ? s.handler.body.body[0] : null;
+            var e = last && last.type === 'ExpressionStatement' ? last.expression : null, target = null;
+            if (e && e.type === 'AssignmentExpression' && e.operator === '=' && e.left.type === 'Identifier') { target = e.left; e = e.right; }
+            while (e && e.type === 'ParenthesizedExpression') e = e.expression;
+            var fn = e && e.type === 'CallExpression' ? e.callee : null;
+            while (fn && fn.type === 'ParenthesizedExpression') fn = fn.expression;
+            if (!fn || fn.type !== 'FunctionExpression' || fn.params.length > 1) { out.push(s); continue; }
+            var make = function (body, block, param) {
+                return { type: 'TryStatement', loc: s.loc, block: { type: 'BlockStatement', body: block, loc: s.block.loc }, finalizer: s.finalizer,
+                         handler: { type: 'CatchClause', param: param || s.handler.param, body: { type: 'BlockStatement', body: body, loc: fn.body.loc } } };
+            };
+            // failed <- tryCatch({ ...; NULL }, error = function(e) return(list(value = x)));  if (!is.null(failed)) return(failed$value)
+            var next = arr[i + 1], back = target ? returned(next, target.name) : false, block = s.block.body, end = block[block.length - 1];
+            if (back && end && end.type === 'ExpressionStatement' && end.expression.type === 'AssignmentExpression' && sameNode(end.expression.left, target) && isNothing(end.expression.right)) {
+                if (out.length && out[out.length - 1].type === 'VariableDeclaration' && out[out.length - 1].declarations.length === 1 && out[out.length - 1].declarations[0].id.name === target.name) out.pop();
+                out.push(make(realReturns(fn.body.body), block.slice(0, -1), fn.params[0]));
+                i++;
+                continue;
+            }
+            var body = tailValue(fn.body.body, target);
+            out.push(body ? make(body, block, fn.params[0]) : s);
+        }
+        return out;
+    }
+    function isNothing(n) { return !n || (n.type === 'Identifier' && n.name === 'undefined') || (n.type === 'Literal' && n.value === null); }
+    function returned(s, name) {
+        if (!s || s.type !== 'IfStatement' || s.alternate || s.test.type !== 'UnaryExpression' || !isCall(s.test.argument, 'RLang.is_null') || s.test.argument.arguments[0].name !== name) return false;
+        var r = s.consequent.type === 'BlockStatement' ? s.consequent.body[0] : s.consequent;
+        return r && r.type === 'ReturnStatement' && r.argument && isCall(r.argument, '__R.get') && r.argument.arguments[0].name === name && r.argument.arguments[1].value === 'value';
+    }
+    function realReturns(n) {        // return list(value = x)  ->  return x
+        if (Array.isArray(n)) return n.map(realReturns);
+        if (!n || typeof n !== 'object' || n.type === 'FunctionExpression') return n;
+        var copy = {};
+        for (var k in n) if (has(n, k)) copy[k] = k === 'loc' ? n[k] : realReturns(n[k]);
+        if (n.type === 'ReturnStatement') copy.argument = n.argument && isCall(n.argument, 'mapOf') && n.argument.arguments.length === 2 ? n.argument.arguments[1] : null;
+        return copy;
+    }
+    // the statements with "return x" at their ends as "target = x"; null: a return in another place
+    function tailValue(list, target) {
+        var out = [];
+        for (var i = 0; i < list.length; i++) {
+            var s = list[i];
+            if (s.type === 'ReturnStatement') {
+                if (target) out.push({ type: 'ExpressionStatement', loc: s.loc, expression: { type: 'AssignmentExpression', operator: '=', left: target, right: s.argument || { type: 'Literal', value: null } } });
+                else if (s.argument && s.argument.type === 'CallExpression') out.push({ type: 'ExpressionStatement', loc: s.loc, expression: s.argument });
+                return out;
+            }
+            if (s.type === 'IfStatement' && hasReturn(s)) {
+                var rest = list.slice(i + 1), then = s.consequent.type === 'BlockStatement' ? s.consequent.body : [s.consequent];
+                var other = s.alternate ? (s.alternate.type === 'BlockStatement' ? s.alternate.body : [s.alternate]) : [];
+                if (rest.length && (!then.length || then[then.length - 1].type !== 'ReturnStatement' || hasReturn({ type: 'x', list: other }))) return null;
+                var a = tailValue(then, target), b = tailValue(other.concat(rest), target);
+                if (!a || !b) return null;
+                out.push({ type: 'IfStatement', test: s.test, loc: s.loc, consequent: { type: 'BlockStatement', body: a, loc: s.loc }, alternate: b.length ? { type: 'BlockStatement', body: b, loc: s.loc } : null });
+                return out;
+            }
+            if (hasReturn(s)) return null;
+            out.push(s);
+        }
+        return out;
+    }
+
+    // VBA modules give their variables first values in Class_Initialize
+    function withoutInitialize(items) {
+        var init = null, vars = {};
+        items.forEach(function (s) { if (s.type === 'Function' && /^class_initialize$/i.test(s.name) && !s.params.length) init = s; if (s.type === 'Var') vars[s.name] = s; });
+        if (!init) return items;
+        var simple = init.body.every(function (s) { return s.type === 'Assign' && s.op === '=' && s.target.type === 'Id' && has(vars, s.target.name); });
+        return items.filter(function (s) {
+            if (s.type === 'Expr' && s.expr.type === 'Call' && s.expr.callee.type === 'Id' && s.expr.callee.name === init.name) return !simple;
+            return !(simple && s === init);
+        }).map(function (s) {
+            if (simple && s.type === 'Var') init.body.forEach(function (x) { if (x.target.name === s.name) s.init = x.value; });
+            return s;
+        });
+    }
+    function withoutPlaces(n) {
+        if (Array.isArray(n)) return n.map(withoutPlaces);
+        if (!n || typeof n !== 'object') return n;
+        var copy = {};
+        for (var k in n) if (has(n, k) && k !== 'loc') copy[k] = withoutPlaces(n[k]);
+        return copy;
+    }
+    function withInitialize(items) {
+        var vars = [], body = [], rest = [], seenFunction = false;
+        items.forEach(function (s) {
+            if (s.type === 'Var') {
+                vars.push({ type: 'Var', name: s.name, init: null, loc: s.loc });
+                if (s.init && !isNull(s.init)) body.push({ type: 'Assign', op: '=', target: { type: 'Id', name: s.name }, value: s.init, loc: seenFunction ? undefined : s.loc });
+            } else if (s.type === 'Function' || s.type === 'Unsupported') { rest.push(s); seenFunction = true; }
+            else body.push(seenFunction ? withoutPlaces(s) : s);
+        });
+        if (!body.length) return items;
+        return vars.concat([{ type: 'Function', name: 'Class_Initialize', params: [], body: body, loc: undefined }], rest);
+    }
+
+    function replaced(n, name, by) {        // the tree with the identifier replaced
+        if (Array.isArray(n)) return n.map(function (x) { return replaced(x, name, by); });
+        if (!n || typeof n !== 'object') return n;
+        if (n.type === 'Identifier' && n.name === name) return by;
+        var copy = {};
+        for (var k in n) if (has(n, k)) copy[k] = k === 'loc' ? n[k] : replaced(n[k], name, by);
+        return copy;
+    }
+    // VBA: "var __sel1 = x; if (false) {} else if (__sel1 == 1) ..." is Select Case, "var __w1 = x; { ... }" is With
+    function plainBlocks(arr) {
+        var out = [];
+        for (var i = 0; i < arr.length; i++) {
+            var s = arr[i], d = s.type === 'VariableDeclaration' && s.declarations.length === 1 ? s.declarations[0] : null;
+            if (!d || !/^__(sel|w)\d+$/.test(d.id.name) || !d.init || !arr[i + 1]) { out.push(s); continue; }
+            var next = arr[++i], name = d.id.name;
+            if (/^__w/.test(name) || next.type !== 'IfStatement') { out.push(replaced(next, name, d.init)); continue; }
+            var tests = function (t) {               // __sel1 == 1 || __sel1 == 2
+                if (t.type === 'ParenthesizedExpression') return tests(t.expression);
+                if (t.type === 'LogicalExpression' && t.operator === '||') { var a = tests(t.left), b = tests(t.right); return a && b ? a.concat(b) : null; }
+                return t.type === 'BinaryExpression' && t.operator === '==' && t.left.type === 'Identifier' && t.left.name === name && t.right.type === 'Literal' ? [t.right] : null;
+            };
+            var cases = [], ok = true, part = next.alternate, items = function (b) { return b.type === 'BlockStatement' ? b.body : [b]; };
+            while (part && part.type === 'IfStatement' && ok) {
+                var values = tests(part.test), body = items(part.consequent);
+                if (!values || breaksOut(body)) { ok = false; break; }
+                values.forEach(function (v, k) { cases.push({ type: 'SwitchCase', test: v, consequent: k === values.length - 1 ? body.concat([{ type: 'BreakStatement', label: null, loc: null }]) : [] }); });
+                part = part.alternate;
+            }
+            if (ok && part && breaksOut(items(part))) ok = false;
+            if (ok && part) cases.push({ type: 'SwitchCase', test: null, consequent: items(part).concat([{ type: 'BreakStatement', label: null, loc: null }]) });
+            if (ok && cases.length) out.push({ type: 'SwitchStatement', discriminant: d.init, cases: cases, loc: { start: s.loc.start, end: next.loc.end } });
+            else if (next.alternate) out.push.apply(out, items(replaced(next.alternate, name, d.init)));
+        }
+        return out;
+    }
+    function breaksOut(n) {                  // "Exit For" inside a Case leaves the loop, not the switch
+        if (Array.isArray(n)) return n.some(breaksOut);
+        if (!n || typeof n !== 'object' || /^(For|While|DoWhile|ForIn|Function)/.test(n.type || '')) return false;
+        if (n.type === 'BreakStatement') return true;
+        for (var k in n) if (k !== 'loc' && has(n, k) && breaksOut(n[k])) return true;
+        return false;
+    }
+
+    // VBA: On Error GoTo Failed ... Failed: is try { ... } catch (e) { ... }
+    function plainOnError(arr) {
+        var handlers = {}, some = false;
+        arr.forEach(function (s) {
+            if (s.type !== 'FunctionDeclaration' || !/^__on_/.test(s.id.name)) return;
+            var asks = /"name":"(Number|Source)"/.test(JSON.stringify(s.body));      // Err.Number needs the real object
+            handlers[s.id.name] = s.body.body.filter(function (x) { return asks || !(x.type === 'ExpressionStatement' && isCall(x.expression, 'Err.Caught')); });
+            some = true;
+        });
+        if (!some) return arr;
+        var jump = function (s) { return s && s.type === 'ReturnStatement' && s.argument && /^__on_/.test(calleeName(s.argument.callee || {}) || '') ? calleeName(s.argument.callee) : ''; };
+        var isReturn = function (s) { return !!s && s.type === 'ReturnStatement'; };
+        var list = arr.filter(function (s) { return !(s.type === 'FunctionDeclaration' && has(handlers, s.id.name)); }), out = [];
+        list.forEach(function (s, i) {
+            if (jump(s)) {
+                var before = list[i - 1], inner = before && before.type === 'TryStatement' ? before.block.body : [];
+                if (!isReturn(before) && !isReturn(inner[inner.length - 1])) out.push.apply(out, handlers[jump(s)].filter(function (x) { return !(x.type === 'ExpressionStatement' && isCall(x.expression, 'Err.Caught')); }));   // runs into the label
+                return;
+            }
+            var name = s.type === 'TryStatement' && s.handler && s.handler.body.body.length === 1 ? jump(s.handler.body.body[0]) : '';
+            if (!name) { out.push(s); return; }
+            var body = s.block.body, caught = handlers[name].slice(), last = i === list.length - 1 || jump(list[i + 1]);
+            var bare = function (x) { return isReturn(x) && !x.argument; };
+            if (last && isReturn(body[body.length - 1])) {        // Exit Sub before the label
+                if (bare(body[body.length - 1])) body = body.slice(0, -1);
+                if (bare(caught[caught.length - 1])) caught.pop();
+            } else if (!isReturn(caught[caught.length - 1])) caught.push({ type: 'ReturnStatement', argument: null });
+            out.push({ type: 'TryStatement', loc: s.loc, onError: true, block: { type: 'BlockStatement', body: body, loc: s.block.loc }, finalizer: null,
+                       handler: { type: 'CatchClause', param: { type: 'Identifier', name: 'e' }, body: { type: 'BlockStatement', body: caught, loc: s.handler.loc } } });
+        });
         return out;
     }
 
@@ -2742,6 +3180,8 @@ var __Convert = (function () {
     var origList = Raiser.prototype.list;
     Raiser.prototype.list = function (arr) {
         var out = [];
+        if (this.lang === 'r') arr = plainTries(arr);
+        if (this.lang === 'vba') arr = plainOnError(plainBlocks(arr));
         for (var i = 0; i < arr.length; i++) {
             var r;
             try { r = this.stmt(arr[i]); } catch (e) {

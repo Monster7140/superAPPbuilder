@@ -341,6 +341,25 @@ Object.defineProperty(Error.prototype, 'Message', { get: function () { return St
 Object.defineProperty(Error.prototype, 'getMessage', { value: function () { return String(this.message); }, enumerable: false, writable: true });
 Object.defineProperty(Error.prototype, 'what', { value: function () { return String(this.message); }, enumerable: false, writable: true });
 
+// VBA: the error that On Error GoTo / On Error Resume Next caught
+var Err = {
+    Number: 0, Description: '', Source: '',
+    Clear: function () { this.Number = 0; this.Description = ''; this.Source = ''; },
+    Raise: function (number, source, description) {
+        var e = new Error(description === undefined || description === null ? 'Error ' + number : String(description));
+        e.vbaNumber = number;
+        e.vbaSource = source;
+        throw e;
+    },
+    Caught: function (e) {
+        if (e === null || e === undefined) return;
+        this.Number = e.vbaNumber || 1004;
+        this.Description = e.message !== undefined ? String(e.message) : String(e);
+        this.Source = e.vbaSource || '';
+    }
+};
+var vbObjectError = -2147221504;
+
 // ------------------------------------------------------------------ C# / .NET
 var Console = {
     WriteLine: function (f) { if (arguments.length === 0) { print(''); return; } print(arguments.length > 1 ? __format.apply(null, arguments) : __str(f)); },
@@ -370,12 +389,13 @@ var long = int;
 var double = { Parse: function (s) { var n = parseFloat(String(s).replace(/,/g, '')); if (isNaN(n)) throw new Error('Input string was not in a correct format: ' + s); return n; },
                MaxValue: Number.MAX_VALUE, MinValue: -Number.MAX_VALUE };
 var decimal = double, float = double;
-var string = {
+var string = function (v) { return __str(v); };       // string("") + x (C++)
+(function (members) { for (var k in members) string[k] = members[k]; })({
     IsNullOrEmpty: function (s) { return s === null || s === undefined || String(s) === ''; },
     IsNullOrWhiteSpace: function (s) { return s === null || s === undefined || String(s).trim() === ''; },
     Join: function (sep, arr) { return (__isArray(arr) ? arr : Array.prototype.slice.call(arguments, 1)).map(__str).join(sep); },
     Format: __format, Empty: '', Concat: function () { return __cat.apply(null, arguments); }
-};
+});
 String.IsNullOrEmpty = string.IsNullOrEmpty;
 String.IsNullOrWhiteSpace = string.IsNullOrWhiteSpace;
 String.Join = string.Join;
