@@ -1473,6 +1473,7 @@ Result fromVba(const QString &code, const QStringList &knownNames)
 Result toJavaScript(const QString &code, const QString &language, const QStringList &knownNames)
 {
     if (language == QLatin1String("vba")) return fromVba(code, knownNames);
+    if (language == QLatin1String("r")) return fromR(code, knownNames);
     if (language == QLatin1String("csharp") || language == QLatin1String("java") || language == QLatin1String("cpp"))
         return fromCFamily(code, language, knownNames + (QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth"));
     Result r;
@@ -1482,9 +1483,12 @@ Result toJavaScript(const QString &code, const QString &language, const QStringL
 
 QString prelude()
 {
-    QFile f(QStringLiteral(":/sgab/prelude.js"));
-    if (f.open(QIODevice::ReadOnly)) return QString::fromUtf8(f.readAll());
-    return QString();
+    QString js;
+    foreach (const QString &name, QStringList() << QStringLiteral(":/sgab/prelude.js") << QStringLiteral(":/sgab/rlang.js")) {
+        QFile f(name);
+        if (f.open(QIODevice::ReadOnly)) js += QString::fromUtf8(f.readAll()) + QLatin1Char('\n');
+    }
+    return js;
 }
 
 QString handlerKey(const QString &functionName)

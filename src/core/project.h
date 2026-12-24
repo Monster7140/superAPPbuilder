@@ -35,7 +35,7 @@ struct FormModel {
 
 struct ScriptModule {
     QString name = QStringLiteral("Main");
-    QString language = QStringLiteral("javascript");   // javascript, python, vba, csharp, java, cpp
+    QString language = QStringLiteral("javascript");   // javascript, python, vba, csharp, java, cpp, r
     QString code;
     QJsonObject toJson() const;
     static ScriptModule fromJson(const QJsonObject &o);

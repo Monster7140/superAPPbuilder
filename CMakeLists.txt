@@ -50,7 +50,7 @@ set(CORE_SOURCES
   src/core/widgetfactory.cpp
   src/core/chartwidget.cpp
   src/core/databinder.cpp
-  src/core/transpiler.cpp
+  src/core/transpiler.cpp src/core/rtranslator.cpp
   src/core/scriptapi.cpp
   src/core/scripthost.cpp
   src/core/pythonbridge.cpp

@@ -308,7 +308,7 @@ QString Project::newId()
 
 QStringList Project::languages()
 {
-    return QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp";
+    return QStringList() << "javascript" << "python" << "vba" << "csharp" << "java" << "cpp" << "r";
 }
 
 QString Project::languageLabel(const QString &id)
@@ -319,6 +319,7 @@ QString Project::languageLabel(const QString &id)
     if (id == QLatin1String("csharp")) return QStringLiteral("C#");
     if (id == QLatin1String("java")) return QStringLiteral("Java");
     if (id == QLatin1String("cpp")) return QStringLiteral("C++");
+    if (id == QLatin1String("r")) return QStringLiteral("R");
     return id;
 }
 

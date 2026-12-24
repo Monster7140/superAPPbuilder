@@ -9,7 +9,7 @@ S = $$SGAB_ROOT/src/core
 SOURCES += \
     $$S/zip.cpp $$S/xlsx.cpp $$S/csv.cpp $$S/database.cpp $$S/importer.cpp $$S/analyzer.cpp \
     $$S/project.cpp $$S/widgetregistry.cpp $$S/widgetfactory.cpp $$S/chartwidget.cpp $$S/databinder.cpp \
-    $$S/transpiler.cpp $$S/scriptapi.cpp $$S/scripthost.cpp $$S/pythonbridge.cpp $$S/report.cpp \
+    $$S/transpiler.cpp $$S/rtranslator.cpp $$S/scriptapi.cpp $$S/scripthost.cpp $$S/pythonbridge.cpp $$S/report.cpp \
     $$S/runtime.cpp $$S/payload.cpp $$S/formcode.cpp $$S/extrawidgets.cpp $$S/sheetbuilder.cpp \
     $$S/onefile.cpp $$S/codeconverter.cpp $$S/aiassistant.cpp $$S/aiactions.cpp $$S/aipanel.cpp \
     $$S/appspec.cpp $$S/appdesigner.cpp $$S/theme.cpp $$S/iconset.cpp $$S/modernwidgets.cpp \
