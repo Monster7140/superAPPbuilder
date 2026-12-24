@@ -134,19 +134,19 @@ var __R = RLang;
             });
             return [row].concat(body);
         }
-        if (isObj(x) || (isArr(x) && (x.__list || x.some(function (v) { return !isAtom(v); })))) {
+        if (isObj(x) || (isArr(x) && ((x.__list && !x.__empty) || x.some(function (v) { return !isAtom(v); })))) {
             var ks = isObj(x) ? Object.keys(x) : null, vs = A(x);
             if (!vs.length) return ['list()'];
             for (i = 0; i < vs.length; i++) {
                 var head = (prefix || '') + (ks ? '$' + (/^[A-Za-z.][\w.]*$/.test(ks[i]) ? ks[i] : '`' + ks[i] + '`') : '[[' + (i + 1) + ']]');
                 out.push(head);
-                out = out.concat(isAtom(vs[i]) ? lines([vs[i]]) : lines(vs[i], head));
+                out = out.concat(vs[i] === undefined ? ['NULL'] : isAtom(vs[i]) ? lines([vs[i]]) : lines(vs[i], head));
                 out.push('');
             }
             return out;
         }
         if (isArr(x)) {
-            if (!x.length) return ['character(0)'];
+            if (!x.length) return [x.__empty || 'character(0)'];
             var nm = x.__names, cs = cells(x, !nm || !allNum(x));
             if (nm) {
                 var w = Math.max(maxLen(cs), maxLen(nm)), per = Math.max(1, Math.floor(80 / (w + 1)));
@@ -157,9 +157,11 @@ var __R = RLang;
                 if (x.__table) out.unshift('');
                 return out;
             }
-            var cw = maxLen(cs), lw = String(x.length).length + 2, n = Math.max(1, Math.floor((80 - lw) / (cw + 1))), text = !allNum(x);
+            if (x.__levels) cs = x.map(function (v) { return v === null ? '<NA>' : chr(v); });
+            var cw = maxLen(cs), lw = String(x.length).length + 2, n = Math.max(1, Math.floor((80 - lw) / (cw + 1))), text = !allNum(x) && !x.every(function (v) { return v === null || typeof v === 'boolean'; });
             for (i = 0; i < x.length; i += n)
                 out.push(padL('[' + (i + 1) + ']', lw) + ' ' + cs.slice(i, i + n).map(function (s) { return text ? padR(s, cw) : padL(s, cw); }).join(' '));
+            if (x.__levels) out.push('Levels: ' + x.__levels.join(' '));
             return out;
         }
         if (typeof x === 'function') return ['function'];
@@ -346,7 +348,7 @@ var __R = RLang;
     R.key = R.el;
     // the positions (from 0) an index stands for; -1 = not there
     function positions(n, names, idx) {
-        if (idx === undefined) { var all = []; for (var q = 0; q < n; q++) all.push(q); return all; }
+        if (idx === undefined || idx === null) { var all = []; for (var q = 0; q < n; q++) all.push(q); return all; }
         var ix = A(idx), out = [], i;
         if (!ix.length) return out;
         if (typeof ix[0] === 'boolean' || (ix[0] === null && ix.some(function (v) { return typeof v === 'boolean'; }))) {
@@ -379,6 +381,7 @@ var __R = RLang;
         var pos = positions(x.length, x.__names, idx), out = pos.map(function (p) { return pick(x, p); });
         if (x.__names) setNames(out, pos.map(function (p) { return p >= 0 && p < x.length ? x.__names[p] : '<NA>'; }));
         if (x.__list) return asList(out);
+        if (!out.length && x.length) return empty(out, typeof x[0] === 'number' ? 'numeric' : typeof x[0] === 'boolean' ? 'logical' : 'character');
         if (x.__table) return hide(out, '__table', true);
         return x.__names ? out : oneAtom(out);
     };
@@ -387,7 +390,7 @@ var __R = RLang;
     R.sub2 = function (x, r, c, drop) {                         // x[r, c]
         if (!isArr(x)) { if (isObj(x)) x = [x]; else fail('x[row, column] needs a data frame'); }
         var cols = colsOf(x), at = positions(x.length, null, r), rows = at.map(function (p) { return p >= 0 && p < x.length ? x[p] : null; });
-        if (c === undefined) {
+        if (c === undefined || c === null) {
             var keep = rows.map(function (o) { if (o) return o; var e = newObj(); cols.forEach(function (n) { e[n] = null; }); return e; });
             return keepRows(mkDf(keep, cols), x, at);
         }
@@ -498,7 +501,7 @@ var __R = RLang;
     R.set2 = function (x, r, c, v) {                            // x[r, c] <- v
         if (!isArr(x)) fail('x[row, column] <- needs a data frame');
         var cols = colsOf(x).slice(), rows = x.slice(), rp = positions(rows.length, null, r), names;
-        if (c === undefined) names = cols;
+        if (c === undefined || c === null) names = cols;
         else if (typeof A(c)[0] === 'string') names = A(c);
         else names = positions(cols.length, cols, c).map(function (p) { return cols[p]; });
         var perRow = isObj(v) || isDf(v), vals = perRow ? null : A(v), k = 0;
@@ -529,6 +532,7 @@ var __R = RLang;
         return ns ? setNames(a, ns) : a;
     };
     R.colnames_set = R.names_set;
+    R.rownames_set = function (x) { return isArr(x) ? (function (c) { delete c.__rows; return c; })(copyArr(x)) : x; };   // rownames(rows) <- NULL
 
     // ------------------------------------------------------------------ calling functions by argument name
     // def('paste', '...,sep,collapse', f): f receives the arguments in this order, "..." as one array
@@ -666,13 +670,14 @@ var __R = RLang;
         if (isArr(x) && x.__table) return mkDf(x.map(function (v, i) { var o = newObj(); o.Var1 = x.__names[i]; o.Freq = v; return o; }), ['Var1', 'Freq']);
         return R.call('data_frame', [x], ['x']);
     });
-    function fill(n, v) { var a = []; for (var i = 0; i < (n || 0); i++) a.push(v); return a; }
+    function fill(n, v, type) { var a = []; for (var i = 0; i < (n || 0); i++) a.push(v); return n ? a : empty(a, type); }
+    function empty(a, type) { return a.length || !type ? a : hide(a, '__empty', type + '(0)'); }
     def('vector', 'mode,length', function (mode, n) { return mode === 'list' ? asList(fill(n, undefined)) : fill(n, mode === 'character' ? '' : mode === 'numeric' || mode === 'integer' ? 0 : false); });
-    def('numeric', 'length', function (n) { return fill(n, 0); });
-    def('integer', 'length', function (n) { return fill(n, 0); });
+    def('numeric', 'length', function (n) { return fill(n, 0, 'numeric'); });
+    def('integer', 'length', function (n) { return fill(n, 0, 'integer'); });
     def('character', 'length', function (n) { return fill(n, ''); });
-    def('logical', 'length', function (n) { return fill(n, false); });
-    def('seq_len', 'length.out', function (n) { var a = []; for (var i = 1; i <= num(one(n)); i++) a.push(i); return a; });
+    def('logical', 'length', function (n) { return fill(n, false, 'logical'); });
+    def('seq_len', 'length.out', function (n) { var a = []; for (var i = 1; i <= num(one(n)); i++) a.push(i); return empty(a, 'integer'); });
     def('seq_along', 'along.with', function (x) { return R.seq_len(R.length(x)); });
     def('seq', 'from,to,by,length.out,along.with', function (from, to, by, len, along) {
         if (along !== undefined) return R.seq_along(along);
@@ -741,9 +746,10 @@ var __R = RLang;
     def('rownames', 'x', function (x) { return x.map(function (r, i) { return rowName(x, i); }); });
     def('setNames', 'object,nm', function (x, n) { return R.names_set(x, n); });
     def('unname', 'obj', function (x) { return isDf(x) ? x : A(x).slice(); });
-    def('levels', 'x', function (x) { return R.sort(R.unique(x)); });
+    def('levels', 'x', function (x) { return x && x.__levels ? x.__levels.slice() : R.sort(R.unique(x)); });
     def('factor', 'x,levels,labels', function (x, levels, labels) {
-        return map1(x, function (v) { if (isNA(v)) return null; if (levels === undefined) return chr(v); var i = A(levels).map(function (l) { return chr(l); }).indexOf(chr(v)); return i < 0 ? null : chr(labels === undefined ? v : A(labels)[i]); });
+        var from = (levels === undefined ? R.sort(R.unique(x)) : A(levels)).map(function (l) { return chr(l); }), to = labels === undefined ? from : A(labels).map(function (l) { return chr(l); });
+        return hide(A(x).map(function (v) { var i = isNA(v) ? -1 : from.indexOf(chr(v)); return i < 0 ? null : to[i]; }), '__levels', to.filter(function (l, i) { return to.indexOf(l) === i; }));
     });
     def('as.factor', 'x', function (x) { return R.factor(x); });
 
@@ -775,7 +781,7 @@ var __R = RLang;
     function parseNum(v) { var n = toNum(v); if (n === null && v !== null) signal('NAs introduced by coercion'); return n; }
     def('as.numeric', 'x', function (x) { return x === undefined ? [] : map1(x, parseNum); });
     def('as.double', 'x', function (x) { return R.as_numeric(x); });
-    def('as.integer', 'x', function (x) { return x === undefined ? [] : map1(x, function (v) { v = parseNum(v); return isNA(v) ? null : __int(v); }); });
+    def('as.integer', 'x', function (x) { return x === undefined ? [] : x && x.__levels ? x.map(function (v) { return v === null ? null : x.__levels.indexOf(v) + 1; }) : map1(x, function (v) { v = parseNum(v); return isNA(v) ? null : __int(v); }); });
     def('as.logical', 'x', function (x) {
         return map1(x, function (v) { return typeof v === 'string' ? (/^(TRUE|true|T|True)$/.test(v) ? true : /^(FALSE|false|F|False)$/.test(v) ? false : null) : logic(v); });
     });
@@ -793,6 +799,8 @@ var __R = RLang;
         if (x && x.__class) return x.__class;
         if (x instanceof Error) return x.__warning ? 'simpleWarning' : 'simpleError';
         if (isDf(x)) return 'data.frame';
+        if (isArr(x) && x.__levels) return 'factor';
+        if (isArr(x) && x.__list) return 'list';
         if (hasDate(x)) return A(x)[0].__date ? 'Date' : 'POSIXct';
         if (typeof x === 'function') return 'function';
         if (R.is_list(x)) return 'list';
@@ -956,6 +964,7 @@ var __R = RLang;
         return out;
     });
     def('rev', 'x', function (x) {
+        if (x === undefined) return undefined;
         if (isObj(x)) { var o = newObj(); Object.keys(x).reverse().forEach(function (k) { o[k] = x[k]; }); return o; }
         var a = isAtom(x) ? A(x) : copyArr(A(x));
         a = copyArr(a); a.reverse();
@@ -964,7 +973,7 @@ var __R = RLang;
     });
     function keyOf(v) { return isAtom(v) ? typeof v + ':' + chr(v) : JSON.stringify(v); }
     def('duplicated', 'x', function (x) { var seen = {}; return A(x).map(function (v) { var k = '$' + keyOf(v), d = seen[k] === true; seen[k] = true; return d; }); });
-    def('unique', 'x', function (x) { var d = R.duplicated(x), out = A(x).filter(function (v, i) { return !d[i]; }); return isDf(x) ? mkDf(out, colsOf(x)) : out; });
+    def('unique', 'x', function (x) { var d = R.duplicated(x), out = A(x).filter(function (v, i) { return !d[i]; }); return isDf(x) ? keepRows(mkDf(out, colsOf(x)), x, R.which(d.map(function (v) { return !v; })).map(function (i) { return i - 1; })) : out; });
     def('which', 'x', function (x) {
         var out = [], nm = namesOf(x), n = [];
         A(x).forEach(function (v, i) { if (v === true) { out.push(i + 1); if (nm) n.push(nm[i]); } });
@@ -1002,6 +1011,20 @@ var __R = RLang;
         return a[0];
     });
     def('is.element', 'el,table', function (a, b) { return R.isin(a, b); });
+    def('rank', 'x', function (x) {      // equal values share the mean of their places
+        var a = A(x), o = orderOf([a], [false]), out = [];
+        for (var i = 0; i < o.length;) {
+            var j = i;
+            while (j + 1 < o.length && cmpVal(a[o[j + 1]], a[o[i]]) === 0) j++;
+            for (var k = i; k <= j; k++) out[o[k]] = (i + j) / 2 + 1;
+            i = j + 1;
+        }
+        return out;
+    });
+    def('findInterval', 'x,vec', function (x, v) { var b = A(v); return map1(x, function (e) { return b.filter(function (l) { return l <= e; }).length; }); });
+    def('bitwAnd', 'a,b', function (a, b) { return zip(a, b, function (x, y) { return x & y; }); });
+    def('bitwOr', 'a,b', function (a, b) { return zip(a, b, function (x, y) { return x | y; }); });
+    def('bitwXor', 'a,b', function (a, b) { return zip(a, b, function (x, y) { return x ^ y; }); });
     def('union', 'x,y', function (x, y) { return R.unique(R.c(R.unname(x), R.unname(y))); });
     def('intersect', 'x,y', function (x, y) { return R.unique(x).filter(function (v) { return R.isin(v, y); }); });
     def('setdiff', 'x,y', function (x, y) { return R.unique(x).filter(function (v) { return !R.isin(v, y); }); });
@@ -1015,16 +1038,18 @@ var __R = RLang;
     });
     def('complete.cases', 'x', function (x) { return x.map(function (r) { return Object.keys(r).every(function (k) { return !isNA(r[k]); }); }); });
     def('cut', 'x,breaks,labels,right,include.lowest', function (x, br, labels, right, low) {
-        var b = sorted(A(br)), r = right !== false;
-        return map1(x, function (v) {
+        var b = sorted(A(br)), r = right !== false, names = [];
+        for (var q = 0; q + 1 < b.length; q++) names.push(labels === undefined ? (r ? '(' : '[') + numText(b[q], 3) + ',' + numText(b[q + 1], 3) + (r ? ']' : ')') : labels === false ? q + 1 : chr(A(labels)[q]));
+        var out = A(x).map(function (v) {
             if (isNA(v)) return null;
             for (var i = 0; i + 1 < b.length; i++) {
                 var inside = r ? v > b[i] && v <= b[i + 1] : v >= b[i] && v < b[i + 1];
                 if (!inside && R_true(low) && (r ? i === 0 && v === b[0] : i + 2 === b.length && v === b[i + 1])) inside = true;
-                if (inside) return labels === undefined ? (r ? '(' : '[') + numText(b[i], 3) + ',' + numText(b[i + 1], 3) + (r ? ']' : ')') : labels === false ? i + 1 : A(labels)[i];
+                if (inside) return names[i];
             }
             return null;
         });
+        return labels === false ? one(out) : hide(out, '__levels', names);
     });
 
     // ------------------------------------------------------------------ functions over lists and groups
@@ -1168,7 +1193,7 @@ var __R = RLang;
     function textMap(name, f) { def(name, 'x', function (x) { return x === undefined ? [] : map1(x, function (v) { return v === null ? null : f(chr(v)); }); }); }
     textMap('toupper', function (s) { return s.toUpperCase(); });
     textMap('tolower', function (s) { return s.toLowerCase(); });
-    def('nchar', 'x', function (x) { return x === undefined ? [] : map1(x, function (v) { return v === null ? 2 : chr(v).length; }); });
+    def('nchar', 'x,type', function (x) { return x === undefined ? [] : map1(x, function (v) { return v === null ? 2 : chr(v).length; }); });
     def('trimws', 'x,which', function (x, w) { return map1(x, function (v) { if (v === null) return null; v = chr(v); if (w !== 'right') v = v.replace(/^[ \t\r\n]+/, ''); if (w !== 'left') v = v.replace(/[ \t\r\n]+$/, ''); return v; }); });
     function joinAll(d, sep, collapse) {
         var ls = d.filter(function (v) { return v !== undefined && !(isArr(v) && v.length === 0); }).map(function (v) { return A(v); }), n = 0, out = [];
@@ -1217,6 +1242,9 @@ var __R = RLang;
     });
     def('startsWith', 'x,prefix', function (x, p) { return zip(x, p, function (v, q) { return v === null ? null : chr(v).substring(0, q.length) === q; }); });
     def('endsWith', 'x,suffix', function (x, p) { return zip(x, p, function (v, q) { v = chr(v); return v.length >= q.length && v.substring(v.length - q.length) === q; }); });
+    def('strrep', 'x,times', function (x, n) { return zip(x, n, function (v, k) { var s = ''; for (var i = 0; i < k; i++) s += chr(v); return s; }); });
+    def('utf8ToInt', 'x', function (x) { return one(chr(one(x)).split('').map(function (c) { return c.charCodeAt(0); })); });
+    def('intToUtf8', 'x', function (x) { return A(x).map(function (c) { return String.fromCharCode(c); }).join(''); });
     def('strtoi', 'x,base', function (x, b) { return map1(x, function (v) { var n = parseInt(v, b || 10); return isNaN(n) ? null : n; }); });
     def('chartr', 'old,new,x', function (o, n, x) { return map1(x, function (v) { return chr(v).split('').map(function (c) { var i = o.indexOf(c); return i < 0 ? c : n.charAt(i); }).join(''); }); });
     def('sprintf', 'fmt,...', function (fmt, d) {
@@ -1272,6 +1300,8 @@ var __R = RLang;
             case 'u': return String(d.getDay() || 7);
             case 'w': return String(d.getDay());
             case 'V': return __pad2(isoWeek(d));
+            case 'U': return __pad2(Math.floor((yday(d) + 7 - d.getDay()) / 7));
+            case 'W': return __pad2(Math.floor((yday(d) + 7 - (d.getDay() + 6) % 7) / 7));
             case 'F': return strftime(d, '%Y-%m-%d');
             case 'T': return strftime(d, '%H:%M:%S');
             case 'D': return strftime(d, '%m/%d/%y');
@@ -1310,6 +1340,7 @@ var __R = RLang;
             if (typeof v !== 'string') s = group(s, mark);
             if (/\+/.test(flag) && v >= 0) s = '+' + s;
             w = w || 0;
+            if (w < 0) return padR(s, -w);
             if (/-/.test(flag)) return padR(s, w);
             if (/0/.test(flag)) { var neg = s.charAt(0) === '-'; if (neg) s = s.substring(1); while (s.length < w - (neg ? 1 : 0)) s = '0' + s; return neg ? '-' + s : s; }
             return padL(s, w);
@@ -1400,10 +1431,12 @@ var __R = RLang;
     R.month_name = MONTHS;
     R.month_abb = MONTHS.map(function (m) { return m.substring(0, 3); });
 
-    // values as other languages see them: JavaScript's "a || b", and a list element whose key can
-    // be a position (from 0) or a name
+    // JavaScript's view of values, used by code that was converted to R: "a || b", conditions that
+    // are not TRUE or FALSE, and elements, sizes and members of values that can be a text or a list.
     this.orElse = function (a, b) { return a ? a : b; };
-    this.truthy = function (a) { return !!a && a !== ''; };
-    this.itemAt = function (x, k) { return x === null || x === undefined ? undefined : x[k]; };
+    this.truthy = function (a) { return !!a; };
+    this.itemAt = function (x, k) { return x === null || x === undefined ? undefined : x[k]; };            // a position from 0, or a name
     this.withItem = function (x, k, v) { if (x === null || x === undefined) x = typeof k === 'number' ? [] : new __Map(); x[k] = v; return x; };
+    this.sizeOf = function (x) { return x === null || x === undefined ? 0 : typeof x === 'string' ? x.length : R.length(x); };
+    this.holds = function (x, v) { return x !== null && x !== undefined && (typeof x === 'string' ? x.indexOf(v) >= 0 : isObj(x) ? hop.call(x, v) : A(x).indexOf(v) >= 0); };
 }).call(this, RLang);

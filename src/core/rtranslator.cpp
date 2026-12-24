@@ -46,7 +46,7 @@ const char *const kBuiltins[] = {
     "is.null(x):B", "is.numeric(x):B", "is.vector(x):B", "isFALSE(x):B", "isTRUE(x):B", "lapply(X,FUN,...):O", "length(x):N", "levels(x):V", "list(...):O",
     "log(x,base):n", "log10(x):n", "log1p(x):n", "log2(x):n", "logical(length):V", "mapply(FUN,...):V", "match(x,table)", "match.arg(arg,choices)",
     "max(...,na.rm):n", "mean(x,na.rm)", "median(x,na.rm)", "merge(x,y,by,all.x,all):O", "message(...)", "min(...,na.rm):n", "modifyList(x,val):O",
-    "months(x,abbreviate)", "na.omit(object)", "names(x):V", "nchar(x):n", "ncol(x):N", "nlevels(x):N", "nrow(x):N", "numeric(length):V",
+    "months(x,abbreviate)", "na.omit(object)", "names(x):V", "nchar(x,type):n", "ncol(x):N", "nlevels(x):N", "nrow(x):N", "numeric(length):V",
     "order(...,decreasing):V", "paste(...,sep,collapse):s", "paste0(...,collapse):s", "pmax(...,na.rm)", "pmin(...,na.rm)", "prettyNum(x,big.mark):s",
     "print(x,digits)", "prod(...,na.rm):n", "prop.table(x):V", "proportions(x):V", "quantile(x,probs,na.rm,names)", "range(...,na.rm):V", "rbind(...):O",
     "regexpr(pattern,text,ignore.case,fixed,perl)", "regmatches(x,m)", "rep(x,times,each,length.out):V", "rep_len(x,length.out):V", "rev(x):V",
@@ -55,10 +55,10 @@ const char *const kBuiltins[] = {
     "seq_along(along.with):V", "seq_len(length.out):V", "set.seed(seed)", "setNames(object,nm)", "setdiff(x,y):V", "shQuote(string):s", "sign(x):n",
     "signif(x,digits):n", "sin(x):n", "sort(x,decreasing):V", "split(x,f):O", "sprintf(fmt,...):s", "sqrt(x):n", "startsWith(x,prefix):b", "stop(...,call.)",
     "stopifnot(...)", "strftime(x,format)", "strptime(x,format)", "strsplit(x,split,fixed,perl):O", "strtoi(x,base)",
-    "sub(pattern,replacement,x,ignore.case,fixed,perl):s", "substr(x,start,stop):s", "substring(text,first,last):s", "sum(...,na.rm):n",
+    "sub(pattern,replacement,x,ignore.case,fixed,perl):s", "substr(x,start,stop):s", "substring(text,first,last):s", "strrep(x,times):s", "sum(...,na.rm):n",
     "summary(object)", "suppressMessages(expr)", "suppressWarnings(expr)", "table(x):V", "tail(x,n)", "tan(x):n", "tapply(X,INDEX,FUN,...):V",
     "toString(x,collapse):S", "tolower(x):s", "toupper(x):s", "trimws(x,which):s", "trunc(x):n", "union(x,y):V", "unique(x):V", "unlist(x,use.names):V",
-    "unname(obj)", "vapply(X,FUN,FUN.VALUE,...,USE.NAMES):V", "var(x,na.rm)", "vector(mode,length):V", "warning(...,call.)", "weekdays(x,abbreviate)",
+    "unname(obj)", "utf8ToInt(x)", "intToUtf8(x):S", "rank(x):V", "findInterval(x,vec)", "bitwAnd(a,b):n", "bitwOr(a,b):n", "bitwXor(a,b):n", "vapply(X,FUN,FUN.VALUE,...,USE.NAMES):V", "var(x,na.rm)", "vector(mode,length):V", "warning(...,call.)", "weekdays(x,abbreviate)",
     "which(x):V", "which.max(x)", "which.min(x)", "writeLines(text,sep)", "xor(x,y):b"
 };
 
@@ -122,7 +122,7 @@ const QSet<QString> &apiObjects()
 // objects of the runtime that R code can use as well: Worksheets("Sales")$Cells(2, 1)$Value
 const QSet<QString> &runtimeObjects()
 {
-    static const QSet<QString> set = QSet<QString>() << "ActiveSheet" << "ThisWorkbook" << "ActiveWorkbook" << "Application" << "WorksheetFunction" << "Math" << "JSON";
+    static const QSet<QString> set = QSet<QString>() << "ActiveSheet" << "ThisWorkbook" << "ActiveWorkbook" << "Application" << "WorksheetFunction" << "Math" << "JSON" << "RLang";
     return set;
 }
 
@@ -736,7 +736,7 @@ const QSet<QString> &reservedJs()
         << "var" << "new" << "this" << "delete" << "typeof" << "instanceof" << "void" << "with" << "case" << "catch" << "class" << "const" << "continue" << "debugger"
         << "default" << "do" << "enum" << "export" << "extends" << "finally" << "import" << "let" << "static" << "super" << "switch" << "throw" << "try" << "yield"
         << "return" << "true" << "false" << "null" << "undefined" << "arguments" << "eval" << "implements" << "interface" << "package" << "private" << "protected"
-        << "public" << "else" << "for" << "function" << "if" << "in" << "while" << "break" << "int" << "RLang";
+        << "public" << "else" << "for" << "function" << "if" << "in" << "while" << "break" << "int";
     return set;
 }
 
@@ -928,6 +928,17 @@ private:
         if (n->t == nFor) out->insert(n->s);
         foreach (const Node *c, n->k) assigned(c, out);
     }
+    // in the catch block "x <<- 1" is the same as "x <- 1" when x is a variable of the function
+    static void ownWrites(Node *n, const QSet<QString> &around)
+    {
+        if (!n || n->t == nFunc) return;
+        if (n->t == nSuperAssign) {
+            const Node *t = n->k.at(0);
+            while (t && t->t != nId && t->t != nStr) t = t->k.isEmpty() ? 0 : t->t == nCall && t->k.size() > 1 ? t->k.at(1) : t->k.at(0);
+            if (t && around.contains(t->s)) n->t = nAssign;
+        }
+        foreach (Node *c, n->k) ownWrites(c, around);
+    }
     Var *declare(Scope *s, const QString &name)
     {
         Var *v = s->vars.value(name);
@@ -1045,6 +1056,7 @@ private:
                     bool own = !containsReturn(h->k.at(0)) && (h->names.isEmpty() || (!around.contains(h->names.at(0)) && !find(s, h->names.at(0)))) && inside.isEmpty();
                     if (!own) { collect(h, s, cond + 1); continue; }
                     m_inlined.insert(h);
+                    ownWrites(h->k.at(0), around);
                     if (!h->names.isEmpty()) {
                         m_catchNames << qMakePair(h->names.at(0), s);
                         s->firstUse.insert(h->names.at(0), 2);
@@ -1636,7 +1648,7 @@ private:
         Node *i = args.at(0);
         const Kind k = kind(i);
         if (n->t == nIndex2) return Code(QStringLiteral("__R.%1(%2, %3)").arg(k == kNumber ? QStringLiteral("at") : k == kText ? QStringLiteral("key") : QStringLiteral("el"), base, ex(i)));
-        if (!isNegative(i) && (k == kNumber || (k == kUnknown && bare(i)->t == nId && !m_nse))) return Code(QStringLiteral("__R.at1(%1, %2)").arg(base, ex(i)));
+        if (!isNegative(i) && k == kNumber) return Code(QStringLiteral("__R.at1(%1, %2)").arg(base, ex(i)));
         return Code(QStringLiteral("RLang.sub1(%1, %2)").arg(base, ex(i)));
     }
 
@@ -1718,7 +1730,9 @@ private:
             if (usesDots(n)) return Code(QStringLiteral("__R.spread(%1, [%2], [%3])").arg(quoteJs(js), argList(vals), nameList(n)));
             QList<Node *> placed;
             if (!named && b.dots < 0 && vals.size() > b.formals.size()) throw RError(n->line, QStringLiteral("too many arguments for %1(%2)").arg(name, b.formals.join(QStringLiteral(", "))));
-            if (!named || reorder(b.formals, b.dots, n->names, vals, &placed, n->line, name)) return Code(QStringLiteral("RLang.%1(%2)").arg(js, argList(named ? placed : vals)));
+            // round(x, digits = 2) is round(x, 2); names stay where an argument in between is missing
+            const bool inOrder = !named || (reorder(b.formals, b.dots, n->names, vals, &placed, n->line, name) && !placed.contains(0));
+            if (inOrder) return Code(QStringLiteral("RLang.%1(%2)").arg(js, argList(named ? placed : vals)));
             return Code(QStringLiteral("RLang.call(%1, [%2], [%3])").arg(quoteJs(js), argList(vals), nameList(n)));
         }
         const QString js = v ? v->js : plainName(name);
@@ -1782,7 +1796,7 @@ private:
             return Code();
         }
         if (name == QLatin1String("list")) {
-            if (vals.isEmpty()) return Code(QStringLiteral("[]"));
+            if (vals.isEmpty()) return Code(QStringLiteral("RLang.list()"));
             if (n->names.contains(QString()) || usesDots(n)) return Code();
             QStringList out;
             for (int i = 0; i < vals.size(); ++i) out << mark(vals.at(i) ? vals.at(i)->line : n->line) + quoteJs(n->names.at(i)) + QStringLiteral(", ") + (vals.at(i) ? ex(vals.at(i)) : QStringLiteral("undefined"));
@@ -1976,6 +1990,18 @@ private:
             else r->step = QStringLiteral("__R.dir(%1, %2)").arg(r->from, r->to);
             return true;
         }
+        // seq_len(n) - 1: from 0, the loops of the other languages
+        if (seq->t == nInfix && seq->s == QLatin1String("-") && bare(seq->k.at(1))->t == nNum && bare(seq->k.at(1))->s == QLatin1String("1") &&
+            (isCallOf(bare(seq->k.at(0)), "seq_len") || isCallOf(bare(seq->k.at(0)), "seq_along"))) {
+            Range in;
+            if (!counting(seq->k.at(0), s, &in)) return false;
+            if (!write) return true;
+            static const QRegularExpression simple(QStringLiteral("^[\\w.$]+(\\([^()]*\\))?$"));
+            r->from = QStringLiteral("0");
+            r->to = (simple.match(in.to).hasMatch() ? in.to : '(' + in.to + ')') + QStringLiteral(" - 1");
+            r->step = one;
+            return true;
+        }
         if (seq->t != nCall || seq->k.at(0)->t != nId) return false;
         const QString f = seq->k.at(0)->s;
         if (find(s, f) && find(s, f)->functions) return false;
@@ -2151,6 +2177,7 @@ private:
         if (t->t == nParen) return assignInto(t->k.at(0), v, super, line);
         if (t->t == nCall) {
             const QString f = callName(t);
+            if (f == QLatin1String("rownames") || f == QLatin1String("row.names")) return assignInto(t->k.at(1), QStringLiteral("RLang.rownames_set(%1)").arg(read(t->k.at(1), super)), super, line);
             if (f != QLatin1String("names") && f != QLatin1String("colnames") && f != QLatin1String("levels"))
                 throw RError(line, QStringLiteral("this cannot be on the left side of an assignment (%1)").arg(f.isEmpty() ? QStringLiteral("a function call") : f + QStringLiteral("()")));
             return assignInto(t->k.at(1), QStringLiteral("RLang.names_set(%1, %2)").arg(read(t->k.at(1), super), v), super, line);
@@ -2168,7 +2195,7 @@ private:
         const Kind k = kind(i);
         QString f = t->t == nIndex2 ? (k == kNumber ? QStringLiteral("__R.setn") : k == kText ? QStringLiteral("__R.setk") : QStringLiteral("__R.setel"))
                                     : (k == kNumber && !isNegative(i) ? QStringLiteral("__R.setn1") : k == kText ? QStringLiteral("__R.setk1")
-                                       : k == kUnknown && bare(i)->t == nId ? QStringLiteral("__R.setel1") : QStringLiteral("RLang.seti"));
+                                       : QStringLiteral("RLang.seti"));
         return assignInto(base, QStringLiteral("%1(%2, %3, %4)").arg(f, x, ex(i), v), super, line);
     }
     QString setCell(const QString &x, Node *r, Node *c, const QString &v)

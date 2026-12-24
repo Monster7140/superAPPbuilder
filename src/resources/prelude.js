@@ -18,6 +18,7 @@ function __str(a) {
     if (a === null || a === undefined) return '';
     if (a instanceof Date) return __fmtDate(a);
     if (typeof a === 'object') {
+        if (a instanceof Error) return String(a.message);
         if (a.__items) return '[' + a.__items.map(__str).join(', ') + ']';
         try { return JSON.stringify(a); } catch (e) { return String(a); }
     }
@@ -334,6 +335,11 @@ Object.defineProperty(Number.prototype, 'toLocaleString', { value: function () {
 Object.defineProperty(Number.prototype, 'ToString', { value: function (spec) { return __numfmt(Number(this), spec); }, enumerable: false });
 Object.defineProperty(Boolean.prototype, 'ToString', { value: function () { return this ? 'True' : 'False'; }, enumerable: false });
 if (!Date.now) Date.now = function () { return new Date().getTime(); };
+
+// The text of an error: ex.Message (C#), ex.getMessage() (Java), e.what() (C++)
+Object.defineProperty(Error.prototype, 'Message', { get: function () { return String(this.message); }, enumerable: false, configurable: true });
+Object.defineProperty(Error.prototype, 'getMessage', { value: function () { return String(this.message); }, enumerable: false, writable: true });
+Object.defineProperty(Error.prototype, 'what', { value: function () { return String(this.message); }, enumerable: false, writable: true });
 
 // ------------------------------------------------------------------ C# / .NET
 var Console = {
