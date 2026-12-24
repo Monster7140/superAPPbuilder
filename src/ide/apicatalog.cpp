@@ -37,6 +37,7 @@ const Doc kDocs[] = {
     { "app.today", "date", "Today's date." },
     { "app.appDir", "path", "Folder of the app's executable." },
     { "app.dataDir", "path", "Folder where the app keeps its data." },
+    { "app.tempDir", "text", "Folder for files that are needed for a moment only." },
     { "app.name", "text", "Name of the app." },
     { "app.processEvents", "", "Lets the window repaint during a long loop." },
     { "app.createWidget", "widget", "Creates a widget at run time: type, name, x, y, width, height, {properties}, form." },
@@ -154,6 +155,12 @@ const Doc kDocs[] = {
     { "auth.hasFace", "bool", "True when the user (empty = the signed-in one) set up face sign-in on this PC." },
     { "auth.hasFingerprint", "bool", "True when the user (empty = the signed-in one) set up fingerprint sign-in on this PC." },
     { "auth.lastError", "text", "Why the last call failed." },
+    // qr
+    { "qr.read", "text", "Text of the QR code in a picture file, black and white or coloured; '' when there is none." },
+    { "qr.readAll", "list", "Texts of all QR codes in a picture file." },
+    { "qr.scan", "text", "Opens a window that scans a QR code with the webcam or from a picture; '' when cancelled." },
+    { "qr.save", "bool", "Saves a text as a QR code (.png, .jpg, .pdf): text, path, 'blackWhite' / 'color' / 'layers' or {colorMode, codeColor, codeColor2, eyeColor, backColor, shape, logo, level, size}." },
+    { "qr.lastError", "text", "Why the last call failed." },
     // widgets
     { "widget.name", "text", "Name of the widget." },
     { "widget.type", "text", "Widget type, e.g. Button or DataGrid." },
@@ -220,7 +227,7 @@ const Doc kDocs[] = {
     { "widget.formula", "text", "Formula of a cell, e.g. formula('B3') is '=SUM(B1:B2)'." },
     { "widget.shiftFormula", "text", "The formula as it reads after copying it some rows down and columns right, e.g. shiftFormula('A1*2', 1, 0) is 'A2*2'." },
     { "widget.setFormat", "", "Format of cells, e.g. setFormat('B2:B9', '#,##0.00') or setFormat('A1:C1', {bold: true, background: '#FFF2B3'})." },
-    { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab)." },
+    { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab), or reads a picture in a QR Scanner." },
     { "widget.sheets", "list", "Sheet names of a spreadsheet." },
     { "widget.currentSheet", "text", "Name of the sheet that is shown." },
     { "widget.selectSheet", "", "Shows a sheet by name or index." },
@@ -230,13 +237,13 @@ const Doc kDocs[] = {
     { "widget.columnCount", "number", "Number of columns of a sheet." },
     { "widget.sheetRows", "list", "All rows of a sheet." },
     { "widget.addSheet", "", "Adds a sheet, optionally with rows." },
-    { "widget.save", "bool", "Saves the spreadsheet as .xlsx." },
+    { "widget.save", "bool", "Saves the spreadsheet as .xlsx, or a QR Code as .png, .jpg or .pdf." },
     { "widget.toTable", "table", "Copies a sheet into a database table." },
     { "widget.files", "list", "Files loaded into the spreadsheet." },
     { "widget.setData", "", "Sets chart data: rows like [['Label', value], ...] or db.rows(...)." },
     { "widget.setChartType", "", "bar, line, pie, area, scatter, ..." },
-    { "widget.start", "", "Starts a timer (interval in ms)." },
-    { "widget.stop", "", "Stops a timer." },
+    { "widget.start", "", "Starts a timer (interval in ms) or the camera of a QR Scanner." },
+    { "widget.stop", "", "Stops a timer or the camera of a QR Scanner." },
     { "widget.setStyle", "", "Sets a Qt style sheet." },
     { "widget.setColor", "", "Sets the text color." },
     { "widget.setBackground", "", "Sets the background color." },
@@ -266,6 +273,7 @@ const QMetaObject *metaOf(const QString &object)
     if (object == QLatin1String("analysis")) return &AnalysisApi::staticMetaObject;
     if (object == QLatin1String("report")) return &ReportApi::staticMetaObject;
     if (object == QLatin1String("auth")) return &AuthApi::staticMetaObject;
+    if (object == QLatin1String("qr")) return &QrApi::staticMetaObject;
     if (object == QLatin1String("widget")) return &WidgetProxy::staticMetaObject;
     return 0;
 }
@@ -358,7 +366,9 @@ bool typeUses(const WidgetType *t, const QString &id, const QString &group)
     if (group == QLatin1String("cells")) return id == QLatin1String("DataGrid") || id == QLatin1String("TableManager") || id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("sheet")) return id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("chart")) return id == QLatin1String("Chart") || id.contains(QLatin1String("Spark"));
-    if (group == QLatin1String("timer")) return id == QLatin1String("Timer");
+    if (group == QLatin1String("timer")) return id == QLatin1String("Timer") || id == QLatin1String("QrScanner");
+    if (group == QLatin1String("load")) return id == QLatin1String("Spreadsheet") || id == QLatin1String("QrScanner");
+    if (group == QLatin1String("save")) return id == QLatin1String("Spreadsheet") || id == QLatin1String("QrCode");
     if (group == QLatin1String("modern"))
         return t->prop(QStringLiteral("subtitle")) || t->prop(QStringLiteral("accent")) || t->prop(QStringLiteral("variant"))
                || t->prop(QStringLiteral("icon")) || t->prop(QStringLiteral("running"));
@@ -373,17 +383,19 @@ QString groupOf(const QString &member)
         const char *list[] = { "items", "currentIndex", "currentText", "addItem", "setItems", "count", 0 };
         const char *grid[] = { "selectedRow", "selectedIndex", "rows", "setTable", "setFilter", "next", "previous", 0 };
         const char *query[] = { "setQuery", 0 };
-        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "shiftFormula", "rowCount", "columnCount",
-                                "sheetRows", "addSheet", "save", "toTable", "files", 0 };
+        const char *sheet[] = { "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "shiftFormula", "rowCount", "columnCount",
+                                "sheetRows", "addSheet", "toTable", "files", 0 };
         const char *cells[] = { "cell", "setCell", 0 };
         const char *datagrid[] = { "selectedRows", "sortBy", "filterColumn", "clearFilters", "column", "setColumn", "highlight", "total", "addRow",
                                    "deleteSelected", "undo", "redo", "find", "replaceAll", "exportTo", 0 };
         const char *chart[] = { "setData", "setChartType", 0 };
         const char *timer[] = { "start", "stop", 0 };
         const char *modern[] = { "subtitle", "accent", "variant", "icon", "current", "selected", "running", 0 };
+        const char *load[] = { "load", 0 };
+        const char *save[] = { "save", 0 };
         const char *click[] = { "click", 0 };
         struct { const char *name; const char **m; } groups[] = { { "list", list }, { "grid", grid }, { "query", query }, { "sheet", sheet }, { "cells", cells }, { "datagrid", datagrid },
-                                                                 { "chart", chart }, { "timer", timer }, { "modern", modern }, { "click", click } };
+                                                                 { "chart", chart }, { "timer", timer }, { "modern", modern }, { "click", click }, { "load", load }, { "save", save } };
         for (unsigned i = 0; i < sizeof(groups) / sizeof(groups[0]); ++i)
             for (const char **m = groups[i].m; *m; ++m) g.insert(QString::fromLatin1(*m).toLower(), QString::fromLatin1(groups[i].name));
     }
@@ -405,7 +417,7 @@ Member fn(const char *name, const char *sig, const char *ret, const char *doc)
 
 QStringList objects()
 {
-    return QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth";
+    return QStringList() << "app" << "db" << "excel" << "analysis" << "report" << "auth" << "qr";
 }
 
 QString objectDoc(const QString &object)
@@ -417,6 +429,7 @@ QString objectDoc(const QString &object)
     if (o == QLatin1String("analysis")) return QStringLiteral("Statistics, insights and recommendations about a table.");
     if (o == QLatin1String("report")) return QStringLiteral("Build a report with titles, KPIs, tables and charts; show, print or save it.");
     if (o == QLatin1String("auth")) return QStringLiteral("Sign-in and user accounts of the running app.");
+    if (o == QLatin1String("qr")) return QStringLiteral("QR codes: read pictures, scan with the webcam, save codes in black and white or colour.");
     return QString();
 }
 

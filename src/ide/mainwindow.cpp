@@ -1138,12 +1138,13 @@ void MainWindow::onWidgetPropertyChanged(const QString &key, const QVariant &val
         // keep the default caption in sync when it was the old name
         if (it->props.value(QStringLiteral("text")).toString() == old) it->props.insert(QStringLiteral("text"), n);
         it->name = n;
-        // widgets referring to the old name (search box target grid)
+        // widgets referring to the old name (search box target grid, QR scanner target)
         foreach (const FormModel &f, m_project.forms) Q_UNUSED(f);
         for (int fi = 0; fi < m_project.forms.size(); ++fi)
             for (int wi = 0; wi < m_project.forms[fi].widgets.size(); ++wi) {
                 WidgetItem &w = m_project.forms[fi].widgets[wi];
                 if (w.props.value(QStringLiteral("targetGrid")).toString() == old) w.props.insert(QStringLiteral("targetGrid"), n);
+                if (w.props.value(QStringLiteral("target")).toString() == old) w.props.insert(QStringLiteral("target"), n);
             }
         renameInCode(old, n);
         c->refreshItem(it->id);

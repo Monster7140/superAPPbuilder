@@ -115,7 +115,7 @@ QString prefixFor(const QString &type)
         {"FilePicker", "file"}, {"Hyperlink", "link"}, {"AiAssistant", "aiAssistant"},
         {"Tags", "tags"}, {"Badge", "badge"}, {"Avatar", "av"}, {"Icon", "ico"}, {"Alert", "alert"}, {"ProgressRing", "ring"},
         {"Spinner", "busy"}, {"Timeline", "tl"}, {"Card", "card"}, {"AppBar", "bar"}, {"TabBar", "tab"}, {"Steps", "steps"},
-        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"},
+        {"Breadcrumb", "crumb"}, {"Accordion", "acc"}, {"Rating", "rate"}, {"ColorPicker", "clr"}, {"CardList", "list"}, {"QrCode", "qrc"}, {"QrScanner", "scan"},
         {"LoginPanel", "loginPanel"}, {"UserManager", "userManager"}, {"UserMenu", "userMenu"}, {0, 0}};
     for (int i = 0; p[i][0]; ++i) if (type == QLatin1String(p[i][0])) return QLatin1String(p[i][1]);
     return QStringLiteral("w");
@@ -543,7 +543,7 @@ Compiled Compiler::run()
         m_names.use(f.name);
         foreach (const WidgetItem &w, f.widgets) m_names.use(w.name);
     }
-    static const char *reserved[] = {"app", "db", "excel", "analysis", "report", "print", "Math", "String", "Number", "Date", "Array", "Object",
+    static const char *reserved[] = {"app", "db", "excel", "analysis", "report", "auth", "qr", "print", "Math", "String", "Number", "Date", "Array", "Object",
                                      "JSON", "function", "var", "new", "this", "true", "false", "null", "undefined", "MsgBox", "Worksheets", "Range",
                                      "Cells", "ActiveSheet", "Application", "Console", "System", 0};
     for (int i = 0; reserved[i]; ++i) m_names.use(QLatin1String(reserved[i]));
@@ -1652,6 +1652,9 @@ QString widgetTypeFor(const QString &typed)
         {"tag", "Tags"}, {"chips", "Tags"}, {"chip", "Tags"}, {"pills", "Tags"}, {"filterchips", "Tags"}, {"taglist", "Tags"}, {"keywords", "Tags"},
         {"pill", "Badge"}, {"status", "Badge"}, {"statusbadge", "Badge"},
         {"profile", "Avatar"}, {"user", "Avatar"}, {"person", "Avatar"}, {"userpicture", "Avatar"},
+        {"qr", "QrCode"}, {"qrcode", "QrCode"}, {"colorqr", "QrCode"}, {"colourqr", "QrCode"}, {"colorqrcode", "QrCode"}, {"colourqrcode", "QrCode"},
+        {"qrscanner", "QrScanner"}, {"qrreader", "QrScanner"}, {"scanner", "QrScanner"}, {"scanqr", "QrScanner"}, {"qrcodescanner", "QrScanner"}, {"qrcodereader", "QrScanner"},
+        {"camera", "QrScanner"},
         {"stars", "Rating"}, {"starrating", "Rating"}, {"score", "Rating"}, {"review", "Rating"},
         {"stepper", "Steps"}, {"wizard", "Steps"}, {"progresssteps", "Steps"}, {"stages", "Steps"}, {"pipeline", "Steps"},
         {"tabs", "TabBar"}, {"tab", "TabBar"}, {"segmented", "TabBar"}, {"segmentedcontrol", "TabBar"}, {"tabstrip", "TabBar"},

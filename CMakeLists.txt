@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(SuperGUIAppBuilder VERSION 1.0.0 LANGUAGES CXX)
+project(SuperGUIAppBuilder VERSION 1.0.0 LANGUAGES C CXX)
 
 # Qt 5.7 or newer (Qt 5.7 .. 5.15 are supported; the code base sticks to the Qt 5.7 API).
 set(CMAKE_CXX_STANDARD 11)
@@ -70,6 +70,10 @@ set(CORE_SOURCES
   src/core/theme.cpp
   src/core/iconset.cpp
   src/core/modernwidgets.cpp
+  src/core/qrcode.cpp
+  src/core/qrwidgets.cpp
+  src/core/qr/qrcodegen.cpp
+  src/core/qr/quirc_all.c
   src/core/auth.cpp
   src/core/loginwidgets.cpp
   src/core/winarch.cpp
@@ -85,6 +89,12 @@ set(CORE_SOURCES
   src/core/compat.h
   src/resources/resources.qrc
 )
+
+# reading QR codes from the camera must be quick in debug builds too; third-party code, no extra warnings
+if(NOT MSVC)
+  set_source_files_properties(src/core/qr/quirc_all.c PROPERTIES COMPILE_FLAGS "-O2 -w")
+  set_source_files_properties(src/core/qrcode.cpp PROPERTIES COMPILE_FLAGS -O2)
+endif()
 
 if(SGAB_NO_LLM)
   add_definitions(-DSGAB_NO_LLM)
@@ -183,6 +193,11 @@ if(SGAB_BUILD_TESTS)
   target_compile_definitions(sgab_table_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
   add_test(NAME sgab_table_tests COMMAND sgab_table_tests)
   set_tests_properties(sgab_table_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(sgab_qr_tests tests/test_qr.cpp)
+  target_link_libraries(sgab_qr_tests PRIVATE sgab_core Qt5::Test)
+  target_compile_definitions(sgab_qr_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+  add_test(NAME sgab_qr_tests COMMAND sgab_qr_tests)
+  set_tests_properties(sgab_qr_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   if(SGAB_NO_LLM)
     add_executable(sgab_smartengine_tests no-llm-edition/tests/test_smartengine.cpp)
     target_link_libraries(sgab_smartengine_tests PRIVATE sgab_core Qt5::Test)

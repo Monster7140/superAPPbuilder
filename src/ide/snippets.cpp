@@ -458,7 +458,8 @@ QString handlerStub(const QString &lang, const QString &widget, const QString &e
 {
     QString name = widget + '_' + event;
     QString arg = (event == QLatin1String("changed") || event == QLatin1String("selected") || event == QLatin1String("entered") ||
-                   event == QLatin1String("imported") || event == QLatin1String("exported") || event == QLatin1String("moved"))
+                   event == QLatin1String("imported") || event == QLatin1String("exported") || event == QLatin1String("moved") ||
+                   event == QLatin1String("scanned"))
                       ? QStringLiteral("value") : QString();
     if (lang == QLatin1String("python"))
         return QStringLiteral("\ndef %1(%2):\n    print('%1', %3)\n").arg(name, arg.isEmpty() ? QString() : arg, arg.isEmpty() ? QStringLiteral("''") : arg);
@@ -516,7 +517,7 @@ QStringList completionWords(const QString &lang)
       << "auth.user" << "auth.role" << "auth.fullName" << "auth.signedIn" << "auth.isAdmin" << "auth.login" << "auth.logout"
       << "auth.hasRole" << "auth.canOpen" << "auth.changePassword" << "auth.addUser" << "auth.removeUser" << "auth.setPassword"
       << "auth.setRole" << "auth.setActive" << "auth.unlock" << "auth.users" << "auth.userInfo" << "auth.userCount" << "auth.history"
-      << "auth.checkPassword" << "auth.lastError" << "app.currentUser" << "app.logout"
+      << "auth.checkPassword" << "auth.lastError" << "qr.read" << "qr.readAll" << "qr.scan" << "qr.save" << "qr.lastError" << "app.currentUser" << "app.logout"
       << "text" << "value" << "checked" << "enabled" << "visible" << "items" << "setItems" << "addItem" << "clear" << "selectedRow"
       << "setQuery" << "setTable" << "setFilter" << "selectedRows" << "sortBy" << "filterColumn" << "clearFilters" << "setColumn" << "highlight" << "total" << "addRow" << "deleteSelected" << "undo" << "redo" << "exportTo" << "refresh" << "setData" << "setChartType" << "start" << "stop"
       << "title" << "subtitle" << "accent" << "variant" << "icon" << "current" << "selected" << "running" << "bindQuery" << "get" << "set";

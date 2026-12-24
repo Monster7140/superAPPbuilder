@@ -294,9 +294,10 @@ excel = _Excel("excel")
 analysis = _Api("analysis")
 report = _Api("report")
 auth = Auth("auth")
+qr = _Api("qr")
 
 _ns = {"__name__": "__sgab__", "app": app, "db": db, "excel": excel, "analysis": analysis,
-       "report": report, "auth": auth, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
+       "report": report, "auth": auth, "qr": qr, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
        "Worksheets": Worksheets, "Sheets": Sheets, "Worksheet": Worksheet, "MsgBox": MsgBox,
        "xlUp": xlUp, "xlDown": xlDown, "xlToLeft": xlToLeft, "xlToRight": xlToRight,
        "vbCrLf": vbCrLf, "vbNewLine": vbNewLine, "vbLf": vbLf, "vbCr": vbCr, "vbTab": vbTab,

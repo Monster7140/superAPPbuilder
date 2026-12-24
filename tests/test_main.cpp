@@ -23,6 +23,7 @@
 #include "iconset.h"
 #include "importer.h"
 #include "modernwidgets.h"
+#include "qrwidgets.h"
 #include "payload.h"
 #include "formcode.h"
 #include "extrawidgets.h"
@@ -427,7 +428,7 @@ private slots:
             QCOMPARE(WidgetFactory::typeOf(w), t.id);
             QVERIFY(!WidgetRegistry::icon(t).isNull());
         }
-        QCOMPARE(WidgetRegistry::instance().types().size(), 62);   // 42 classic + 17 modern + 3 sign-in
+        QCOMPARE(WidgetRegistry::instance().types().size(), 64);   // 43 classic + 18 modern + 3 sign-in
     }
 
     // ------------------------------------------------------------ binding
@@ -1478,9 +1479,67 @@ private slots:
         QCOMPARE(errorsOf(rt.data()), QString());
     }
 
+    void eventCheckinExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("event_checkin", tmp));
+        QVERIFY(rt);
+        Database *db = rt->database();
+        QCOMPARE(errorsOf(rt.data()), QString());
+        QrScannerWidget *scan = qobject_cast<QrScannerWidget *>(rt->widget("scanTicket"));
+        QVERIFY(scan);
+        const int here = db->scalar("SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL").toInt();
+        // a ticket, a three-layer badge and a coloured ticket, each saved as a picture and scanned
+        for (int i = 0; i < 3; ++i) {
+            press(rt.data(), "btnTry");
+            QCOMPARE(db->scalar("SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL").toInt(), here + i + 1);
+            QCOMPARE(rt->widgetProperty("alertGuest", "variant").toString(), QStringLiteral("success"));
+            QCOMPARE(scan->value().startsWith('{'), i == 1);
+        }
+        // the same ticket again, then a code of something else
+        const QString used = db->scalar("SELECT Ticket FROM Guests WHERE Arrived IS NOT NULL LIMIT 1").toString();
+        WidgetAdapter::setText(rt->widget("txtCode"), used);
+        press(rt.data(), "btnCheckIn");
+        QCOMPARE(rt->widgetProperty("alertGuest", "variant").toString(), QStringLiteral("warning"));
+        scan->readPicture(Qr::image("https://example.com", Qr::Style()));
+        QCOMPARE(rt->widgetProperty("alertGuest", "variant").toString(), QStringLiteral("danger"));
+
+        // the ticket follows the record, in both looks
+        rt->showForm("Tickets");
+        QrCodeWidget *ticket = qobject_cast<QrCodeWidget *>(rt->widget("qrTicket")), *badge = qobject_cast<QrCodeWidget *>(rt->widget("qrBadge"));
+        QVERIFY(ticket && badge);
+        QCOMPARE(rt->binder()->currentRecord("Guests").value("Ticket").toString(), ticket->text());
+        rt->queueAnswer(db->scalar("SELECT Ticket FROM Guests WHERE _id = 5").toString());
+        press(rt.data(), "btnFindQr");
+        QCOMPARE(ticket->text(), db->scalar("SELECT Ticket FROM Guests WHERE _id = 5").toString());
+        QVERIFY(badge->text().contains(ticket->text()));
+        WidgetAdapter::setCurrentIndex(rt->widget("tabLook"), 1);
+        QCOMPARE(int(ticket->codeStyle().mode), int(Qr::Color));
+        rt->queueAnswer(tmp.filePath("ticket.png"));
+        press(rt.data(), "btnSaveTicket");
+        QCOMPARE(Qr::read(QImage(tmp.filePath("ticket.png"))).value(0).text, ticket->text());
+
+        // the code maker, in C#
+        rt->showForm("Maker");
+        WidgetAdapter::setText(rt->widget("memoText"), "Hello");
+        QrCodeWidget *preview = qobject_cast<QrCodeWidget *>(rt->widget("qrPreview"));
+        for (int i = 0; i < 3; ++i) {
+            WidgetAdapter::setCurrentIndex(rt->widget("cboMode"), i);
+            QCOMPARE(int(preview->codeStyle().mode), i);
+            const QString file = tmp.filePath(QString("made%1.png").arg(i));
+            rt->queueAnswer(file);
+            press(rt.data(), "btnSaveCode");
+            WidgetAdapter::setText(rt->widget("lblReadBack"), QString());
+            rt->queueAnswer(file);
+            press(rt.data(), "btnReadBack");
+            QCOMPARE(WidgetAdapter::text(rt->widget("lblReadBack")), QStringLiteral("Hello"));
+        }
+        QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
     void exampleGridsAreSetUpRight()
     {
-        foreach (const QString &name, QStringList() << "stock_manager" << "invoice_studio" << "project_tracker" << "time_clock") {
+        foreach (const QString &name, QStringList() << "stock_manager" << "invoice_studio" << "project_tracker" << "time_clock" << "event_checkin") {
             QTemporaryDir tmp;
             QScopedPointer<AppRuntime> rt(startExample(name, tmp));
             QVERIFY(rt);

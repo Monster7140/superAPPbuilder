@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Generates four complete example apps in examples/ (each a .sgab project and its .db):
+"""Generates five complete example apps in examples/ (each a .sgab project and its .db):
 
     stock_manager.sgab     products, suppliers, stock movements, reorder list (JavaScript + VBA)
     invoice_studio.sgab    customers, invoices with lines, printable invoices, payments (JavaScript + C#)
     project_tracker.sgab   task board, projects, team workload (JavaScript + Python)
     time_clock.sgab        clock in and out after signing in with face, fingerprint or password (JavaScript)
+    event_checkin.sgab     QR tickets in black and white and color, three-layer badges, scanning (JavaScript + C#)
 
     python3 tools/make_example_apps.py [path/to/SuperGUIAppBuilder]
 
@@ -997,6 +998,235 @@ function barTeam_action() {
         subprocess.run([builder, "--add-user", os.path.join(OUT, "time_clock.sgab"), user, password, role, full], check=True, env=env)
 
 
+# =================================================================== Event Check-in
+def event_checkin():
+    global _ids
+    _ids = itertools.count(1)   # the same ids whether or not time_clock was built before
+    rnd = random.Random(53)
+    first = ["Amara", "Ben", "Chiara", "Diego", "Elif", "Finn", "Grace", "Hiro", "Ines", "Jonas", "Kaya", "Liam", "Mina", "Noah", "Olga", "Pavel",
+             "Quinn", "Rosa", "Sven", "Tala", "Uma", "Victor", "Wren", "Yusuf", "Zoe", "Aiko", "Bruno", "Celine"]
+    last = ["Okoye", "Turner", "Bianchi", "Ramos", "Demir", "Larsen", "Hall", "Tanaka", "Costa", "Weber", "Aydin", "Murphy", "Park", "Schmidt",
+            "Ivanova", "Novak", "Reed", "Marin", "Lind", "Haddad", "Rao", "Petit", "Ellis", "Khan", "Brandt", "Sato", "Alves", "Moreau"]
+    companies = ["Adatum", "Contoso", "Fabrikam", "Lamna", "Northwind", "Tailspin", "Trey Research", "Wingtip"]
+    sessions = ["Keynote", "Data without code", "Forms that people like", "Offline AI", "Excel to app", "Security basics"]
+    guests = []
+    for i, (f, l) in enumerate(zip(first, last)):
+        kind = "VIP" if i % 7 == 2 else "Speaker" if i % 9 == 4 else "Standard"
+        code = "EV26-%04d-%04X" % (1001 + i, rnd.randint(0x1000, 0xFFFF))
+        arrived = "09:%02d" % (2 + i * 3) if i < 9 else None
+        guests.append((code, "%s %s" % (f, l), rnd.choice(companies), kind, "Table %d" % (1 + i % 6),
+                       ", ".join(sorted(rnd.sample(sessions, 3))), arrived))
+    violet = "#6D28D9"
+
+    desk = form("CheckIn", "Check-in", [
+        W("AppBar", "barDesk", 0, 0, 1180, 68, title="Event Check-in", subtitle="Scan a ticket or a name badge to let a guest in", icon="ticket", actions=[], accent=violet),
+        W("QrScanner", "scanTicket", 24, 88, 520, 520, accent=violet, placeholder="Start the camera and hold a ticket in front of it, or open a picture of one."),
+        W("Button", "btnTry", 24, 622, 250, 40, text="Try it without a camera", variant="secondary", accent=violet, icon="sparkles",
+          toolTip="Makes a picture of the next guest's ticket or badge and scans it"),
+        W("LineEdit", "txtCode", 24, 676, 390, 38, placeholder="Or type the ticket code, e.g. EV26-1012-..."),
+        W("Button", "btnCheckIn", 426, 676, 118, 38, text="Check in", variant="primary", accent=violet, icon="check"),
+        W("Alert", "alertGuest", 564, 88, 592, 96, title="Ready", text="The guest shows up here after a scan.", variant="info"),
+        W("KpiCard", "kpiHere", 564, 200, 188, 92, title="Checked in", accent="#16A34A", bindQuery="SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL"),
+        W("KpiCard", "kpiOpen", 766, 200, 188, 92, title="Still to come", accent="#D97706", bindQuery="SELECT COUNT(*) FROM Guests WHERE Arrived IS NULL"),
+        W("KpiCard", "kpiVip", 968, 200, 188, 92, title="VIPs here", accent=violet, bindQuery="SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL AND Type = 'VIP'"),
+        W("DataGrid", "gridHere", 564, 308, 592, 428, bindQuery="SELECT Arrived, Name, Company, Type, Seat FROM Guests WHERE Arrived IS NOT NULL ORDER BY Arrived DESC, _id DESC", editable=False,
+          showStatusBar=True, columnSettings="Arrived | width=70\nName | width=150\nType | type=badge | width=90"),
+    ])
+
+    tickets = form("Tickets", "Tickets", [
+        W("AppBar", "barTickets", 0, 0, 1180, 68, title="Tickets", subtitle="Every guest has a QR ticket for the phone and a color badge that holds more", icon="qr-code",
+          actions=["Save all tickets|download"], accent=violet),
+        W("SearchBox", "txtFind", 24, 86, 260, 34, placeholder="Search name, company, code...", targetGrid="gridGuests"),
+        W("Button", "btnFindQr", 296, 86, 150, 34, text="Find by QR", variant="outline", accent=violet, icon="scan"),
+        W("DataGrid", "gridGuests", 24, 134, 580, 602, bindTable="Guests", editable=True, showStatusBar=True, frozenColumns=2,
+          columnSettings="Ticket | required | unique | width=128\nName | required | width=130\nType | list=Standard, VIP, Speaker | type=badge | width=84\nSessions | width=220"),
+        W("Card", "cardTicket", 624, 86, 532, 322, title="Ticket", subtitle="Holds the ticket code; every phone and scanner reads it", icon="ticket", accent=violet),
+        W("QrCode", "qrTicket", 644, 164, 224, 224, bindTable="Guests", bindColumn="Ticket", caption="{0}"),
+        W("TabBar", "tabLook", 884, 168, 252, 36, items=["Black and white", "Color"], tabStyle="segmented", accent=violet),
+        W("Label", "lblGuest", 884, 216, 252, 28, bindTable="Guests", bindColumn="Name", bold=True, fontSize=13),
+        W("Label", "lblCompany", 884, 244, 252, 24, bindTable="Guests", bindColumn="Company", textColor=MUTED),
+        W("Button", "btnSaveTicket", 884, 344, 252, 38, text="Save this ticket", variant="primary", accent=violet, icon="download"),
+        W("Card", "cardBadge", 624, 420, 532, 316, title="Name badge in three layers", subtitle="Cyan, magenta and yellow each carry a code", icon="layers", accent="#DB2777"),
+        W("QrCode", "qrBadge", 644, 496, 224, 224, colorMode="layers", text=""),
+        W("Label", "lblBadge", 884, 500, 252, 150, wordWrap=True, textColor=MUTED, text=""),
+        W("Button", "btnSaveBadge", 884, 678, 252, 38, text="Save this badge", variant="primary", accent="#DB2777", icon="download"),
+    ])
+
+    def row(text, y, type_, name, w=300, h=32, **props):
+        return [W("Label", "lbl" + name, 44, y, 110, 32, text=text, textColor=MUTED), W(type_, name, 164, y, w, h, **props)]
+
+    maker = form("Maker", "Code maker", [
+        W("AppBar", "barMaker", 0, 0, 1180, 68, title="Code maker", subtitle="Any text or link as a QR code, in black and white or in color", icon="palette", actions=[], accent=violet),
+        W("Card", "cardMaker", 24, 86, 460, 650, title="Your code", subtitle="The preview follows every change", icon="pencil", accent=violet),
+        W("TextEdit", "memoText", 44, 162, 420, 110, text="https://example.com/event/2026"),
+    ] + row("Kind", 288, "ComboBox", "cboMode", items=["Black and white", "Color", "Three layers"])
+      + row("Shape", 330, "ComboBox", "cboShape", items=["square", "rounded", "dots"])
+      + row("Code", 372, "ColorPicker", "clrCode", value="#6D28D9") + row("Fades to", 414, "ColorPicker", "clrFade", value="#DB2777")
+      + row("Corners", 456, "ColorPicker", "clrEyes", value="#0F172A") + row("Background", 498, "ColorPicker", "clrBack", value="#FFFFFF")
+      + row("Logo", 540, "FilePicker", "fileLogo", filter="Pictures (*.png *.jpg *.jpeg *.bmp)", placeholder="No logo") + [
+        W("Button", "btnSaveCode", 44, 680, 420, 38, text="Save as picture or PDF", variant="primary", accent=violet, icon="download", toolTip="Code: C# module Maker"),
+        W("QrCode", "qrPreview", 504, 86, 652, 470, text="https://example.com/event/2026"),
+        W("Alert", "alertPreview", 504, 572, 652, 72, title="Black and white", text="", variant="success"),
+        W("Button", "btnReadBack", 504, 660, 200, 40, text="Read a picture", variant="outline", accent=violet, icon="image"),
+        W("Label", "lblReadBack", 720, 660, 436, 76, wordWrap=True, textColor=MUTED, text="Reads any QR code, black and white or color, from a picture file."),
+    ])
+
+    js = r"""
+// Event Check-in: scanning, tickets and badges. The Code maker form is in the C# module Maker.
+var tries = 0;
+
+function app_start() { showBadge(); }
+
+// ---------------------------------------------------------------- the check-in desk
+// A ticket holds only its code; a three-layer badge holds everything about the guest.
+function scanTicket_scanned(text) { checkIn(text); }
+function scanTicket_failed(message) { show("Nothing scanned", message, "warning"); }
+
+function btnCheckIn_clicked() {
+    if (txtCode.text.trim() != "") checkIn(txtCode.text.trim());
+    txtCode.text = "";
+}
+function txtCode_entered() { btnCheckIn_clicked(); }
+
+function checkIn(text) {
+    var code = text;
+    if (text.charAt(0) == "{") {
+        try { code = JSON.parse(text).ticket; } catch (e) { code = ""; }
+    }
+    var found = db.query("SELECT * FROM Guests WHERE Ticket = ?", [code]);
+    if (!found.length) { show("Not a ticket of this event", text.substring(0, 80), "danger"); return; }
+    var g = found[0];
+    if (g.Arrived) { show(g.Name + " is already here", "Checked in at " + g.Arrived + ". Is this ticket used twice?", "warning"); return; }
+    var now = new Date();
+    db.exec("UPDATE Guests SET Arrived = ? WHERE Ticket = ?", [("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2), code]);
+    show("Welcome, " + g.Name, g.Type + ", " + g.Company + ". " + g.Seat + ". Sessions: " + g.Sessions, "success");
+}
+
+function show(title, text, variant) {
+    alertGuest.title = title;
+    alertGuest.text = text;
+    alertGuest.variant = variant;
+}
+
+// Makes a picture of the next guest's code, first a ticket, then a badge, and scans it like a camera picture
+function btnTry_clicked() {
+    var next = db.query("SELECT * FROM Guests WHERE Arrived IS NULL ORDER BY _id LIMIT 1");
+    if (!next.length) { show("Everybody is here", "All guests are checked in.", "info"); return; }
+    var kinds = [[next[0].Ticket, "blackWhite"], [badgeText(next[0]), "layers"], [next[0].Ticket, ticketColors(next[0].Type)]];
+    var k = kinds[tries++ % 3], path = app.tempDir() + "/event_checkin_sample.png";
+    if (qr.save(k[0], path, k[1])) scanTicket.load(path);
+}
+
+// ---------------------------------------------------------------- tickets and badges
+function gridGuests_selected(row) { showBadge(); }
+function gridGuests_edited() { showBadge(); }
+
+function badgeText(g) {
+    return JSON.stringify({ ticket: g.Ticket, name: g.Name, company: g.Company, type: g.Type, seat: g.Seat, sessions: g.Sessions });
+}
+
+function showBadge() {
+    var g = db.current("Guests");
+    if (!g || !g.Ticket) { qrBadge.text = ""; lblBadge.text = ""; return; }
+    var text = badgeText(g);
+    qrBadge.text = text;
+    lblBadge.text = "Holds the whole guest: name, company, seat and sessions, " + text.length + " characters. The check-in desk reads it without looking anything up. Phones cannot read this kind.";
+    paintTicket(g.Type);
+}
+
+// Every ticket type has its own colors
+function ticketColors(type) {
+    if (type == "VIP") return { colorMode: "color", codeColor: "#92400E", codeColor2: "#B45309", eyeColor: "#0F172A", backColor: "#FFFBEB", shape: "rounded" };
+    if (type == "Speaker") return { colorMode: "color", codeColor: "#0F766E", codeColor2: "#1D4ED8", eyeColor: "#0F172A", backColor: "#FFFFFF", shape: "dots" };
+    return { colorMode: "color", codeColor: "#6D28D9", codeColor2: "#BE185D", eyeColor: "#4C1D95", backColor: "#FFFFFF", shape: "rounded" };
+}
+
+function tabLook_changed(look) { showBadge(); }
+
+function paintTicket(type) {
+    var style = tabLook.value == "Color" ? ticketColors(type) : { colorMode: "blackWhite", shape: "square" };
+    for (var name in style) if (qrTicket.get(name) != style[name]) qrTicket.set(name, style[name]);
+}
+
+function btnSaveTicket_clicked() { saveCode(qrTicket, "ticket"); }
+function btnSaveBadge_clicked() { saveCode(qrBadge, "badge"); }
+
+function saveCode(code, kind) {
+    var g = db.current("Guests");
+    var path = app.saveFile("PNG picture (*.png);;PDF (*.pdf)", kind + " " + g.Name + ".png");
+    if (path && code.save(path)) app.setStatus("Saved " + path);
+}
+
+function barTickets_action() {
+    var path = app.saveFile("PNG pictures (*.png)", "ticket.png");
+    if (!path) return;
+    var guests = db.query("SELECT * FROM Guests ORDER BY _id"), base = path.replace(/\.png$/i, "");
+    for (var i = 0; i < guests.length; i++)
+        qr.save(guests[i].Ticket, base + " " + guests[i].Ticket + ".png", tabLook.value == "Color" ? ticketColors(guests[i].Type) : "blackWhite");
+    app.message(guests.length + " tickets saved as " + base + " ...");
+}
+
+function btnFindQr_clicked() {
+    var text = qr.scan("Find a guest");
+    if (!text) return;
+    if (text.charAt(0) == "{") text = JSON.parse(text).ticket;
+    if (gridGuests.find(text)) showBadge(); else app.message("No guest has the ticket " + text);
+}
+"""
+    cs = r"""
+// Code maker (C#): the preview follows the fields
+void memoText_changed(string text) { Preview(); }
+void cboMode_changed(string mode) { Preview(); }
+void cboShape_changed(string shape) { Preview(); }
+void clrCode_changed(string color) { Preview(); }
+void clrFade_changed(string color) { Preview(); }
+void clrEyes_changed(string color) { Preview(); }
+void clrBack_changed(string color) { Preview(); }
+void fileLogo_changed(string path) { Preview(); }
+void Maker_load() { Preview(); }
+
+void Preview()
+{
+    string mode = cboMode.Text;
+    qrPreview.Set("colorMode", mode == "Color" ? "color" : mode == "Three layers" ? "layers" : "blackWhite");
+    qrPreview.Set("shape", cboShape.Text);
+    qrPreview.Set("codeColor", clrCode.Value);
+    qrPreview.Set("codeColor2", clrFade.Value);
+    qrPreview.Set("eyeColor", clrEyes.Value);
+    qrPreview.Set("backColor", clrBack.Value);
+    qrPreview.Set("logo", fileLogo.Text);
+    qrPreview.Text = memoText.Text;
+    alertPreview.Title = mode + ", " + memoText.Text.Length + " characters";
+    if (mode == "Three layers")
+    {
+        alertPreview.Text = "Three codes on top of each other: three times the text. Only the QR scanner of these apps reads it, not a phone.";
+        alertPreview.Set("variant", "warning");
+    }
+    else
+    {
+        alertPreview.Text = mode == "Color" ? "Phones read it as long as the code is much darker than the background." : "Every phone reads it.";
+        alertPreview.Set("variant", "success");
+    }
+}
+
+void btnSaveCode_clicked()
+{
+    string path = App.SaveFile("PNG picture (*.png);;PDF (*.pdf)", "qrcode.png");
+    if (path != "" && qrPreview.Save(path)) App.SetStatus("Saved " + path);
+}
+
+void btnReadBack_clicked()
+{
+    string path = App.OpenFile("Pictures (*.png *.jpg *.jpeg *.bmp)");
+    if (path == "") return;
+    string text = qr.Read(path);
+    lblReadBack.Text = text != "" ? text : qr.LastError();
+}
+"""
+    write("event_checkin", "Event Check-in", [desk, tickets, maker], [module("Main", "javascript", js), module("Maker", "csharp", cs)], {
+        "Guests": (["Ticket TEXT", "Name TEXT", "Company TEXT", "Type TEXT", "Seat TEXT", "Sessions TEXT", "Arrived TEXT"], guests)})
+
+
 if __name__ == "__main__":
     stock_manager()
     invoice_studio()
@@ -1005,3 +1235,4 @@ if __name__ == "__main__":
         time_clock(sys.argv[1])
     else:
         print("time_clock.sgab not rebuilt: pass the path of SuperGUIAppBuilder")
+    event_checkin()

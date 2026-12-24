@@ -1,5 +1,6 @@
 #include "databinder.h"
 #include "modernwidgets.h"
+#include "qrwidgets.h"
 #include "chartwidget.h"
 #include "datagrid.h"
 #include "tablemanager.h"
@@ -306,7 +307,8 @@ void DataBinder::bind(QWidget *w, const WidgetItem &item)
         (t == QLatin1String("LineEdit") || t == QLatin1String("TextEdit") || t == QLatin1String("SpinBox") || t == QLatin1String("DoubleSpinBox") ||
          t == QLatin1String("CheckBox") || t == QLatin1String("ComboBox") || t == QLatin1String("DateEdit") || t == QLatin1String("Calendar") ||
          t == QLatin1String("Dial") || t == QLatin1String("TimeEdit") || t == QLatin1String("DateTimeEdit") || t == QLatin1String("ToggleSwitch") ||
-         t == QLatin1String("Rating") || t == QLatin1String("ColorPicker") || t == QLatin1String("Tags") || t == QLatin1String("Avatar"))) {
+         t == QLatin1String("Rating") || t == QLatin1String("ColorPicker") || t == QLatin1String("Tags") || t == QLatin1String("Avatar") ||
+         t == QLatin1String("QrCode") || t == QLatin1String("QrScanner"))) {
         w->setProperty("sgabBindTable", bindTable);
         w->setProperty("sgabBindColumn", bindColumn);
         if (!context(bindTable)) {
@@ -343,6 +345,7 @@ void DataBinder::connectField(QWidget *w)
     else if (RatingWidget *r = qobject_cast<RatingWidget *>(w)) connect(r, SIGNAL(changed(double)), this, SLOT(onFieldEdited()));
     else if (ColorPickerWidget *c = qobject_cast<ColorPickerWidget *>(w)) connect(c, SIGNAL(changed(QString)), this, SLOT(onFieldEdited()));
     else if (ChipsWidget *c = qobject_cast<ChipsWidget *>(w)) connect(c, SIGNAL(changed(QString)), this, SLOT(onFieldEdited()));
+    else if (QrScannerWidget *q = qobject_cast<QrScannerWidget *>(w)) connect(q, SIGNAL(scanned(QString)), this, SLOT(onFieldEdited()));
 }
 
 void DataBinder::onFieldEdited()
@@ -601,6 +604,10 @@ void DataBinder::refreshQueryWidget(const Binding &b)
         QVariant v = r.ok() && !r.rows.isEmpty() && !r.rows.first().isEmpty() ? r.rows.first().first() : QVariant();
         QString val = !r.ok() ? QStringLiteral("SQL error") : v.type() == QVariant::String ? v.toString() : formatValue(v, v.type() == QVariant::Double ? 2 : 0);
         WidgetAdapter::setValue(w, QString(fmt).replace(QLatin1String("{0}"), val));
+    } else if (t == QLatin1String("QrCode") && !sql.isEmpty()) {
+        QueryResult r = m_db->query(sql);
+        if (!r.ok()) { w->setToolTip(QStringLiteral("SQL error: ") + r.error); emit error(QStringLiteral("%1: %2").arg(item.name, r.error)); }
+        WidgetAdapter::setValue(w, r.ok() && !r.rows.isEmpty() && !r.rows.first().isEmpty() ? r.rows.first().first().toString() : QString());
     } else if (t == QLatin1String("ProgressRing") && !sql.isEmpty()) {
         QueryResult r = m_db->query(sql);
         if (!r.ok()) { w->setToolTip(QStringLiteral("SQL error: ") + r.error); return; }

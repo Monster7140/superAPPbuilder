@@ -1,5 +1,6 @@
 #include "scriptapi.h"
 #include "modernwidgets.h"
+#include "qrwidgets.h"
 #include "compat.h"
 #include "widgetregistry.h"
 #include "analyzer.h"
@@ -331,6 +332,7 @@ QVariant AppApi::dataDir()
     QString d = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     return d.isEmpty() ? QDir::homePath() : d;
 }
+QVariant AppApi::tempDir() { return QDir::tempPath(); }
 QVariant AppApi::name() { return m_rt->project().name; }
 void AppApi::processEvents() { QCoreApplication::processEvents(); }
 
@@ -340,6 +342,47 @@ bool AppApi::isLoggedIn() { return m_rt->isSignedIn(); }
 void AppApi::logout() { m_rt->logout(); }
 
 // ---------------------------------------------------------------- auth
+// ---------------------------------------------------------------- qr
+QVariant QrApi::readAll(const QVariant &path)
+{
+    m_lastError.clear();
+    QVariantList out;
+    const QImage i = QrTools::loadPicture(WidgetFactory::resolvePath(normalize(path).toString()), &m_lastError);
+    if (i.isNull()) return out;
+    foreach (const Qr::Found &f, Qr::read(i)) out << f.text;
+    if (out.isEmpty()) m_lastError = tr("There is no QR code in this picture, or it is too blurred to read.");
+    return out;
+}
+
+QVariant QrApi::read(const QVariant &path)
+{
+    m_lastError.clear();
+    const QImage i = QrTools::loadPicture(WidgetFactory::resolvePath(normalize(path).toString()), &m_lastError);
+    if (i.isNull()) return QString();
+    const QVector<Qr::Found> found = Qr::read(i, false);
+    if (!found.isEmpty()) return found.first().text;
+    m_lastError = tr("There is no QR code in this picture, or it is too blurred to read.");
+    return QString();
+}
+
+QVariant QrApi::scan(const QVariant &title)
+{
+    m_lastError.clear();
+    return m_rt->scanQr(normalize(title).toString());
+}
+
+bool QrApi::save(const QVariant &text, const QVariant &path, const QVariant &options)
+{
+    m_lastError.clear();
+    const QVariant o = normalize(options);
+    QVariantMap m = o.toMap();
+    if (o.type() == QVariant::String) m.insert(QStringLiteral("colorMode"), o);
+    const int size = m.value(QStringLiteral("size"), 1024).toInt();
+    if (QrTools::save(normalize(text).toString(), QrTools::styleFrom(m), normalize(path).toString(), size, &m_lastError)) return true;
+    m_rt->reportError(QStringLiteral("qr.save: %1").arg(m_lastError));
+    return false;
+}
+
 bool AuthApi::done(bool ok, const QString &err)
 {
     m_lastError = ok ? QString() : err;
@@ -953,7 +996,7 @@ void WidgetProxy::writeBack()
     const QString table = wd->property("sgabBindTable").toString();
     const QString column = wd->property("sgabBindColumn").toString();
     if (table.isEmpty() || column.isEmpty()) return;
-    if (m_type == QLatin1String("Label") || m_type == QLatin1String("DataGrid") || m_type == QLatin1String("RecordNavigator")) return;
+    if (m_type == QLatin1String("Label") || m_type == QLatin1String("QrCode") || m_type == QLatin1String("DataGrid") || m_type == QLatin1String("RecordNavigator")) return;
     if (m_rt->binder()->currentRow(table) < 0) return;
     m_rt->binder()->setField(table, column, WidgetAdapter::value(wd));
 }
@@ -1222,6 +1265,7 @@ static bool cellArgs(const QVariant &a, const QVariant &b, int &row, int &col, b
 
 bool WidgetProxy::load(const QVariant &paths, const QVariant &sheetsV)
 {
+    if (QrScannerWidget *q = qobject_cast<QrScannerWidget *>(w())) return q->openPicture(WidgetFactory::resolvePath(str(paths)));
     REQUIRE_SHEET(false);
     QVariant p = normalize(paths);
     QString joined = p.type() == QVariant::List || p.type() == QVariant::StringList ? p.toStringList().join(QLatin1Char(';')) : p.toString();
@@ -1360,6 +1404,12 @@ void WidgetProxy::addSheet(const QVariant &name, const QVariant &rowsV)
 
 bool WidgetProxy::save(const QVariant &path)
 {
+    if (QrCodeWidget *q = qobject_cast<QrCodeWidget *>(w())) {
+        QString why;
+        if (q->save(str(path), &why)) return true;
+        m_rt->reportError(QStringLiteral("%1.save: %2").arg(m_name, why));
+        return false;
+    }
     REQUIRE_SHEET(false);
     QString err;
     QString p = str(path);
@@ -1429,9 +1479,14 @@ void WidgetProxy::start(const QVariant &intervalMs)
     if (TimerWidget *t = qobject_cast<TimerWidget *>(w())) {
         if (normalize(intervalMs).isValid()) t->timer()->setInterval(qMax(10, normalize(intervalMs).toInt()));
         t->timer()->start();
-    }
+    } else if (QrScannerWidget *q = qobject_cast<QrScannerWidget *>(w())) q->start();
 }
-void WidgetProxy::stop() { REQUIRE_W(); if (TimerWidget *t = qobject_cast<TimerWidget *>(w())) t->timer()->stop(); }
+void WidgetProxy::stop()
+{
+    REQUIRE_W();
+    if (TimerWidget *t = qobject_cast<TimerWidget *>(w())) t->timer()->stop();
+    else if (QrScannerWidget *q = qobject_cast<QrScannerWidget *>(w())) q->stop();
+}
 void WidgetProxy::setStyle(const QVariant &css) { set(QStringLiteral("styleSheet"), css); }
 void WidgetProxy::setColor(const QVariant &color) { set(QStringLiteral("textColor"), color); }
 void WidgetProxy::setBackground(const QVariant &color) { set(QStringLiteral("background"), color); }

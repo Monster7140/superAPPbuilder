@@ -34,6 +34,7 @@ public:
     Q_INVOKABLE QVariant today();
     Q_INVOKABLE QVariant appDir();
     Q_INVOKABLE QVariant dataDir();
+    Q_INVOKABLE QVariant tempDir();
     Q_INVOKABLE QVariant name();
     Q_INVOKABLE void processEvents();
     // Build or change the UI from code (works in every language)
@@ -114,6 +115,27 @@ public:
     Q_INVOKABLE bool AddUser(const QVariant &u, const QVariant &p, const QVariant &r = QVariant(), const QVariant &f = QVariant()) { return addUser(u, p, r, f); }
 private:
     bool done(bool ok, const QString &err);
+    AppRuntime *m_rt;
+    QString m_lastError;
+};
+
+// QR codes in every language (global "qr"): reading pictures, scanning with the webcam, saving codes.
+class QrApi : public QObject {
+    Q_OBJECT
+public:
+    explicit QrApi(AppRuntime *rt, QObject *parent = 0) : QObject(parent), m_rt(rt) {}
+    Q_INVOKABLE QVariant read(const QVariant &path);              // the text of the first code in a picture, "" = none
+    Q_INVOKABLE QVariant readAll(const QVariant &path);           // the texts of all codes
+    Q_INVOKABLE QVariant scan(const QVariant &title = QVariant());
+    // options: "blackWhite" / "color" / "layers", or an object with the properties of the QR Code widget and size
+    Q_INVOKABLE bool save(const QVariant &text, const QVariant &path, const QVariant &options = QVariant());
+    Q_INVOKABLE QVariant lastError() { return m_lastError; }
+    Q_INVOKABLE QVariant Read(const QVariant &p) { return read(p); }
+    Q_INVOKABLE QVariant ReadAll(const QVariant &p) { return readAll(p); }
+    Q_INVOKABLE QVariant Scan(const QVariant &t = QVariant()) { return scan(t); }
+    Q_INVOKABLE bool Save(const QVariant &t, const QVariant &p, const QVariant &o = QVariant()) { return save(t, p, o); }
+    Q_INVOKABLE QVariant LastError() { return m_lastError; }
+private:
     AppRuntime *m_rt;
     QString m_lastError;
 };
@@ -400,7 +422,7 @@ public:
     // charts
     Q_INVOKABLE void setData(const QVariant &rows, const QVariant &seriesNames = QVariant());
     Q_INVOKABLE void setChartType(const QVariant &type);
-    // timers
+    // timers and the camera of a QR Scanner
     Q_INVOKABLE void start(const QVariant &intervalMs = QVariant());
     Q_INVOKABLE void stop();
     // appearance

@@ -132,6 +132,11 @@ WebCamera::~WebCamera()
     delete d;
 }
 
+bool WebCamera::mirrored(int camera) const
+{
+    return camera < 0 || camera >= d->infos.size() || d->infos.at(camera).position() != QCamera::BackFace;
+}
+
 int WebCamera::count() { return QCameraInfo::availableCameras().size(); }
 
 QStringList WebCamera::cameras() const
@@ -157,9 +162,12 @@ void WebCamera::start(int camera)
     connect(c, &QCamera::statusChanged, this, [this, c](QCamera::Status s) {
         if (s != QCamera::LoadedStatus || c->property("sized").toBool()) return;
         c->setProperty("sized", true);
-        QSize best;
-        foreach (const QSize &z, c->supportedViewfinderResolutions())
-            if (z.width() >= 480 && z.height() >= 360 && (best.isEmpty() || z.width() * z.height() < best.width() * best.height())) best = z;
+        QSize best, biggest;
+        foreach (const QSize &z, c->supportedViewfinderResolutions()) {
+            if (z.width() * z.height() > biggest.width() * biggest.height()) biggest = z;
+            if (z.width() >= m_wanted.width() && z.height() >= m_wanted.height() && (best.isEmpty() || z.width() * z.height() < best.width() * best.height())) best = z;
+        }
+        if (best.isEmpty()) best = biggest;
         if (best.isEmpty()) return;
         QCameraViewfinderSettings v = c->viewfinderSettings();
         v.setResolution(best);
