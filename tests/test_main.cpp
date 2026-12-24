@@ -18,6 +18,7 @@
 #include "csv.h"
 #include "database.h"
 #include "databinder.h"
+#include "iconset.h"
 #include "importer.h"
 #include "modernwidgets.h"
 #include "payload.h"
@@ -1430,6 +1431,22 @@ private slots:
             QTRY_VERIFY2(rt->widgetProperty("alertTeam", "title").toString().contains("Ben Ortiz"), qPrintable(rt->outputLog().join("\n")));
         }
         if (PythonBridge::isAvailable()) QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
+    // An unknown icon name would show as an empty tile
+    void exampleIconsExist()
+    {
+        const QDir dir(QStringLiteral(SGAB_TEST_DATA "/../../examples"));
+        foreach (const QString &f, dir.entryList(QStringList() << "*.sgab")) {
+            Project p;
+            QString err;
+            QVERIFY2(Project::load(dir.filePath(f), p, &err), qPrintable(err));
+            foreach (const FormModel &form, p.forms) foreach (const WidgetItem &w, form.widgets) {
+                QStringList icons(w.props.value("icon").toString());
+                if (w.type == "AppBar") foreach (const QString &a, w.props.value("actions").toStringList()) icons << a.section('|', 1, 1);
+                foreach (const QString &i, icons) QVERIFY2(i.isEmpty() || !IconSet::resolve(i).isEmpty(), qPrintable(f + " " + w.name + " " + i));
+            }
+        }
     }
 
     // Forms fill a window that is larger than their design; scripts keep working in designed positions.

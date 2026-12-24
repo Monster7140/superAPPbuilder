@@ -87,7 +87,7 @@ RecordNavigator::RecordNavigator(QWidget *parent) : QWidget(parent)
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(3);
     struct B { const char *icon; const char *tip; };
-    const B nav[] = {{"chevron-first", "First record"}, {"chevron-left", "Previous record"}, {"chevron-right", "Next record"}, {"chevron-last", "Last record"}};
+    const B nav[] = {{"chevrons-left", "First record"}, {"chevron-left", "Previous record"}, {"chevron-right", "Next record"}, {"chevrons-right", "Last record"}};
     QPushButton *buttons[4];
     for (int i = 0; i < 4; ++i) {
         buttons[i] = new QPushButton(this);

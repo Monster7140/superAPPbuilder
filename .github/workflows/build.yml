@@ -57,6 +57,13 @@ jobs:
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab out/SalesManager
           cp examples/sales_data.xlsx out/
           QT_QPA_PLATFORM=offscreen out/SalesManager --screenshot shots/exported_app.png
+      - name: Export and start the other example apps
+        run: |
+          export QT_QPA_PLATFORM=offscreen
+          for a in stock_manager invoice_studio project_tracker; do
+            build/SuperGUIAppBuilder --export-exe examples/$a.sgab outex/$a
+            outex/$a --screenshot shots/example_$a.png
+          done
       - name: Full example with sign-in (exported, locked until sign-in)
         run: |
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager_secure.sgab outsec/SalesManager
