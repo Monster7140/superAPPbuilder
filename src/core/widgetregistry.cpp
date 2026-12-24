@@ -285,9 +285,30 @@ WidgetRegistry::WidgetRegistry()
              QList<PropDef>() << P("bindTable", "table", QString(), "Data binding", "Editable table")
                               << P("bindQuery", "sql", QString(), "Data binding", "Or a read-only query")
                               << P("filter", "string", QString(), "Data binding", "SQL WHERE clause, e.g. region = 'North'")
-                              << P("editable", "bool", true) << P("showId", "bool", false) << P("alternatingRows", "bool", true)
-                              << P("sortable", "bool", true),
-             QStringList() << "selected" << "edited")
+                              << P("columnSettings", "text", QString(), "Columns", "Press ... to edit: titles, number formats, cell types, totals, drop-down lists, validation, calculated columns. One line per column: Amount | title=Total | format=$#,##0.00 | total=sum")
+                              << P("conditionalFormats", "text", QString(), "Columns", "One rule per line: Amount > 1000 : green bold  /  Amount : bar blue  /  Amount : scale red yellow green  /  Status = Late : red row")
+                              << P("sort", "string", QString(), "Columns", "Order at start, e.g. Amount desc, Name")
+                              << P("frozenColumns", "int", 0, "Columns", "Columns that stay in view when scrolling sideways")
+                              << P("editable", "bool", true) << P("allowAdd", "bool", true, "Properties", "Users may add rows (Ctrl++, paste below the last row)")
+                              << P("allowDelete", "bool", true, "Properties", "Users may delete rows (Ctrl+-)")
+                              << P("allowCustomize", "bool", true, "Properties", "Users may change formats, highlights, hidden and frozen columns in the running app")
+                              << P("rememberLayout", "bool", false, "Properties", "Keep the user's column order, widths, formats and sorting for the next start")
+                              << P("sortable", "bool", true, "Properties", "Click a heading to sort, Shift+click to sort by several columns")
+                              << P("filterButtons", "bool", true, "Properties", "Excel-like filter menu in every heading")
+                              << P("showToolbar", "bool", false, "Properties", "Buttons above the table: add, delete, undo, redo, find, totals, export")
+                              << P("showTotals", "bool", false, "Properties", "Totals row under the table (choose the function with total= in columnSettings or by clicking it)")
+                              << P("showStatusBar", "bool", false, "Properties", "Row count, and sum / average / count of the selected cells")
+                              << E("selectionMode", QStringList() << "cells" << "rows", "cells", "Properties", "cells = select ranges like in Excel, rows = whole rows")
+                              << P("showId", "bool", false) << P("showRowNumbers", "bool", true) << P("showGridLines", "bool", true)
+                              << P("alternatingRows", "bool", true) << P("rowHeight", "int", 24) << P("wrapText", "bool", false),
+             QStringList() << "selected" << "edited" << "cellEdited" << "rowAdded" << "rowsDeleted" << "doubleClicked" << "filtered")
+        << T("TableManager", "Table Manager", data, "▤", "Lets the app's users manage the tables: create, rename, copy and delete tables, add, rename and convert columns, "
+             "import Excel files and edit the rows like in Excel", QSize(760, 420),
+             QList<PropDef>() << P("tables", "string", QString(), "Data binding", "Comma-separated tables to show; empty = every table of the app")
+                              << P("editable", "bool", true, "Properties", "Users may change, add and delete rows")
+                              << P("allowStructure", "bool", true, "Properties", "Users may create, rename and delete tables and columns")
+                              << P("allowImport", "bool", true, "Properties", "Show the Import button (Excel and CSV files)"),
+             QStringList() << "selected" << "changed")
         << T("RecordNavigator", "Record Navigator", data, "⇆", "First/previous/next/last/new/delete/save for a table", QSize(380, 34),
              QList<PropDef>() << P("bindTable", "table", QString(), "Data binding") << P("showEditButtons", "bool", true),
              QStringList() << "moved")
@@ -369,10 +390,12 @@ WidgetRegistry::WidgetRegistry()
         << T("Timer", "Timer", basic, "⏱", "Fires a timeout event periodically (invisible at run time)", QSize(80, 40),
              QList<PropDef>() << P("interval", "int", 1000, "Properties", "Milliseconds") << P("running", "bool", false, "Properties", "Start automatically"),
              QStringList() << "timeout")
-        << T("Spreadsheet", "Spreadsheet (Excel)", excel, "⊞", "Shows Excel workbooks directly: every tab of one or many .xlsx/.csv files, merged cells, editable, savable", QSize(520, 280),
+        << T("Spreadsheet", "Spreadsheet (Excel)", excel, "⊞", "Shows Excel workbooks directly: every tab of one or many .xlsx/.csv files, live formulas, formats, merged cells, editable, savable", QSize(520, 280),
              QList<PropDef>() << P("filePath", "files", QString(), "Properties", "One or more .xlsx/.xlsm/.csv files separated by ; (relative paths are next to the project)")
                               << P("sheet", "string", QString(), "Properties", "Comma-separated sheet names to show; empty = every tab")
                               << P("editable", "bool", true) << P("showTabs", "bool", true)
+                              << P("showFormulaBar", "bool", true, "Properties", "Cell name and formula above the sheet")
+                              << P("showToolbar", "bool", false, "Properties", "Bold, colours, number formats, sums, rows and columns, save")
                               << P("bindTable", "table", QString(), "Data binding", "Or show a database table as a sheet"),
              QStringList() << "changed" << "selected" << "sheetChanged")
         << T("PivotTable", "Pivot Table", data, "⊡", "Cross-tab: rows x columns with sum/avg/count/min/max and totals", QSize(420, 220),
@@ -453,10 +476,10 @@ QString WidgetRegistry::iconName(const QString &type)
         {"SpinBox", "hash"}, {"DoubleSpinBox", "percent"}, {"CheckBox", "square-check"}, {"RadioButton", "circle-dot"},
         {"ComboBox", "chevrons-up-down"}, {"ListBox", "list"}, {"DateEdit", "calendar-days"}, {"Calendar", "calendar"},
         {"Slider", "sliders-horizontal"}, {"ProgressBar", "loader"}, {"GroupBox", "frame"}, {"Panel", "square-dashed-mouse-pointer"},
-        {"Line", "minus"}, {"Image", "image"}, {"DataGrid", "table"}, {"RecordNavigator", "arrow-left-right"},
+        {"Line", "minus"}, {"Image", "image"}, {"DataGrid", "table"}, {"TableManager", "table-properties"}, {"RecordNavigator", "arrow-left-right"},
         {"Chart", "chart-column"}, {"KpiCard", "trending-up"}, {"SearchBox", "search"}, {"ExcelImport", "file-down"},
         {"ExcelExport", "file-up"}, {"ReportButton", "file-text"}, {"ReportView", "book-open"}, {"Console", "square-terminal"},
-        {"Timer", "timer"}, {"Spreadsheet", "sheet"}, {"PivotTable", "table-properties"}, {"TreeView", "list-tree"},
+        {"Timer", "timer"}, {"Spreadsheet", "sheet"}, {"PivotTable", "table-2"}, {"TreeView", "list-tree"},
         {"Gauge", "gauge"}, {"LcdNumber", "binary"}, {"Dial", "circle-dashed"}, {"TimeEdit", "clock"},
         {"DateTimeEdit", "calendar-clock"}, {"ToggleSwitch", "toggle-right"}, {"FilePicker", "folder-open"}, {"Hyperlink", "link"},
         {"Tags", "tags"}, {"Badge", "badge-check"}, {"Avatar", "circle-user"}, {"Icon", "sparkle"}, {"Alert", "circle-exclamation-point"},

@@ -6,6 +6,10 @@
 #include "chartwidget.h"
 #include "databinder.h"
 #include "extrawidgets.h"
+#include "datagrid.h"
+#include "formulaengine.h"
+#include "numberformat.h"
+#include "tablemanager.h"
 #include "importer.h"
 #include "sheetbuilder.h"
 #include "runtime.h"
@@ -1025,6 +1029,135 @@ QVariant WidgetProxy::rows()
 
 // ---------------------------------------------------------------- spreadsheet
 
+// ---------------------------------------------------------------- data grid
+
+static DataGridView *gridOf(QWidget *w)
+{
+    if (TableManagerWidget *t = qobject_cast<TableManagerWidget *>(w)) return t->grid();
+    return qobject_cast<DataGridView *>(w);
+}
+
+#define REQUIRE_GRID(ret) REQUIRE_W(ret) DataGridView *g = gridOf(w()); \
+    if (!g) { m_rt->reportError(QStringLiteral("%1 is not a Data Grid").arg(m_name)); return ret; }
+
+static int gridColumn(DataGridView *g, const QVariant &c)
+{
+    const QVariant v = normalize(c);
+    if (v.type() == QVariant::String) return g->columnIndex(v.toString());
+    // numbers count the columns shown, from 1
+    int n = v.toInt();
+    foreach (const GridColumn &x, g->columns()) if (!g->isColumnHidden(g->columnIndex(x.name)) && --n == 0) return g->columnIndex(x.name);
+    return -1;
+}
+
+#define REQUIRE_COLUMN(c, ret) const int col = gridColumn(g, c); \
+    if (col < 0) { m_rt->reportError(QStringLiteral("%1: no column '%2'").arg(m_name, str(c))); return ret; }
+
+QVariant WidgetProxy::selectedRows()
+{
+    REQUIRE_GRID(QVariantList());
+    QVariantList out;
+    foreach (int r, g->selectedRows()) out << m_rt->binder()->gridRow(g, r);
+    return out;
+}
+void WidgetProxy::sortBy(const QVariant &order) { REQUIRE_GRID(); g->sortBy(str(order)); }
+void WidgetProxy::clearFilters() { REQUIRE_GRID(); g->clearFilters(); }
+void WidgetProxy::filterColumn(const QVariant &column, const QVariant &what)
+{
+    REQUIRE_GRID();
+    REQUIRE_COLUMN(column, );
+    const QVariant v = normalize(what);
+    GridFilter f;
+    if (v.type() == QVariant::List || v.type() == QVariant::StringList) {
+        f.useValues = true;
+        foreach (const QVariant &x, toList(v)) {
+            if (x.isNull() || x.toString().isEmpty()) f.blanks = true;
+            else if (x.type() == QVariant::Double || x.type() == QVariant::Int || x.type() == QVariant::LongLong) {
+                f.values << NumberFormat::plain(x);
+                if (g->isNumericColumn(col) && !f.values.last().contains('.')) f.values << f.values.last() + QStringLiteral(".0");   // REAL columns
+            } else f.values << x.toString();
+        }
+    } else if (!v.toString().trimmed().isEmpty() && !GridCondition::parse(v.toString(), &f.condition)) {
+        f.condition.op = QStringLiteral("=");
+        f.condition.a = v.toString();
+    }
+    g->setColumnFilter(g->columnNames().at(col), f);
+}
+QVariant WidgetProxy::column(const QVariant &column)
+{
+    REQUIRE_GRID(QVariantMap());
+    REQUIRE_COLUMN(column, QVariantMap());
+    const GridColumn c = g->column(col);
+    QVariantMap m;
+    m.insert(QStringLiteral("name"), c.name);
+    foreach (const QString &k, GridColumn::keys()) m.insert(k, c.get(k));
+    return m;
+}
+void WidgetProxy::setColumn(const QVariant &column, const QVariant &settings)
+{
+    REQUIRE_GRID();
+    const QVariantMap m = normalize(settings).toMap();
+    GridColumn c;
+    const int col = gridColumn(g, column);
+    if (col >= 0) c = g->column(col);
+    else if (m.contains(QStringLiteral("formula"))) c.name = str(column);   // a new calculated column
+    else { m_rt->reportError(QStringLiteral("%1: no column '%2'").arg(m_name, str(column))); return; }
+    for (QVariantMap::const_iterator it = m.constBegin(); it != m.constEnd(); ++it)
+        if (!c.set(it.key(), it.value())) m_rt->reportError(QStringLiteral("%1.setColumn: unknown setting '%2' (%3)").arg(m_name, it.key(), GridColumn::keys().join(QStringLiteral(", "))));
+    g->setColumn(c);
+}
+void WidgetProxy::highlight(const QVariant &rule)
+{
+    REQUIRE_GRID();
+    const QString line = str(rule).trimmed();
+    if (line.isEmpty()) { g->setConditionalFormats(QString()); return; }
+    const GridRule r = GridRule::parse(line, g->columnNames());
+    if (!r.error.isEmpty()) { m_rt->reportError(QStringLiteral("%1.highlight: %2").arg(m_name, r.error)); return; }
+    if (g->conditionalFormats().split('\n').contains(line)) return;
+    g->setConditionalFormats(g->conditionalFormats().trimmed().isEmpty() ? line : g->conditionalFormats() + '\n' + line);
+}
+QVariant WidgetProxy::total(const QVariant &column, const QVariant &function)
+{
+    REQUIRE_GRID(QVariant());
+    REQUIRE_COLUMN(column, QVariant());
+    QString f = str(function);
+    if (f.isEmpty() && g->column(col).total.isEmpty()) f = QStringLiteral("sum");
+    return g->total(col, f);
+}
+QVariant WidgetProxy::addRow(const QVariant &values)
+{
+    REQUIRE_GRID(QVariant());
+    QString err;
+    const QVariant id = g->addRow(normalize(values).toMap(), &err);
+    if (!err.isEmpty()) m_rt->reportError(QStringLiteral("%1.addRow: %2").arg(m_name, err));
+    return id;
+}
+QVariant WidgetProxy::deleteSelected() { REQUIRE_GRID(0); return g->deleteRows(g->selectedRows()); }
+bool WidgetProxy::undo()
+{
+    REQUIRE_W(false);
+    if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w())) return sw->undo();
+    REQUIRE_GRID(false);
+    return g->undo();
+}
+bool WidgetProxy::redo()
+{
+    REQUIRE_W(false);
+    if (SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w())) return sw->redo();
+    REQUIRE_GRID(false);
+    return g->redo();
+}
+bool WidgetProxy::find(const QVariant &text) { REQUIRE_GRID(false); return g->find(str(text)); }
+QVariant WidgetProxy::replaceAll(const QVariant &text, const QVariant &with) { REQUIRE_GRID(0); return g->replaceAll(str(text), str(with)); }
+bool WidgetProxy::exportTo(const QVariant &path)
+{
+    REQUIRE_GRID(false);
+    QString err;
+    if (g->exportTo(str(path), &err)) return true;
+    m_rt->reportError(QStringLiteral("%1.exportTo: %2").arg(m_name, err));
+    return false;
+}
+
 #define REQUIRE_SHEET(ret) REQUIRE_W(ret) SpreadsheetWidget *sw = qobject_cast<SpreadsheetWidget *>(w()); \
     if (!sw) { m_rt->reportError(QStringLiteral("%1 is not a Spreadsheet").arg(m_name)); return ret; }
 
@@ -1092,8 +1225,38 @@ void WidgetProxy::selectSheet(const QVariant &sheet)
     sw->setCurrentSheet(i);
 }
 
+QVariant WidgetProxy::formula(const QVariant &a, const QVariant &b, const QVariant &sheet)
+{
+    REQUIRE_SHEET(QVariant());
+    int r = 0, c = 0;
+    bool usedB = false;
+    if (!cellArgs(a, b, r, c, &usedB)) { m_rt->reportError(QStringLiteral("%1.formula: invalid cell").arg(m_name)); return QVariant(); }
+    return sw->formula(sheetArg(sw, usedB ? sheet : b), r, c);
+}
+
+void WidgetProxy::setFormat(const QVariant &range, const QVariant &format, const QVariant &sheet)
+{
+    REQUIRE_SHEET();
+    const QList<QRect> r = FormulaEngine::references(str(range).toUpper());
+    const int s = sheetArg(sw, sheet);
+    if (r.isEmpty() || s < 0) { m_rt->reportError(QStringLiteral("%1.setFormat: '%2' is no range such as B2:B9").arg(m_name, str(range))); return; }
+    // whole columns end where the data ends
+    const QRect used = r.first() & QRect(0, 0, qMax(sw->columnCount(s), 1), qMax(sw->rowCount(s), 1));
+    const QRect area = r.first().width() > 1000 || r.first().height() > 100000 ? used : r.first();
+    for (int row = area.top(); row <= area.bottom(); ++row) for (int c = area.left(); c <= area.right(); ++c) {
+        CellStyle st = sw->cellStyle(s, row, c);
+        st.format = NumberFormat::resolve(str(format));
+        sw->setCellStyle(s, QRect(c, row, 1, 1), st);
+    }
+}
+
 QVariant WidgetProxy::cell(const QVariant &a, const QVariant &b, const QVariant &sheet)
 {
+    if (DataGridView *g = gridOf(w())) {
+        const int row = normalize(a).toInt() - 1;
+        REQUIRE_COLUMN(b, QVariant());
+        return g->model() && row >= 0 && row < g->model()->rowCount() ? g->cellValue(row, col) : QVariant();
+    }
     REQUIRE_SHEET(QVariant());
     int r = 0, c = 0;
     bool usedB = false;
@@ -1104,6 +1267,15 @@ QVariant WidgetProxy::cell(const QVariant &a, const QVariant &b, const QVariant 
 
 void WidgetProxy::setCell(const QVariant &a, const QVariant &b, const QVariant &c3, const QVariant &sheet)
 {
+    if (DataGridView *g = gridOf(w())) {
+        const int row = normalize(a).toInt() - 1;
+        REQUIRE_COLUMN(b, );
+        QString err;
+        if (!g->model() || row < 0 || row >= g->model()->rowCount()) err = QStringLiteral("no row %1").arg(row + 1);
+        else g->setCells(QList<DataGridView::Edit>() << DataGridView::Edit{ row, col, normalize(c3) }, QStringLiteral("change"), normalize(c3).type() == QVariant::String, &err);
+        if (!err.isEmpty()) m_rt->reportError(QStringLiteral("%1.setCell: %2").arg(m_name, err));
+        return;
+    }
     REQUIRE_SHEET();
     int r = 0, c = 0;
     bool usedB = false;
@@ -1115,8 +1287,18 @@ void WidgetProxy::setCell(const QVariant &a, const QVariant &b, const QVariant &
     sw->setCell(s, r, c, value);
 }
 
-QVariant WidgetProxy::rowCount(const QVariant &sheet) { REQUIRE_SHEET(0); return sw->rowCount(sheetArg(sw, sheet)); }
-QVariant WidgetProxy::columnCount(const QVariant &sheet) { REQUIRE_SHEET(0); return sw->columnCount(sheetArg(sw, sheet)); }
+QVariant WidgetProxy::rowCount(const QVariant &sheet)
+{
+    if (DataGridView *g = gridOf(w())) return g->model() ? g->model()->rowCount() : 0;
+    REQUIRE_SHEET(0); 
+    return sw->rowCount(sheetArg(sw, sheet));
+}
+QVariant WidgetProxy::columnCount(const QVariant &sheet)
+{
+    if (DataGridView *g = gridOf(w())) return g->columnNames().size();
+    REQUIRE_SHEET(0); 
+    return sw->columnCount(sheetArg(sw, sheet));
+}
 
 QVariant WidgetProxy::sheetRows(const QVariant &sheet)
 {
@@ -1175,7 +1357,7 @@ QVariant WidgetProxy::current()
     return b->currentRecord(table);
 }
 void WidgetProxy::setQuery(const QVariant &sql) { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->setGridQuery(w(), str(sql)); }
-void WidgetProxy::setTable(const QVariant &table) { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->setGridTable(w(), str(table)); }
+void WidgetProxy::setTable(const QVariant &table) { REQUIRE_W(); if (TableManagerWidget *t = qobject_cast<TableManagerWidget *>(w())) { t->refresh(); t->setCurrentTable(str(table)); return; } if (m_rt->binder()) m_rt->binder()->setGridTable(w(), str(table)); }
 void WidgetProxy::setFilter(const QVariant &where) { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->setGridFilter(w(), str(where)); }
 void WidgetProxy::refresh() { REQUIRE_W(); if (m_rt->binder()) m_rt->binder()->refreshWidget(w()); }
 void WidgetProxy::next()

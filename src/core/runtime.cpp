@@ -3,6 +3,8 @@
 #include "compat.h"
 #include "aipanel.h"
 #include "extrawidgets.h"
+#include "datagrid.h"
+#include "tablemanager.h"
 #include "loginwidgets.h"
 #include <QSettings>
 #include <QTimer>
@@ -382,6 +384,43 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
             }
         });
         if (remember) lp->setUserName(QSettings().value(QStringLiteral("sgab/lastUser/") + m_project.name).toString());
+        return;
+    }
+    if (DataGridView *g = qobject_cast<DataGridView *>(w)) {
+        connect(g, &DataGridView::cellEdited, this, [this, name](int row, const QString &column, const QVariant &value, const QVariant &before) {
+            dispatch(name, QStringLiteral("cellEdited"), QVariantList() << row + 1 << column << value << before);
+        });
+        connect(g, &DataGridView::rowAdded, this, [this, name](const QVariant &id) { dispatch(name, QStringLiteral("rowAdded"), QVariantList() << id); });
+        connect(g, &DataGridView::rowsDeleted, this, [this, name](int n) { dispatch(name, QStringLiteral("rowsDeleted"), QVariantList() << n); });
+        connect(g, &DataGridView::filterChanged, this, [this, name, g]() { dispatch(name, QStringLiteral("filtered"), QVariantList() << (g->model() ? g->model()->rowCount() : 0)); });
+        connect(g, &DataGridView::doubleClicked, this, [this, name, g](const QModelIndex &i) {
+            dispatch(name, QStringLiteral("doubleClicked"), QVariantList() << m_binder->gridRow(g, i.row()) << g->columnNames().value(i.column()));
+        });
+        return;
+    }
+    if (TableManagerWidget *tm = qobject_cast<TableManagerWidget *>(w)) {
+        connect(tm, &TableManagerWidget::tableSelected, this, [this, name](const QString &t) { dispatch(name, QStringLiteral("selected"), QVariantList() << t); });
+        connect(tm, &TableManagerWidget::tablesChanged, this, [this, name, tm]() { dispatch(name, QStringLiteral("changed"), QVariantList() << tm->currentTable()); });
+        connect(tm, &TableManagerWidget::importRequested, this, [this, name, tm]() {
+            const QString path = openFile(QStringLiteral("Excel and CSV files (*.xlsx *.xlsm *.csv *.tsv *.txt)"), QStringLiteral("Import into the app"));
+            if (path.isEmpty()) return;
+            // never replace a table the app already has: files with the same sheet names get a prefix
+            QString err, prefix;
+            WorkbookData wb;
+            if (!Importer::readAny(path, wb, &err)) { message(err, QStringLiteral("Import")); return; }
+            foreach (const SheetData &s, wb.sheets) if (m_db->hasTable(Importer::sanitizeName(s.name))) prefix = Importer::sanitizeName(QFileInfo(path).completeBaseName()) + '_';
+            for (int k = 2; !prefix.isEmpty(); ++k) {
+                bool taken = false;
+                foreach (const SheetData &s, wb.sheets) if (m_db->hasTable(prefix + Importer::sanitizeName(s.name))) taken = true;
+                if (!taken) break;
+                prefix = Importer::sanitizeName(QFileInfo(path).completeBaseName()) + QStringLiteral("_%1_").arg(k);
+            }
+            const QStringList t = importExcel(path, QStringList(), prefix, true, &err);
+            if (t.isEmpty()) { message(err, QStringLiteral("Import")); return; }
+            tm->refresh();
+            tm->setCurrentTable(t.first());
+            dispatch(name, QStringLiteral("changed"), QVariantList() << t.first());
+        });
         return;
     }
     if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) {

@@ -5,6 +5,8 @@
 #include "chartwidget.h"
 #include "compat.h"
 #include "extrawidgets.h"
+#include "datagrid.h"
+#include "tablemanager.h"
 #include "iconset.h"
 #include "modernwidgets.h"
 #include "widgetregistry.h"
@@ -195,13 +197,9 @@ QWidget *create(const WidgetItem &item, QWidget *parent, bool designMode)
     else if (t == QLatin1String("Panel") || t == QLatin1String("Line")) w = new QFrame(parent);
     else if (t == QLatin1String("Image")) w = new ImageView(parent);
     else if (t == QLatin1String("DataGrid")) {
-        QTableView *v = new QTableView(parent);
-        v->setSelectionBehavior(QAbstractItemView::SelectRows);
-        v->setSelectionMode(QAbstractItemView::SingleSelection);
-        v->horizontalHeader()->setStretchLastSection(true);
-        v->verticalHeader()->setDefaultSectionSize(24);
-        w = v;
+        w = new DataGridView(parent);
     }
+    else if (t == QLatin1String("TableManager")) w = new TableManagerWidget(parent);
     else if (t == QLatin1String("RecordNavigator")) w = new RecordNavigator(parent);
     else if (t == QLatin1String("Chart")) w = new ChartWidget(parent);
     else if (t == QLatin1String("KpiCard")) w = new KpiCard(parent);
@@ -445,11 +443,9 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
     } else if (t == QLatin1String("Image")) {
         static_cast<ImageView *>(w)->setImagePath(resolvePath(PROP("path").toString()), PROP("scaled").toBool());
     } else if (t == QLatin1String("DataGrid")) {
-        QTableView *v = static_cast<QTableView *>(w);
-        v->setAlternatingRowColors(PROP("alternatingRows").toBool());
-        v->setSortingEnabled(PROP("sortable").toBool() && !designMode);
-        v->setEditTriggers(PROP("editable").toBool() ? QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed
-                                                     : QAbstractItemView::NoEditTriggers);
+        static_cast<DataGridView *>(w)->configure(item.props, designMode);
+    } else if (TableManagerWidget *tm = qobject_cast<TableManagerWidget *>(w)) {
+        tm->configure(item.props, designMode);
     } else if (t == QLatin1String("RecordNavigator")) {
         static_cast<RecordNavigator *>(w)->setEditButtonsVisible(PROP("showEditButtons").toBool());
     } else if (t == QLatin1String("Chart")) {
@@ -512,6 +508,8 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         SpreadsheetWidget *sw = static_cast<SpreadsheetWidget *>(w);
         sw->setEditable(PROP("editable").toBool() && !designMode);
         sw->setShowTabs(PROP("showTabs").toBool());
+        sw->setShowFormulaBar(PROP("showFormulaBar").toBool());
+        sw->setShowToolbar(PROP("showToolbar").toBool());
         QString files = PROP("filePath").toString().trimmed();
         QString key = files + QLatin1Char('|') + PROP("sheet").toString();
         if (w->property("sgabLoadedKey").toString() != key) {
@@ -587,7 +585,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         // Keep factory default styles for special buttons unless the user overrides colors.
         bool special = t == QLatin1String("ExcelImport") || t == QLatin1String("ExcelExport") || t == QLatin1String("ReportButton");
         if (!(special && css.isEmpty()) && t != QLatin1String("Timer") && t != QLatin1String("Console") && t != QLatin1String("AiAssistant")
-            && t != QLatin1String("LoginPanel") && t != QLatin1String("UserManager") && t != QLatin1String("UserMenu"))
+            && t != QLatin1String("LoginPanel") && t != QLatin1String("UserManager") && t != QLatin1String("TableManager") && t != QLatin1String("UserMenu"))
             w->setStyleSheet(css);
     }
 #undef PROP

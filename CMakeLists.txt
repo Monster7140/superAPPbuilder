@@ -73,6 +73,14 @@ set(CORE_SOURCES
   src/core/auth.cpp
   src/core/loginwidgets.cpp
   src/core/winarch.cpp
+  src/core/numberformat.cpp
+  src/core/gridcolumns.cpp
+  src/core/datagrid.cpp
+  src/core/griddialogs.cpp
+  src/core/tabletools.cpp
+  src/core/tablemanager.cpp
+  src/core/formulaengine.cpp
+  src/core/spreadsheet.cpp
   src/core/compat.h
   src/resources/resources.qrc
 )

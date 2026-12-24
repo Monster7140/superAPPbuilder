@@ -197,6 +197,23 @@ const Doc kDocs[] = {
     { "widget.refresh", "", "Reloads the widget's data." },
     { "widget.next", "", "Moves to the next record." },
     { "widget.previous", "", "Moves to the previous record." },
+    { "widget.selectedRows", "list", "The selected rows of a grid as objects." },
+    { "widget.sortBy", "", "Sorts a grid, e.g. 'Amount desc, Name'; '' = original order." },
+    { "widget.filterColumn", "", "Filters one column: a list of values or a condition such as '> 100', 'contains north', 'top 10'; nothing = no filter." },
+    { "widget.clearFilters", "", "Removes every column filter." },
+    { "widget.column", "object", "Settings of a grid column: title, format, type, total, formula, hidden, width ..." },
+    { "widget.setColumn", "", "Changes a grid column, e.g. setColumn('Amount', {format: '$#,##0.00', total: 'sum'})." },
+    { "widget.highlight", "", "Adds a conditional format, e.g. 'Amount > 1000 : green bold' or 'Amount : bar blue'; '' removes all." },
+    { "widget.total", "value", "Total of a column over the rows shown: sum, avg, count, min, max, distinct." },
+    { "widget.addRow", "id", "Adds a row, e.g. addRow({Name: 'Ann'}); returns its id." },
+    { "widget.deleteSelected", "number", "Deletes the selected rows (undo brings them back)." },
+    { "widget.undo", "bool", "Undoes the last change made in the grid." },
+    { "widget.redo", "bool", "Repeats the change that was undone." },
+    { "widget.find", "bool", "Moves to the next cell that contains the text." },
+    { "widget.replaceAll", "number", "Replaces a text in every cell shown; returns the number of cells." },
+    { "widget.exportTo", "bool", "Saves what the grid shows as .xlsx or .csv, with titles, formats and totals." },
+    { "widget.formula", "text", "Formula of a cell, e.g. formula('B3') is '=SUM(B1:B2)'." },
+    { "widget.setFormat", "", "Number format of cells, e.g. setFormat('B2:B9', '#,##0.00')." },
     { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab)." },
     { "widget.sheets", "list", "Sheet names of a spreadsheet." },
     { "widget.currentSheet", "text", "Name of the sheet that is shown." },
@@ -331,6 +348,8 @@ bool typeUses(const WidgetType *t, const QString &id, const QString &group)
         return id.contains(QLatin1String("Grid")) || id.contains(QLatin1String("Pivot")) || id.contains(QLatin1String("Navigator"))
                || id.contains(QLatin1String("Tree")) || id == QLatin1String("CardList");
     if (group == QLatin1String("query")) return t->prop(QStringLiteral("bindQuery")) || typeUses(t, id, QStringLiteral("grid")) || id == QLatin1String("Chart");
+    if (group == QLatin1String("datagrid")) return id == QLatin1String("DataGrid") || id == QLatin1String("TableManager");
+    if (group == QLatin1String("cells")) return id == QLatin1String("DataGrid") || id == QLatin1String("TableManager") || id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("sheet")) return id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("chart")) return id == QLatin1String("Chart") || id.contains(QLatin1String("Spark"));
     if (group == QLatin1String("timer")) return id == QLatin1String("Timer");
@@ -348,13 +367,16 @@ QString groupOf(const QString &member)
         const char *list[] = { "items", "currentIndex", "currentText", "addItem", "setItems", "count", 0 };
         const char *grid[] = { "selectedRow", "selectedIndex", "rows", "setTable", "setFilter", "next", "previous", 0 };
         const char *query[] = { "setQuery", 0 };
-        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "cell", "setCell", "rowCount", "columnCount",
+        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "rowCount", "columnCount",
                                 "sheetRows", "addSheet", "save", "toTable", "files", 0 };
+        const char *cells[] = { "cell", "setCell", 0 };
+        const char *datagrid[] = { "selectedRows", "sortBy", "filterColumn", "clearFilters", "column", "setColumn", "highlight", "total", "addRow",
+                                   "deleteSelected", "undo", "redo", "find", "replaceAll", "exportTo", 0 };
         const char *chart[] = { "setData", "setChartType", 0 };
         const char *timer[] = { "start", "stop", 0 };
         const char *modern[] = { "subtitle", "accent", "variant", "icon", "current", "selected", "running", 0 };
         const char *click[] = { "click", 0 };
-        struct { const char *name; const char **m; } groups[] = { { "list", list }, { "grid", grid }, { "query", query }, { "sheet", sheet },
+        struct { const char *name; const char **m; } groups[] = { { "list", list }, { "grid", grid }, { "query", query }, { "sheet", sheet }, { "cells", cells }, { "datagrid", datagrid },
                                                                  { "chart", chart }, { "timer", timer }, { "modern", modern }, { "click", click } };
         for (unsigned i = 0; i < sizeof(groups) / sizeof(groups[0]); ++i)
             for (const char **m = groups[i].m; *m; ++m) g.insert(QString::fromLatin1(*m).toLower(), QString::fromLatin1(groups[i].name));

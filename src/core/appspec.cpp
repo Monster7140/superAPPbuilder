@@ -107,7 +107,7 @@ QString prefixFor(const QString &type)
         {"Label", "lbl"}, {"Button", "btn"}, {"LineEdit", "txt"}, {"TextEdit", "memo"}, {"SpinBox", "spn"},
         {"DoubleSpinBox", "num"}, {"CheckBox", "chk"}, {"RadioButton", "opt"}, {"ComboBox", "cbo"}, {"ListBox", "lst"},
         {"DateEdit", "dte"}, {"Calendar", "cal"}, {"Slider", "sld"}, {"ProgressBar", "prg"}, {"GroupBox", "grp"},
-        {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"RecordNavigator", "nav"},
+        {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"TableManager", "tables"}, {"RecordNavigator", "nav"},
         {"Chart", "chart"}, {"KpiCard", "kpi"}, {"SearchBox", "search"}, {"ExcelImport", "btnImport"},
         {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
         {"Timer", "timer"}, {"Spreadsheet", "sheet"}, {"PivotTable", "pivot"}, {"TreeView", "tree"}, {"Gauge", "gauge"},
@@ -285,7 +285,7 @@ QString Compiler::kindOf(const QJsonObject &it, QString *widgetType)
     static const char *security[][2] = {
         {"login", "LoginPanel"}, {"signin", "LoginPanel"}, {"logon", "LoginPanel"}, {"loginform", "LoginPanel"}, {"loginscreen", "LoginPanel"},
         {"loginpanel", "LoginPanel"}, {"loginbox", "LoginPanel"}, {"signinform", "LoginPanel"}, {"loggin", "LoginPanel"}, {"lgin", "LoginPanel"},
-        {"users", "UserManager"}, {"usermanager", "UserManager"}, {"useradmin", "UserManager"}, {"manageusers", "UserManager"}, {"accounts", "UserManager"},
+        {"tablemanager", "TableManager"}, {"tableadmin", "TableManager"}, {"managetables", "TableManager"}, {"users", "UserManager"}, {"usermanager", "UserManager"}, {"useradmin", "UserManager"}, {"manageusers", "UserManager"}, {"accounts", "UserManager"},
         {"usermenu", "UserMenu"}, {"logout", "UserMenu"}, {"signout", "UserMenu"}, {"logoutbutton", "UserMenu"}, {"account", "UserMenu"},
         {"currentuser", "UserMenu"}, {0, 0}};
     for (int i = 0; security[i][0]; ++i)

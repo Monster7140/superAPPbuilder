@@ -326,12 +326,47 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
+    // data grids: rows are 1-based, columns by name or number
+    Q_INVOKABLE QVariant selectedRows();
+    Q_INVOKABLE void sortBy(const QVariant &order);
+    Q_INVOKABLE void filterColumn(const QVariant &column, const QVariant &valuesOrCondition = QVariant());
+    Q_INVOKABLE void clearFilters();
+    Q_INVOKABLE QVariant column(const QVariant &column);
+    Q_INVOKABLE void setColumn(const QVariant &column, const QVariant &settings);
+    Q_INVOKABLE void highlight(const QVariant &rule);
+    Q_INVOKABLE QVariant total(const QVariant &column, const QVariant &function = QVariant());
+    Q_INVOKABLE QVariant addRow(const QVariant &values = QVariant());
+    Q_INVOKABLE QVariant deleteSelected();
+    Q_INVOKABLE bool undo();
+    Q_INVOKABLE bool redo();
+    Q_INVOKABLE bool find(const QVariant &text);
+    Q_INVOKABLE QVariant replaceAll(const QVariant &text, const QVariant &with);
+    Q_INVOKABLE bool exportTo(const QVariant &path);
+    Q_INVOKABLE QVariant SelectedRows() { return selectedRows(); }
+    Q_INVOKABLE void SortBy(const QVariant &o) { sortBy(o); }
+    Q_INVOKABLE void FilterColumn(const QVariant &c, const QVariant &v = QVariant()) { filterColumn(c, v); }
+    Q_INVOKABLE void ClearFilters() { clearFilters(); }
+    Q_INVOKABLE QVariant Column(const QVariant &c) { return column(c); }
+    Q_INVOKABLE void SetColumn(const QVariant &c, const QVariant &s) { setColumn(c, s); }
+    Q_INVOKABLE void Highlight(const QVariant &r) { highlight(r); }
+    Q_INVOKABLE QVariant Total(const QVariant &c, const QVariant &f = QVariant()) { return total(c, f); }
+    Q_INVOKABLE QVariant AddRow(const QVariant &v = QVariant()) { return addRow(v); }
+    Q_INVOKABLE QVariant DeleteSelected() { return deleteSelected(); }
+    Q_INVOKABLE bool Undo() { return undo(); }
+    Q_INVOKABLE bool Redo() { return redo(); }
+    Q_INVOKABLE bool Find(const QVariant &t) { return find(t); }
+    Q_INVOKABLE QVariant ReplaceAll(const QVariant &t, const QVariant &r) { return replaceAll(t, r); }
+    Q_INVOKABLE bool ExportTo(const QVariant &p) { return exportTo(p); }
     // spreadsheets (Excel sheets shown directly); sheet = name or index, default = current tab.
     // Cells: (row, col) are 1-based like Excel, col can be a letter; or one "B3" reference.
     Q_INVOKABLE bool load(const QVariant &paths, const QVariant &sheets = QVariant());
     Q_INVOKABLE QVariant sheets();
     Q_INVOKABLE QVariant currentSheet();
     Q_INVOKABLE void selectSheet(const QVariant &sheet);
+    Q_INVOKABLE QVariant formula(const QVariant &a, const QVariant &b = QVariant(), const QVariant &sheet = QVariant());
+    Q_INVOKABLE void setFormat(const QVariant &range, const QVariant &format, const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant Formula(const QVariant &a, const QVariant &b = QVariant(), const QVariant &s = QVariant()) { return formula(a, b, s); }
+    Q_INVOKABLE void SetFormat(const QVariant &r, const QVariant &f, const QVariant &s = QVariant()) { setFormat(r, f, s); }
     Q_INVOKABLE QVariant cell(const QVariant &a, const QVariant &b = QVariant(), const QVariant &sheet = QVariant());
     Q_INVOKABLE void setCell(const QVariant &a, const QVariant &b, const QVariant &c = QVariant(), const QVariant &sheet = QVariant());
     Q_INVOKABLE QVariant rowCount(const QVariant &sheet = QVariant());

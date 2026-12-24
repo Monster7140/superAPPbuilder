@@ -1,6 +1,8 @@
 #include "databinder.h"
 #include "modernwidgets.h"
 #include "chartwidget.h"
+#include "datagrid.h"
+#include "tablemanager.h"
 #include "compat.h"
 #include "extrawidgets.h"
 #include "importer.h"
@@ -34,6 +36,18 @@
 #include <QTimer>
 #include <QtMath>
 #include <functional>
+
+// QSqlTableModel that can sort by several columns
+class GridTableModel : public QSqlTableModel {
+public:
+    GridTableModel(QObject *parent, const QSqlDatabase &db) : QSqlTableModel(parent, db) {}
+    void setOrder(const QString &order) { m_order = order; }
+    QString order() const { return m_order; }
+protected:
+    QString orderByClause() const override { return m_order.isEmpty() ? QSqlTableModel::orderByClause() : QStringLiteral("ORDER BY ") + m_order; }
+private:
+    QString m_order;
+};
 
 namespace {
 
@@ -137,7 +151,7 @@ DataBinder::TableContext *DataBinder::context(const QString &table, bool create)
     if (ctx || !create) return ctx;
     if (!m_db || !m_db->hasTable(table)) return 0;
     ctx = new TableContext;
-    ctx->model = new QSqlTableModel(this, m_db->connection());
+    ctx->model = new GridTableModel(this, m_db->connection());
     ctx->model->setTable(table);
     ctx->model->setEditStrategy(QSqlTableModel::OnFieldChange);
     m_contexts.insert(key, ctx);
@@ -160,15 +174,28 @@ DataBinder::TableContext *DataBinder::context(const QString &table, bool create)
 void DataBinder::reloadContext(const QString &table, TableContext *ctx)
 {
     // a table that was re-created with other columns (custom sheets are rebuilt) needs a new record layout
-    if (m_db && ctx->model->record().count() != m_db->columnNames(ctx->model->tableName(), true).size())
-        ctx->model->setTable(ctx->model->tableName());
+    if (m_db) {
+        const QSqlRecord rec = ctx->model->record();
+        QStringList names;
+        for (int i = 0; i < rec.count(); ++i) names << rec.fieldName(i);
+        if (names != m_db->columnNames(ctx->model->tableName(), true)) {
+            const QString filter = ctx->model->filter();
+            ctx->model->setTable(ctx->model->tableName());
+            ctx->model->setFilter(filter);
+        }
+    }
     Q_UNUSED(table);
+    // stay on the same record when the rows are sorted, filtered or changed
+    const int idCol = m_design ? -1 : ctx->model->fieldIndex(QStringLiteral("_id"));
+    const QVariant id = idCol >= 0 && ctx->row >= 0 ? ctx->model->data(ctx->model->index(ctx->row, idCol)) : QVariant();
     if (!ctx->model->select()) {
         m_lastError = ctx->model->lastError().text();
         emit error(m_lastError);
     }
     if (!m_design) fetchAll(ctx->model);   // the designer only previews the first rows
     int n = ctx->model->rowCount();
+    if (id.isValid() && !id.isNull() && !(ctx->row < n && ctx->model->data(ctx->model->index(ctx->row, idCol)) == id))
+        for (int r = 0; r < n; ++r) if (ctx->model->data(ctx->model->index(r, idCol)) == id) { ctx->row = r; break; }
     if (n == 0) ctx->row = -1;
     else if (ctx->row < 0) ctx->row = 0;
     else if (ctx->row >= n) ctx->row = n - 1;
@@ -183,9 +210,13 @@ void DataBinder::attachGridModel(QTableView *view, QAbstractItemModel *model, bo
         for (int c = 0; c < model->columnCount(); ++c) view->setColumnHidden(c, false);
         if (idCol >= 0 && !showId) view->setColumnHidden(idCol, true);
     }
-    view->resizeColumnsToContents();
-    for (int c = 0; c < model->columnCount(); ++c)
-        if (view->columnWidth(c) > 260) view->setColumnWidth(c, 260);
+    DataGridView *grid = qobject_cast<DataGridView *>(view);
+    if (grid) grid->modelAttached();
+    else {
+        view->resizeColumnsToContents();
+        for (int c = 0; c < model->columnCount(); ++c)
+            if (view->columnWidth(c) > 260) view->setColumnWidth(c, 260);
+    }
     view->horizontalHeader()->setStretchLastSection(true);
     if (!view->selectionModel()) return;
     connect(view->selectionModel(), &QItemSelectionModel::currentRowChanged, this, [this, view](const QModelIndex &cur, const QModelIndex &) {
@@ -213,10 +244,25 @@ void DataBinder::bind(QWidget *w, const WidgetItem &item)
 
     if (t == QLatin1String("DataGrid")) {
         QTableView *view = static_cast<QTableView *>(w);
+        if (DataGridView *g = qobject_cast<DataGridView *>(w)) {
+            g->setSource(m_db, this);
+            connect(g, &DataGridView::problem, this, &DataBinder::gridProblem, Qt::UniqueConnection);
+        }
         view->setProperty("sgabShowId", item.prop("showId", false).toBool());
         view->setProperty("sgabGridFilter", item.prop("filter").toString());
         if (!bindTable.isEmpty()) setGridTable(view, bindTable);
         else if (!bindQuery.isEmpty()) setGridQuery(view, bindQuery);
+        return;
+    }
+    if (TableManagerWidget *tm = qobject_cast<TableManagerWidget *>(w)) {
+        // its grid is bound like any other Data Grid
+        WidgetItem g;
+        g.type = QStringLiteral("DataGrid");
+        g.name = item.name + QStringLiteral("_grid");
+        g.props = tm->gridProperties();
+        tm->grid()->setObjectName(g.name);
+        bind(tm->grid(), g);
+        tm->setSource(m_db, this);
         return;
     }
     if (t == QLatin1String("RecordNavigator")) {
@@ -388,6 +434,7 @@ bool DataBinder::setField(const QString &table, const QString &column, const QVa
         m_lastError = ctx->model->lastError().text();
         emit error(QStringLiteral("Could not save %1.%2: %3").arg(table, column, m_lastError));
     }
+    if (ok && recalculateGrids()) reloadContext(table, ctx);
     fetchAll(ctx->model);
     ctx->row = qMin(row, ctx->model->rowCount() - 1);
     updateFieldWidgets(table);
@@ -578,6 +625,8 @@ void DataBinder::refreshQueryWidget(const Binding &b)
         WidgetAdapter::setItems(w, items);
         QString bt = w->property("sgabBindTable").toString();
         if (!bt.isEmpty()) updateFieldWidgets(bt);
+    } else if (TableManagerWidget *tm = qobject_cast<TableManagerWidget *>(w)) {
+        tm->refresh();
     } else if (t == QLatin1String("DataGrid")) {
         QTableView *v = static_cast<QTableView *>(w);
         if (!v->property("sgabGridQuery").toString().isEmpty()) setGridFilter(v, v->property("sgabGridFilter").toString());
@@ -648,11 +697,16 @@ void DataBinder::setGridTable(QWidget *grid, const QString &table)
     }
     bool prev = m_updating;
     m_updating = true;
+    DataGridView *g = qobject_cast<DataGridView *>(v);
+    if (g && !m_design) {
+        const bool changed = g->recalculate();
+        if (changed) reloadContext(table, ctx);
+    }
     attachGridModel(v, ctx->model, v->property("sgabShowId").toBool());
     int idCol = ctx->model->fieldIndex(QStringLiteral("_id"));
     if (idCol >= 0) v->setColumnHidden(idCol, !v->property("sgabShowId").toBool());
     QString f = v->property("sgabGridFilter").toString();
-    if (!f.isEmpty()) setGridFilter(v, f);
+    if (!f.isEmpty() || (g && (!g->orderSql().isEmpty() || !g->filterSql().isEmpty()))) setGridFilter(v, f);
     m_updating = prev;
     syncGridSelection(table);
 }
@@ -680,6 +734,8 @@ void DataBinder::setGridFilter(QWidget *grid, const QString &where)
     if (!where.trimmed().isEmpty()) parts << '(' + where + ')';
     QString search = v->property("sgabSearchFilter").toString();
     if (!search.isEmpty()) parts << search;
+    DataGridView *g = qobject_cast<DataGridView *>(v);
+    if (g && !g->filterSql().isEmpty()) parts << g->filterSql();
     const QString combined = parts.join(QStringLiteral(" AND "));
 
     QString table = gridTable(v);
@@ -688,17 +744,22 @@ void DataBinder::setGridFilter(QWidget *grid, const QString &where)
     if (!table.isEmpty()) {
         TableContext *ctx = context(table);
         if (ctx) {
+            // setFilter would read the rows by itself when the text changes
+            if (g) ctx->model->setOrder(g->orderSql());
             ctx->model->setFilter(combined);
             reloadContext(table, ctx);
             updateFieldWidgets(table);
             updateNavigators(table);
             syncGridSelection(table);
+            foreach (const Binding &b, m_bindings)
+                if (DataGridView *o = qobject_cast<DataGridView *>(b.widget.data())) if (o->model() == ctx->model) o->sourceChanged();
         }
     } else {
         QString base = baseQuery(v);
         if (base.endsWith(';')) base.chop(1);
         if (base.isEmpty()) { m_updating = prev; return; }
         QString sql = combined.isEmpty() ? base : QStringLiteral("SELECT * FROM (%1) WHERE %2").arg(base, combined);
+        if (g && !g->orderSql().isEmpty()) sql = QStringLiteral("SELECT * FROM (%1) ORDER BY ").arg(sql) + g->orderSql();
         QSqlQueryModel *m = qobject_cast<QSqlQueryModel *>(v->model());
         if (!m || qobject_cast<QSqlTableModel *>(m)) {
             m = new QSqlQueryModel(v);
@@ -712,6 +773,7 @@ void DataBinder::setGridFilter(QWidget *grid, const QString &where)
             emit error(QStringLiteral("%1: %2").arg(v->objectName(), m_lastError));
         }
         fetchAll(m);
+        if (g) g->sourceChanged();
     }
     m_updating = prev;
 }
@@ -784,7 +846,14 @@ void DataBinder::refreshWidget(QWidget *w)
             QString table = gridTable(v);
             if (!table.isEmpty()) {
                 TableContext *ctx = context(table);
-                if (ctx) { reloadContext(table, ctx); updateFieldWidgets(table); updateNavigators(table); syncGridSelection(table); }
+                if (ctx) {
+                    DataGridView *g = qobject_cast<DataGridView *>(v);
+                    if (g && !m_design) g->recalculate();
+                    reloadContext(table, ctx);
+                    if (g) g->sourceChanged();
+                    updateFieldWidgets(table); updateNavigators(table);
+                    syncGridSelection(table);
+                }
             } else setGridFilter(v, v->property("sgabGridFilter").toString());
         } else {
             refreshQueryWidget(b);
@@ -796,10 +865,13 @@ void DataBinder::refreshAll()
 {
     bool prev = m_updating;
     m_updating = true;
+    recalculateGrids();
     for (QHash<QString, TableContext *>::iterator it = m_contexts.begin(); it != m_contexts.end(); ++it) {
         if (!m_db->hasTable(it.value()->model->tableName())) continue;
         reloadContext(it.key(), it.value());
     }
+    foreach (const Binding &b, m_bindings)
+        if (DataGridView *g = qobject_cast<DataGridView *>(b.widget.data())) if (!gridTable(g).isEmpty()) g->sourceChanged();
     for (QHash<QString, TableContext *>::iterator it = m_contexts.begin(); it != m_contexts.end(); ++it) {
         QString table = it.value()->model->tableName();
         updateFieldWidgets(table);
@@ -807,6 +879,41 @@ void DataBinder::refreshAll()
         syncGridSelection(table);
     }
     foreach (const Binding &b, m_bindings) refreshQueryWidget(b);
+    m_updating = prev;
+}
+
+bool DataBinder::recalculateGrids()
+{
+    bool changed = false;
+    if (m_design) return false;
+    foreach (const Binding &b, m_bindings)
+        if (DataGridView *g = qobject_cast<DataGridView *>(b.widget.data())) changed = g->recalculate() || changed;
+    return changed;
+}
+
+void DataBinder::gridProblem(const QString &message)
+{
+    DataGridView *g = qobject_cast<DataGridView *>(sender());
+    emit error(g ? QStringLiteral("%1: %2").arg(g->objectName(), message) : message);
+}
+
+void DataBinder::gridWritten(QWidget *grid, const QList<int> &rows)
+{
+    const QString table = gridTable(grid);
+    TableContext *ctx = context(table);
+    if (!ctx) return;
+    bool prev = m_updating;
+    m_updating = true;
+    if (rows.isEmpty()) reloadContext(table, ctx);
+    else foreach (int r, rows) ctx->model->selectRow(r);
+    updateFieldWidgets(table);
+    updateNavigators(table);
+    foreach (const Binding &b, m_bindings) {
+        DataGridView *g = qobject_cast<DataGridView *>(b.widget.data());
+        if (g && g != grid && g->model() == ctx->model) g->sourceChanged();
+        refreshQueryWidget(b);
+    }
+    emit gridEdited(grid);
     m_updating = prev;
 }
 

@@ -1691,7 +1691,7 @@ void MainWindow::showReference()
         "<code>report.saveHtml(path)</code>, <code>report.savePdf(path)</code></td></tr></table>"
         "<h2>Widgets</h2><table><tr><td><code>w.text</code>, <code>w.value</code>, <code>w.checked</code>, <code>w.enabled</code>, <code>w.visible</code>, "
         "<code>w.items</code>, <code>w.setItems([..])</code>, <code>w.addItem(x)</code>, <code>w.clear()</code></td></tr>"
-        "<tr><td>Grids: <code>setTable(t)</code>, <code>setQuery(sql)</code>, <code>setFilter(where)</code>, <code>selectedRow()</code>, <code>rows()</code>, <code>refresh()</code></td></tr>"
+        "<tr><td>Grids: <code>setTable(t)</code>, <code>setQuery(sql)</code>, <code>setFilter(where)</code>, <code>selectedRow()</code>, <code>rows()</code>, <code>refresh()</code>, <code>sortBy('Amount desc')</code>, <code>filterColumn('Amount', '> 100')</code>, <code>setColumn('Amount', {format: '$#,##0.00', total: 'sum'})</code>, <code>highlight('Amount > 1000 : green')</code>, <code>total('Amount')</code>, <code>addRow({...})</code>, <code>undo()</code>, <code>exportTo(path)</code></td></tr>"
         "<tr><td>Charts: <code>setData(rows)</code>, <code>setQuery(sql)</code>, <code>setChartType('pie')</code>; Timer: <code>start()</code>, <code>stop()</code></td></tr></table>"
         "<h2>Languages</h2><table><tr><th>Language</th><th>How it runs</th></tr>"
         "<tr><td>JavaScript</td><td>Natively (ECMAScript 5 on Qt 5.7, newer syntax on newer Qt).</td></tr>"
