@@ -649,7 +649,8 @@ function __rowify(o, cols) {
     wrapped.previewSheet = function () { return raw.previewSheet.apply(raw, arguments).map(function (o) { return __rowify(o); }); };
     db = wrapped;
 })();
-// excel.writeSheets(path, {name: rows}): the sheets stay in the order they were written in the code
+// excel.writeSheets(path, {name: rows}): the sheets stay in the order of the object's keys
+// (Qt before 5.12 sorts the keys of an object literal; [[name, rows], ...] keeps the order everywhere)
 (function () {
     if (typeof excel === 'undefined' || excel === null) return;
     var raw = excel, wrapped = {};

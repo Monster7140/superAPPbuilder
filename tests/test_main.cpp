@@ -790,8 +790,8 @@ private slots:
         const QString dir = m_tmp.filePath(QStringLiteral("order_") + language);
         QDir().mkpath(dir);
         const QString code = QStringLiteral(
-            "excel.writeSheets('%1/a.xlsx', {'Zeta': db.table('SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Amount FROM Sales GROUP BY Region'),"
-            " 'Alpha': db.query('SELECT Region, Quantity, Amount FROM Sales LIMIT 2')})\n"
+            "excel.writeSheets('%1/a.xlsx', [['Zeta', db.table('SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Amount FROM Sales GROUP BY Region')],"   // Qt before 5.12 sorts the keys of {...} literals
+            " ['Alpha', db.query('SELECT Region, Quantity, Amount FROM Sales LIMIT 2')]])\n"
             "chart1.setData(db.query('SELECT Product, SUM(Amount) AS Amount FROM Sales GROUP BY Product'))\n"
             "excel.exportQuery('SELECT Region, Amount FROM Sales LIMIT 2', '%1/q.csv')\n"
             "report.table(db.query('SELECT Region, Amount FROM Sales LIMIT 2'), 'x')\n").arg(dir);

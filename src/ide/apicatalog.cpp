@@ -91,7 +91,7 @@ const Doc kDocs[] = {
     { "excel.exportQuery", "bool", "Writes the result of a query to a workbook." },
     { "excel.exportSource", "bool", "Writes edited data back into the layout of the original workbook." },
     { "excel.write", "bool", "Writes a list of rows to a workbook." },
-    { "excel.writeSheets", "bool", "Writes several sheets: { 'Sheet name': rows, ... }." },
+    { "excel.writeSheets", "bool", "Writes several sheets: { 'Sheet name': rows, ... }, or [['Sheet name', rows], ...] for a fixed order of the sheets." },
     { "excel.sources", "list", "The workbooks the tables came from: { file, sheet, table }." },
     { "excel.lastError", "text", "Message of the last Excel error." },
     // analysis

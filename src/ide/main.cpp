@@ -402,6 +402,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
 
     RuntimeWindow *rw = w.runApp();
     if (rw) {
+        rw->runtime()->setHeadless(true);   // a message box would wait for a click that never comes
         rw->resize(1240, 860);
         QApplication::processEvents();
         save(rw->grab().toImage(), dir, QStringLiteral("running_app.png"));
@@ -521,6 +522,7 @@ static int screenshots(MainWindow &w, const QString &dir, const QString &project
             if (QComboBox *c = rw->findChild<QComboBox *>(QStringLiteral("cboCity"))) c->setEditText(QStringLiteral("Lisbon"));
             if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("txtCity"))) e->setText(QStringLiteral("Lisbon"));
             if (QSpinBox *sp = rw->findChild<QSpinBox *>(QStringLiteral("spnCreditLimit"))) sp->setValue(25000);
+            rw->runtime()->setHeadless(true);
             if (QAbstractButton *b = rw->findChild<QAbstractButton *>(QStringLiteral("btnSave"))) b->click();
             QApplication::processEvents();
             if (QLineEdit *e = rw->findChild<QLineEdit *>(QStringLiteral("searchSearch"))) e->setText(QStringLiteral("Contoso"));
