@@ -6,7 +6,9 @@
   "author": "Super GUI App Builder",
   "database": "stock_manager.db",
   "startForm": "Overview",
-  "showFormTabs": true,
+  "navigation": "menu",
+  "historyButtons": true,
+  "navigationColor": "#0F766E",
   "showConsole": false,
   "aiAssistant": true,
   "forms": [
@@ -166,7 +168,8 @@
             "bindQuery": "SELECT Product, SUM(Quantity) FROM Movements WHERE Type = 'Out' GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
           }
         }
-      ]
+      ],
+      "icon": "layout-dashboard"
     },
     {
       "name": "Products",
@@ -189,6 +192,7 @@
             "icon": "boxes",
             "actions": [
               "New product|plus",
+              "History|clock",
               "Import Excel|upload"
             ],
             "accent": "#0F766E"
@@ -569,7 +573,9 @@
             "toolTip": "Code: VBA module Booking"
           }
         }
-      ]
+      ],
+      "icon": "boxes",
+      "menuGroup": "Stock"
     },
     {
       "name": "Reorder",
@@ -670,7 +676,9 @@
             "conditionalFormats": "Stock = 0 : red bold\nCost : bar #5EEAD4"
           }
         }
-      ]
+      ],
+      "icon": "truck",
+      "menuGroup": "Stock"
     },
     {
       "name": "History",
@@ -757,14 +765,322 @@
             "aggregate": "sum"
           }
         }
-      ]
+      ],
+      "icon": "clock"
+    },
+    {
+      "name": "ProductDialog",
+      "title": "New product",
+      "width": 458,
+      "height": 406,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0049",
+          "type": "Label",
+          "name": "lblNewSku",
+          "x": 24,
+          "y": 20,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "SKU",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0050",
+          "type": "LineEdit",
+          "name": "txtNewSku",
+          "x": 134,
+          "y": 20,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0051",
+          "type": "Label",
+          "name": "lblNewName",
+          "x": 24,
+          "y": 62,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Name",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0052",
+          "type": "LineEdit",
+          "name": "txtNewName",
+          "x": 134,
+          "y": 62,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "placeholder": "What is it?"
+          }
+        },
+        {
+          "id": "w0053",
+          "type": "Label",
+          "name": "lblNewCategory",
+          "x": 24,
+          "y": 104,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Category",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0054",
+          "type": "ComboBox",
+          "name": "cboNewCategory",
+          "x": 134,
+          "y": 104,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "Tools",
+              "Electrical",
+              "Safety",
+              "Office"
+            ]
+          }
+        },
+        {
+          "id": "w0055",
+          "type": "Label",
+          "name": "lblNewSupplier",
+          "x": 24,
+          "y": 146,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Supplier",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0056",
+          "type": "ComboBox",
+          "name": "cboNewSupplier",
+          "x": 134,
+          "y": 146,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "itemsTable": "Suppliers",
+            "itemsColumn": "Supplier"
+          }
+        },
+        {
+          "id": "w0057",
+          "type": "Label",
+          "name": "lblNewCost",
+          "x": 24,
+          "y": 188,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Unit cost",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0058",
+          "type": "DoubleSpinBox",
+          "name": "spnNewCost",
+          "x": 134,
+          "y": 188,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "prefix": "$ ",
+            "minimum": 0.0
+          }
+        },
+        {
+          "id": "w0059",
+          "type": "Label",
+          "name": "lblNewPrice",
+          "x": 24,
+          "y": 230,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Price",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0060",
+          "type": "DoubleSpinBox",
+          "name": "spnNewPrice",
+          "x": 134,
+          "y": 230,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "prefix": "$ ",
+            "minimum": 0.0
+          }
+        },
+        {
+          "id": "w0061",
+          "type": "Label",
+          "name": "lblNewLevel",
+          "x": 24,
+          "y": 272,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Reorder at",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0062",
+          "type": "SpinBox",
+          "name": "spnNewLevel",
+          "x": 134,
+          "y": 272,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "value": 10
+          }
+        },
+        {
+          "id": "w0063",
+          "type": "Label",
+          "name": "lblNewError",
+          "x": 24,
+          "y": 318,
+          "w": 410,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0064",
+          "type": "Button",
+          "name": "btnProductDialogOK",
+          "x": 182,
+          "y": 350,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Add product",
+            "variant": "primary",
+            "icon": "plus",
+            "accent": "#0F766E",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0065",
+          "type": "Button",
+          "name": "btnProductDialogCancel",
+          "x": 324,
+          "y": 350,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#0F766E",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnProductDialogOK",
+      "cancelButton": "btnProductDialogCancel"
+    },
+    {
+      "name": "ProductWindow",
+      "title": "Product history",
+      "width": 640,
+      "height": 582,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0066",
+          "type": "Card",
+          "name": "cardMoves",
+          "x": 16,
+          "y": 16,
+          "w": 608,
+          "h": 84,
+          "props": {
+            "title": "",
+            "subtitle": "",
+            "icon": "package",
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0067",
+          "type": "Chart",
+          "name": "chartProduct",
+          "x": 16,
+          "y": 112,
+          "w": 608,
+          "h": 180,
+          "props": {
+            "chartType": "bar",
+            "title": "Units per month"
+          }
+        },
+        {
+          "id": "w0068",
+          "type": "DataGrid",
+          "name": "gridProductMoves",
+          "x": 16,
+          "y": 304,
+          "w": 608,
+          "h": 220,
+          "props": {
+            "editable": false,
+            "columnSettings": "Date | format=d mmm yyyy | width=120\nType | type=badge | width=80\nQuantity | width=90\nNote | width=200"
+          }
+        },
+        {
+          "id": "w0069",
+          "type": "Button",
+          "name": "btnCloseWindow",
+          "x": 514,
+          "y": 536,
+          "w": 110,
+          "h": 34,
+          "props": {
+            "text": "Close",
+            "variant": "outline",
+            "accent": "#0F766E",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "window"
     }
   ],
   "scripts": [
     {
       "name": "Main",
       "language": "javascript",
-      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Stock Manager: navigation, filters, report and Excel files. Booking goods is in the VBA module Booking.\nfunction app_start() {\n    moveDemoDates([[\"Movements\", \"Date\"]]);\n}\n\nfunction Overview_load() { showStock(); }\n\nfunction barOverview_action(name) {\n    if (name == \"Stock report\") stockReport();\n    else exportTo(\"stock.xlsx\", { \"Products\": \"SELECT * FROM Products\", \"Movements\": \"SELECT * FROM Movements\" });\n}\n\nfunction exportTo(fileName, sheets) {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", fileName);\n    if (!path) return;\n    var data = {};\n    for (var name in sheets) data[name] = db.table(sheets[name]);\n    if (excel.writeSheets(path, data)) app.setStatus(\"Saved \" + path);\n}\n\n// A click on a low product opens it on the Products form\nfunction listLow_selected(name, index, row) {\n    app.showForm(\"Products\");\n    openProduct(row[2]);\n}\n\nfunction openProduct(sku) {\n    tagsCategory.value = \"All\";\n    txtFind.text = \"\";\n    gridProducts.setFilter(\"\");\n    var rows = gridProducts.rows();\n    for (var i = 0; i < rows.length; i++) if (rows[i].SKU == sku) db.setCurrent(\"Products\", i);\n    showStock();\n}\n\nfunction tagsCategory_changed(category) {\n    gridProducts.setFilter(category == \"All\" || !category ? \"\" : \"Category = '\" + category + \"'\");\n    showStock();\n}\n\nfunction gridProducts_selected(row) { showStock(); }\nfunction gridProducts_edited() { showStock(); }\n\nfunction showStock() {\n    var p = db.current(\"Products\");\n    if (!p || !p.SKU) { badgeStock.text = \"No product selected\"; badgeStock.variant = \"neutral\"; return; }\n    var stock = Number(p.Stock);\n    badgeStock.text = stock <= 0 ? \"Out of stock\" : stock + \" in stock\" + (stock <= p.Reorder_Level ? \" - reorder\" : \"\");\n    badgeStock.variant = stock <= 0 ? \"danger\" : stock <= p.Reorder_Level ? \"warning\" : \"success\";\n}\n\nfunction barProducts_action(name) {\n    if (name == \"New product\") {\n        var title = app.input(\"Name of the new product\", \"\");\n        if (!title) return;\n        var sku = \"NEW-\" + (100 + Number(db.scalar(\"SELECT IFNULL(MAX(_id), 0) + 1 FROM Products\")));\n        db.insert(\"Products\", { SKU: sku, Name: title, Category: \"Tools\", Stock: 0, Reorder_Level: 10, Unit_Cost: 0, Price: 0 });\n        openProduct(sku);\n    } else {\n        var path = app.openFile(\"Excel / CSV (*.xlsx *.xlsm *.csv)\");\n        if (path) app.message(\"Added to: \" + excel.importFile(path, { mode: \"append\" }).join(\", \"));\n    }\n}\n\nfunction tabType_changed(type) {\n    gridMoves.setFilter(type == \"All\" ? \"\" : \"Type = '\" + type + \"'\");\n    pivotMoves.set(\"filter\", type == \"All\" ? \"\" : \"Type = '\" + type + \"'\");\n}\n\nfunction barReorder_action() {\n    exportTo(\"order_list.xlsx\", { \"Order\": gridOrderSql() });\n}\nfunction gridOrderSql() { return gridOrder.get(\"bindQuery\"); }\n\nfunction btnReceiveAll_clicked() {\n    var rows = db.query(gridOrderSql());\n    if (!rows.length) { app.message(\"Nothing to order: every product is above its reorder level.\"); return; }\n    if (!app.confirm(\"Book in \" + rows.length + \" products?\")) return;\n    db.begin();\n    for (var i = 0; i < rows.length; i++) BookGoods(rows[i].SKU, rows[i].Name, \"In\", rows[i][\"Order qty\"], \"Reorder\");\n    db.commit();\n    app.setStatus(rows.length + \" products booked in\");\n    showStock();\n}\n\nfunction stockReport() {\n    report.clear();\n    report.title(\"Stock report\");\n    report.kpi(\"Stock value\", \"$ \" + FormatNumber(db.scalar(\"SELECT SUM(Stock * Unit_Cost) FROM Products\"), 0));\n    report.kpi(\"Sales value\", \"$ \" + FormatNumber(db.scalar(\"SELECT SUM(Stock * Price) FROM Products\"), 0));\n    report.kpi(\"To reorder\", db.count(\"Products\", \"Stock <= Reorder_Level\"));\n    report.chart(\"SELECT Category, SUM(Stock * Unit_Cost) FROM Products GROUP BY 1 ORDER BY 2 DESC\", \"bar\", \"Stock value by category\");\n    report.table(gridOrderSql(), \"Reorder list\");\n    report.table(\"SELECT SKU, Name, Category, Stock, Location, ROUND(Stock * Unit_Cost, 2) AS Value FROM Products ORDER BY Category, Name\", \"All products\");\n    report.show();\n}\n"
+      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Stock Manager: navigation, filters, report and Excel files. Booking goods is in the VBA module Booking.\nfunction app_start() {\n    moveDemoDates([[\"Movements\", \"Date\"]]);\n}\n\nfunction Overview_load() { showStock(); }\n\nfunction barOverview_action(name) {\n    if (name == \"Stock report\") stockReport();\n    else exportTo(\"stock.xlsx\", { \"Products\": \"SELECT * FROM Products\", \"Movements\": \"SELECT * FROM Movements\" });\n}\n\nfunction exportTo(fileName, sheets) {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", fileName);\n    if (!path) return;\n    var data = {};\n    for (var name in sheets) data[name] = db.table(sheets[name]);\n    if (excel.writeSheets(path, data)) app.setStatus(\"Saved \" + path);\n}\n\n// A click on a low product opens it on the Products form\nfunction listLow_selected(name, index, row) {\n    app.showForm(\"Products\");\n    openProduct(row[2]);\n}\n\nfunction openProduct(sku) {\n    tagsCategory.value = \"All\";\n    txtFind.text = \"\";\n    gridProducts.setFilter(\"\");\n    var rows = gridProducts.rows();\n    for (var i = 0; i < rows.length; i++) if (rows[i].SKU == sku) db.setCurrent(\"Products\", i);\n    showStock();\n}\n\nfunction tagsCategory_changed(category) {\n    gridProducts.setFilter(category == \"All\" || !category ? \"\" : \"Category = '\" + category + \"'\");\n    showStock();\n}\n\nfunction gridProducts_selected(row) { showStock(); if (app.isOpen(\"ProductWindow\")) showProductWindow(); }\nfunction gridProducts_edited() { showStock(); }\nfunction gridProducts_doubleClicked() { app.openWindow(\"ProductWindow\"); }\n\n// ---- the window next to the main window\nfunction ProductWindow_opened() { showProductWindow(); }\nfunction showProductWindow() {\n    var p = db.current(\"Products\");\n    if (!p || !p.SKU) return;\n    var where = \" WHERE SKU = '\" + String(p.SKU).replace(/'/g, \"''\") + \"'\";\n    ProductWindow.title = p.Name + \" - history\";\n    cardMoves.title = p.Name;\n    cardMoves.set(\"subtitle\", p.SKU + \", \" + p.Stock + \" in stock, shelf \" + (p.Location || \"-\"));\n    chartProduct.set(\"bindQuery\", \"SELECT substr(Date, 1, 7), SUM(CASE WHEN Type = 'In' THEN Quantity ELSE 0 END) AS \\\"In\\\", SUM(CASE WHEN Type = 'Out' THEN Quantity ELSE 0 END) AS \\\"Out\\\" FROM Movements\" + where + \" GROUP BY 1 ORDER BY 1\");\n    gridProductMoves.set(\"bindQuery\", \"SELECT Date, Type, Quantity, Note FROM Movements\" + where + \" ORDER BY Date DESC, _id DESC\");\n}\n\n// ---- the dialog for a new product\nfunction ProductDialog_opened() {\n    txtNewSku.text = \"NEW-\" + (100 + Number(db.scalar(\"SELECT IFNULL(MAX(_id), 0) + 1 FROM Products\")));\n    txtNewName.text = lblNewError.text = \"\";\n    spnNewCost.value = spnNewPrice.value = 0;\n    spnNewLevel.value = 10;\n}\nfunction btnProductDialogOK_clicked() {\n    var sku = txtNewSku.text.trim(), title = txtNewName.text.trim();\n    var error = !sku || !title ? \"Type a SKU and a name.\" : db.scalar(\"SELECT COUNT(*) FROM Products WHERE SKU = ?\", [sku]) > 0 ? \"There is a product \" + sku + \" already.\" : \"\";\n    lblNewError.text = error;\n    if (error) { app.keepOpen(); return; }      // the dialog stays open\n    db.insert(\"Products\", { SKU: sku, Name: title, Category: cboNewCategory.value, Supplier: cboNewSupplier.value, Stock: 0,\n                            Reorder_Level: spnNewLevel.value, Unit_Cost: spnNewCost.value, Price: spnNewPrice.value });\n}\n\nfunction showStock() {\n    var p = db.current(\"Products\");\n    if (!p || !p.SKU) { badgeStock.text = \"No product selected\"; badgeStock.variant = \"neutral\"; return; }\n    var stock = Number(p.Stock);\n    badgeStock.text = stock <= 0 ? \"Out of stock\" : stock + \" in stock\" + (stock <= p.Reorder_Level ? \" - reorder\" : \"\");\n    badgeStock.variant = stock <= 0 ? \"danger\" : stock <= p.Reorder_Level ? \"warning\" : \"success\";\n}\n\nfunction barProducts_action(name) {\n    if (name == \"New product\") {\n        if (app.openDialog(\"ProductDialog\") === \"ok\") openProduct(txtNewSku.text.trim());\n    } else if (name == \"History\") {\n        app.openWindow(\"ProductWindow\");\n    } else {\n        var path = app.openFile(\"Excel / CSV (*.xlsx *.xlsm *.csv)\");\n        if (path) app.message(\"Added to: \" + excel.importFile(path, { mode: \"append\" }).join(\", \"));\n    }\n}\n\nfunction tabType_changed(type) {\n    gridMoves.setFilter(type == \"All\" ? \"\" : \"Type = '\" + type + \"'\");\n    pivotMoves.set(\"filter\", type == \"All\" ? \"\" : \"Type = '\" + type + \"'\");\n}\n\nfunction barReorder_action() {\n    exportTo(\"order_list.xlsx\", { \"Order\": gridOrderSql() });\n}\nfunction gridOrderSql() { return gridOrder.get(\"bindQuery\"); }\n\nfunction btnReceiveAll_clicked() {\n    var rows = db.query(gridOrderSql());\n    if (!rows.length) { app.message(\"Nothing to order: every product is above its reorder level.\"); return; }\n    if (!app.confirm(\"Book in \" + rows.length + \" products?\")) return;\n    db.begin();\n    for (var i = 0; i < rows.length; i++) BookGoods(rows[i].SKU, rows[i].Name, \"In\", rows[i][\"Order qty\"], \"Reorder\");\n    db.commit();\n    app.setStatus(rows.length + \" products booked in\");\n    showStock();\n}\n\nfunction stockReport() {\n    report.clear();\n    report.title(\"Stock report\");\n    report.kpi(\"Stock value\", \"$ \" + FormatNumber(db.scalar(\"SELECT SUM(Stock * Unit_Cost) FROM Products\"), 0));\n    report.kpi(\"Sales value\", \"$ \" + FormatNumber(db.scalar(\"SELECT SUM(Stock * Price) FROM Products\"), 0));\n    report.kpi(\"To reorder\", db.count(\"Products\", \"Stock <= Reorder_Level\"));\n    report.chart(\"SELECT Category, SUM(Stock * Unit_Cost) FROM Products GROUP BY 1 ORDER BY 2 DESC\", \"bar\", \"Stock value by category\");\n    report.table(gridOrderSql(), \"Reorder list\");\n    report.table(\"SELECT SKU, Name, Category, Stock, Location, ROUND(Stock * Unit_Cost, 2) AS Value FROM Products ORDER BY Category, Name\", \"All products\");\n    report.show();\n}\n"
     },
     {
       "name": "Booking",

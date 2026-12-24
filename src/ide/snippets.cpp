@@ -580,7 +580,7 @@ QString handlerStub(const QString &lang, const QString &widget, const QString &e
     QString name = widget + '_' + event;
     QString arg = (event == QLatin1String("changed") || event == QLatin1String("selected") || event == QLatin1String("entered") ||
                    event == QLatin1String("imported") || event == QLatin1String("exported") || event == QLatin1String("moved") ||
-                   event == QLatin1String("scanned"))
+                   event == QLatin1String("scanned") || event == QLatin1String("opened") || event == QLatin1String("closed"))
                       ? QStringLiteral("value") : QString();
     if (lang == QLatin1String("python"))
         return QStringLiteral("\ndef %1(%2):\n    print('%1', %3)\n").arg(name, arg.isEmpty() ? QString() : arg, arg.isEmpty() ? QStringLiteral("''") : arg);
@@ -629,7 +629,8 @@ QStringList keywords(const QString &lang)
 QStringList completionWords(const QString &lang)
 {
     QStringList w = keywords(lang);
-    w << "app.print" << "app.message" << "app.confirm" << "app.input" << "app.widget" << "app.showForm" << "app.openFile" << "app.saveFile"
+    w << "app.print" << "app.message" << "app.confirm" << "app.input" << "app.widget" << "app.showForm" << "app.openDialog" << "app.openWindow"
+      << "app.closeForm" << "app.keepOpen" << "app.isOpen" << "app.goBack" << "app.goForward" << "app.openFile" << "app.saveFile"
       << "app.setStatus" << "app.refresh" << "app.quit" << "app.now" << "app.today"
       << "db.query" << "db.rows" << "db.table" << "db.scalar" << "db.exec" << "db.insert" << "db.update" << "db.remove" << "db.tables"
       << "db.columns" << "db.count" << "db.hasTable" << "db.createTable" << "db.dropTable" << "db.begin" << "db.commit" << "db.rollback"

@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTemporaryFile>
@@ -68,7 +69,7 @@ QString PythonBridge::findPython()
     return QString();
 }
 
-bool PythonBridge::start(const QVariantList &modules, const QStringList &widgetNames, QString *error)
+bool PythonBridge::start(const QVariantList &modules, const QStringList &widgetNames, QString *error, const QStringList &formNames)
 {
     stop();
     QString python = findPython();
@@ -105,12 +106,13 @@ bool PythonBridge::start(const QVariantList &modules, const QStringList &widgetN
         m_proc = 0;
         return false;
     }
-    m_ready = false;
-    m_busy = true;   // until "ready"
+    m_ready = false;   // until "ready"
+    m_running = m_suspended = 0;
     QVariantMap init;
     init["type"] = QStringLiteral("init");
     init["modules"] = modules;
     init["widgets"] = widgetNames;
+    init["forms"] = formNames;
     send(init);
     return true;
 }
@@ -128,8 +130,9 @@ void PythonBridge::stop()
     m_proc->deleteLater();
     m_proc = 0;
     m_ready = false;
-    m_busy = false;
+    m_running = m_suspended = 0;
     m_queue.clear();
+    m_calls.clear();
 }
 
 bool PythonBridge::isRunning() const
@@ -168,20 +171,33 @@ void PythonBridge::execute(const QString &code)
 
 void PythonBridge::pump()
 {
-    if (m_busy || !m_ready || m_queue.isEmpty() || !isRunning()) return;
-    m_busy = true;
+    if (m_running > m_suspended || !m_ready || m_queue.isEmpty() || !isRunning()) return;
+    ++m_running;
     send(m_queue.dequeue());
+}
+
+bool PythonBridge::suspend()
+{
+    if (m_inCall <= m_suspended) return false;
+    ++m_suspended;
+    pump();
+    return true;
+}
+
+void PythonBridge::resume()
+{
+    if (m_suspended > 0) --m_suspended;
 }
 
 bool PythonBridge::waitForIdle(int timeoutMs)
 {
     QElapsedTimer t;
     t.start();
-    while ((m_busy || !m_queue.isEmpty()) && isRunning() && t.elapsed() < timeoutMs) {
+    while ((m_running > m_suspended || !m_queue.isEmpty()) && isRunning() && t.elapsed() < timeoutMs) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
         if (m_proc) m_proc->waitForReadyRead(20);
     }
-    return !m_busy && m_queue.isEmpty();
+    return m_running <= m_suspended && m_queue.isEmpty();
 }
 
 bool PythonBridge::waitForReady(int timeoutMs)
@@ -225,13 +241,26 @@ void PythonBridge::handle(const QVariantMap &msg)
     } else if (type == QLatin1String("ready")) {
         m_handlers = msg.value("handlers").toStringList();
         m_ready = true;
-        m_busy = false;
         emit ready();
         pump();
     } else if (type == QLatin1String("done")) {
-        m_busy = false;
+        if (m_running > 0) --m_running;
         pump();
     } else if (type == QLatin1String("call")) {
+        // Not here: the process does not report new output while this slot runs, and a call can open a dialog
+        m_calls.enqueue(msg);
+        QMetaObject::invokeMethod(this, "answerCall", Qt::QueuedConnection);
+    }
+}
+
+void PythonBridge::answerCall()
+{
+    if (m_calls.isEmpty() || !m_proc) return;
+    const QVariantMap msg = m_calls.dequeue();
+    const QPointer<PythonBridge> self(this);
+    const QPointer<QProcess> process(m_proc);
+    ++m_inCall;
+    {
         QVariantMap reply;
         reply["type"] = QStringLiteral("result");
         reply["id"] = msg.value("id");
@@ -257,7 +286,9 @@ void PythonBridge::handle(const QVariantMap &msg)
             }
             reply["value"] = result;
         }
-        send(reply);
+        if (!self) return;
+        --m_inCall;
+        if (process && process == m_proc) send(reply);
     }
 }
 
@@ -272,5 +303,5 @@ void PythonBridge::onFinished(int code, QProcess::ExitStatus status)
 {
     if (status == QProcess::CrashExit || code != 0) emit output(QStringLiteral("Python process ended (exit code %1)").arg(code), true);
     m_ready = false;
-    m_busy = false;
+    m_running = m_suspended = 0;
 }

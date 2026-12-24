@@ -1144,6 +1144,83 @@ private slots:
         w.discardChanges();
     }
 
+    // Form > Add pop-up dialog, a button that opens it, renaming, the properties and the navigation of the project
+    void dialogsAndWindowsInTheDesigner()
+    {
+        MainWindow w;
+        w.show();
+        auto accept = [](const QString &name) {
+            QTimer::singleShot(0, [name] {
+                QDialog *d = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!d) return;
+                if (QLineEdit *e = d->findChild<QLineEdit *>("formName")) if (!name.isEmpty()) e->setText(name);
+                if (QComboBox *c = d->findChild<QComboBox *>("navigation")) c->setCurrentIndex(c->findData("sidebar"));
+                d->accept();
+            });
+        };
+        accept(QString());
+        w.addDialogForm();
+        QCOMPARE(w.project().forms.size(), 2);
+        FormModel *f = w.currentCanvas()->form();
+        QCOMPARE(f->opensAs, QString("dialog"));
+        QCOMPARE(f->widgets.size(), 2);
+        QVERIFY(f->findByName(f->acceptButton) && f->findByName(f->cancelButton));
+        QCOMPARE(f->findByName(f->acceptButton)->props.value("actionArg").toString(), QString("ok"));
+        const QString ok = f->acceptButton, dialog = f->name;
+        accept("Notes");
+        w.addWindowForm();
+        QCOMPARE(w.project().form("Notes")->opensAs, QString("window"));
+
+        // a button on the page that shows the dialog; renaming the dialog changes the button
+        w.showFormTab(w.project().forms.first().name);
+        WidgetItem b;
+        b.id = Project::newId();
+        b.type = "Button";
+        b.name = "btnAsk";
+        b.geometry = QRect(10, 10, 100, 30);
+        b.props["action"] = "showForm";
+        b.props["actionArg"] = dialog;
+        w.currentCanvas()->form()->widgets << b;
+        w.showFormTab(dialog);
+        w.currentCanvas()->setSelection(QStringList());
+        PropertyEditor *props = w.findChild<PropertyEditor *>();
+        QVERIFY(props);
+        emit props->formPropertyChanged("name", "AskDialog");
+        QCOMPARE(w.project().forms.first().findByName("btnAsk")->props.value("actionArg").toString(), QString("AskDialog"));
+        QVERIFY(w.project().form("AskDialog"));
+        // renaming the OK button keeps Enter working
+        w.currentCanvas()->setSelection(QStringList() << w.currentCanvas()->form()->findByName(ok)->id);
+        emit props->widgetPropertyChanged("name", "btnFine");
+        QCOMPARE(w.currentCanvas()->form()->acceptButton, QString("btnFine"));
+        w.currentCanvas()->setSelection(QStringList());
+        emit props->formPropertyChanged("icon", "users");
+        emit props->formPropertyChanged("inMenu", "yes");
+        QVERIFY(w.project().form("AskDialog")->isInMenu());
+        QApplication::processEvents();
+
+        accept(QString());
+        w.projectSettings();
+        QCOMPARE(w.project().navigation, QString("sidebar"));
+
+        // and it runs: the button opens the dialog, Enter closes it with "ok"
+        RuntimeWindow *rw = w.runApp();
+        QVERIFY(rw);
+        AppRuntime *rt = rw->runtime();
+        bool open = false;
+        QTimer t;
+        connect(&t, &QTimer::timeout, [&]() {
+            if (!rt->isFormOpen("AskDialog")) return;
+            t.stop();
+            open = true;
+            QTest::keyClick(rt->formWindow("AskDialog"), Qt::Key_Return);
+        });
+        t.start(10);
+        qobject_cast<QAbstractButton *>(rt->widget("btnAsk"))->click();
+        QVERIFY(open && !rt->isFormOpen("AskDialog"));
+        rw->close();
+        w.discardChanges();
+    }
+
     void rulersFollowScrollingAndSettings()
     {
         {

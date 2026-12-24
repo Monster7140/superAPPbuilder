@@ -482,6 +482,7 @@ RuntimeWindow *AiDesignerDialog::tryIt()
         if (p.forms.at(i).name.compare(m_target, Qt::CaseInsensitive) == 0 || p.forms.at(i).name.compare(c.form.name, Qt::CaseInsensitive) == 0)
             p.forms.removeAt(i);
     p.forms.prepend(c.form);
+    p.forms.first().opensAs = QStringLiteral("page");      // a dialog fills the window while it is tried
     p.startForm = c.form.name;
     // try the new form itself; a login form is tried as the app's sign-in screen
     p.loginRequired = false;

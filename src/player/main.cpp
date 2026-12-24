@@ -27,6 +27,9 @@
 #include <QStyleFactory>
 #include "theme.h"
 #include <QTextStream>
+#include <QTimer>
+#include <cstdio>
+#include <cstdlib>
 
 static QString safeName(const QString &s)
 {
@@ -188,6 +191,18 @@ int main(int argc, char *argv[])
         }
         // --form name: show that form first
         int fi = args.indexOf(QStringLiteral("--form"));
+        // a pop-up dialog waits until it is closed: the picture is taken while it is open
+        const QString file = args.at(si + 1);
+        bool taken = false;
+        QTimer whileOpen;
+        QObject::connect(&whileOpen, &QTimer::timeout, [&]() {
+            if (taken || !QApplication::activeModalWidget()) return;
+            taken = w->picture().save(file);
+            QTextStream(stdout) << (taken ? "saved " : "could not save ") << file << "\n";
+            std::fflush(stdout);
+            std::_Exit(taken ? 0 : 4);      // the dialog still waits in showForm()
+        });
+        whileOpen.start(700);
         if (fi >= 0 && fi + 1 < args.size()) rt->showForm(args.at(fi + 1));
         // --click button (repeatable): press buttons of the app before the picture is taken
         for (int k = 0; k + 1 < args.size(); ++k)
@@ -219,8 +234,8 @@ int main(int argc, char *argv[])
             }
         }
         QApplication::processEvents();
-        bool ok = w->grab().toImage().save(args.at(si + 1));
-        QTextStream(stdout) << (ok ? "saved " : "could not save ") << args.at(si + 1) << "\n";
+        bool ok = w->picture().save(file);
+        QTextStream(stdout) << (ok ? "saved " : "could not save ") << file << "\n";
         w->close();
         return ok ? 0 : 4;
     }

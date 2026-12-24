@@ -313,7 +313,17 @@ QVariant AppApi::properties(const QVariant &widgetOrType)
     return p ? p->properties() : QVariant();
 }
 QVariant AppApi::forms() { return m_rt->formNames(); }
-void AppApi::showForm(const QVariant &name) { m_rt->showForm(str(name)); }
+void AppApi::showForm(const QVariant &name, const QVariant &data) { m_rt->showForm(str(name), normalize(data)); }
+QVariant AppApi::openDialog(const QVariant &name, const QVariant &data) { return m_rt->openDialog(str(name), normalize(data)); }
+bool AppApi::openWindow(const QVariant &name, const QVariant &data) { return m_rt->openWindow(str(name), normalize(data)); }
+bool AppApi::closeForm(const QVariant &result, const QVariant &name) { return m_rt->closeForm(normalize(result), str(name)); }
+void AppApi::keepOpen() { m_rt->keepOpen(); }
+bool AppApi::isOpen(const QVariant &name) { return m_rt->isFormOpen(str(name)); }
+QVariant AppApi::openForms() { return m_rt->openForms(); }
+bool AppApi::goBack() { return m_rt->go(-1); }
+bool AppApi::goForward() { return m_rt->go(1); }
+bool AppApi::canGoBack() { return m_rt->canGo(-1); }
+bool AppApi::canGoForward() { return m_rt->canGo(1); }
 QVariant AppApi::currentForm() { return m_rt->currentForm(); }
 QVariant AppApi::openFile(const QVariant &filter, const QVariant &title) { return m_rt->openFile(str(filter), str(title)); }
 QVariant AppApi::saveFile(const QVariant &filter, const QVariant &defaultName) { return m_rt->saveFile(str(filter), str(defaultName)); }
@@ -322,6 +332,26 @@ void AppApi::setTitle(const QVariant &text)
 {
     if (m_rt->dialogParent()) m_rt->dialogParent()->window()->setWindowTitle(str(text));
 }
+
+QVariant FormProxy::show(const QVariant &data)
+{
+    foreach (const FormModel &m, m_rt->project().forms) if (m.name == m_name) { if (m.opensAs == QLatin1String("dialog") && !m_rt->isPage(m_name)) return showDialog(data); }
+    m_rt->showForm(m_name, normalize(data));
+    return QVariant();
+}
+QVariant FormProxy::showDialog(const QVariant &data) { return m_rt->openDialog(m_name, normalize(data)); }
+bool FormProxy::close(const QVariant &result) { return m_rt->closeForm(normalize(result), m_name); }
+QVariant FormProxy::isOpen() { return m_rt->isPage(m_name) ? m_rt->currentForm() == m_name : m_rt->isFormOpen(m_name); }
+QVariant FormProxy::getTitle() { return m_rt->formTitle(m_name); }
+void FormProxy::setTitle(const QVariant &title) { m_rt->setFormTitle(m_name, str(title)); }
+QVariant FormProxy::get(const QVariant &property) { return this->property(str(property).toLatin1()); }
+void FormProxy::set(const QVariant &property, const QVariant &value)
+{
+    const QString p = str(property).toLower();
+    if (p == QLatin1String("title") || p == QLatin1String("caption") || p == QLatin1String("text")) setTitle(value);
+    else m_rt->reportError(QStringLiteral("%1.%2: a form has only the property title").arg(m_name, str(property)));
+}
+
 void AppApi::refresh() { if (m_rt->binder()) m_rt->binder()->refreshAll(); }
 void AppApi::quit() { m_rt->quit(); }
 QVariant AppApi::now() { return QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")); }

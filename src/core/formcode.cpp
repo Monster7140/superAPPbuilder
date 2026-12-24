@@ -57,6 +57,13 @@ QString generate(const FormModel &f)
     QStringList fp;
     fp << QStringLiteral("title: %1").arg(js(f.title)) << QStringLiteral("width: %1").arg(f.width) << QStringLiteral("height: %1").arg(f.height);
     if (!f.background.isEmpty()) fp << QStringLiteral("background: %1").arg(js(f.background));
+    if (!f.isPage()) fp << QStringLiteral("opensAs: %1").arg(js(f.opensAs));
+    if (!f.icon.isEmpty()) fp << QStringLiteral("icon: %1").arg(js(f.icon));
+    if (!f.menuGroup.isEmpty()) fp << QStringLiteral("menuGroup: %1").arg(js(f.menuGroup));
+    if (!f.inMenu.isEmpty()) fp << QStringLiteral("inMenu: %1").arg(js(f.inMenu));
+    if (!f.resizable) fp << QStringLiteral("resizable: false");
+    if (!f.acceptButton.isEmpty()) fp << QStringLiteral("acceptButton: %1").arg(js(f.acceptButton));
+    if (!f.cancelButton.isEmpty()) fp << QStringLiteral("cancelButton: %1").arg(js(f.cancelButton));
     out << QStringLiteral("form({ %1 });").arg(fp.join(QStringLiteral(", "))) << QString();
     foreach (const WidgetItem &w, f.widgets) {
         const WidgetType *t = WidgetRegistry::instance().type(w.type);
@@ -148,6 +155,13 @@ bool apply(const QString &code, FormModel &form, QString *error, int *errorLine)
     if (fo.value(QStringLiteral("width")).toInt() > 0) form.width = fo.value(QStringLiteral("width")).toInt();
     if (fo.value(QStringLiteral("height")).toInt() > 0) form.height = fo.value(QStringLiteral("height")).toInt();
     form.background = fo.value(QStringLiteral("background")).toString();
+    form.opensAs = FormModel::openMode(fo.value(QStringLiteral("opensAs")).toString());
+    form.icon = fo.value(QStringLiteral("icon")).toString();
+    form.menuGroup = fo.value(QStringLiteral("menuGroup")).toString();
+    form.inMenu = fo.value(QStringLiteral("inMenu")).toString();
+    form.resizable = fo.value(QStringLiteral("resizable"), true).toBool();
+    form.acceptButton = fo.value(QStringLiteral("acceptButton")).toString();
+    form.cancelButton = fo.value(QStringLiteral("cancelButton")).toString();
     form.widgets = widgets;
     return true;
 }

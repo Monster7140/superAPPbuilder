@@ -1,0 +1,873 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Book Shop",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "book_shop.db",
+  "startForm": "Home",
+  "navigation": "menu",
+  "historyButtons": true,
+  "navigationColor": "#9D174D",
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Home",
+      "title": "Home",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0001",
+          "type": "Card",
+          "name": "cardHero",
+          "x": 40,
+          "y": 32,
+          "w": 920,
+          "h": 210,
+          "props": {
+            "title": "Read something new",
+            "subtitle": "Twelve books, chosen by people who finished them",
+            "icon": "book-open",
+            "accent": "#9D174D",
+            "headerStyle": "banner",
+            "text": "This app works like a website: one menu for every page, a page for every book, and Back and Forward at the top."
+          }
+        },
+        {
+          "id": "w0002",
+          "type": "Button",
+          "name": "btnBrowse",
+          "x": 60,
+          "y": 186,
+          "w": 170,
+          "h": 40,
+          "props": {
+            "text": "See all books",
+            "variant": "primary",
+            "icon": "library",
+            "accent": "#9D174D",
+            "action": "showForm",
+            "actionArg": "AllBooks"
+          }
+        },
+        {
+          "id": "w0003",
+          "type": "Button",
+          "name": "btnSurprise",
+          "x": 242,
+          "y": 186,
+          "w": 170,
+          "h": 40,
+          "props": {
+            "text": "Surprise me",
+            "variant": "secondary",
+            "icon": "sparkles",
+            "accent": "#9D174D"
+          }
+        },
+        {
+          "id": "w0004",
+          "type": "Label",
+          "name": "lblBest",
+          "x": 40,
+          "y": 262,
+          "w": 300,
+          "h": 30,
+          "props": {
+            "text": "Readers' favourites",
+            "fontSize": 14,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0005",
+          "type": "CardList",
+          "name": "listBest",
+          "x": 40,
+          "y": 298,
+          "w": 450,
+          "h": 300,
+          "props": {
+            "leading": "number",
+            "rowHeight": 72,
+            "prefix": "$ ",
+            "accent": "#9D174D",
+            "bindQuery": "SELECT Title, Author || ', ' || Category, Price FROM Books ORDER BY Rating DESC LIMIT 4"
+          }
+        },
+        {
+          "id": "w0006",
+          "type": "Label",
+          "name": "lblNew",
+          "x": 510,
+          "y": 262,
+          "w": 300,
+          "h": 30,
+          "props": {
+            "text": "Just arrived",
+            "fontSize": 14,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0007",
+          "type": "CardList",
+          "name": "listNew",
+          "x": 510,
+          "y": 298,
+          "w": 450,
+          "h": 300,
+          "props": {
+            "leading": "number",
+            "rowHeight": 72,
+            "prefix": "$ ",
+            "accent": "#9D174D",
+            "bindQuery": "SELECT Title, Author || ', ' || Category, Price FROM Books WHERE New = 1 ORDER BY _id DESC LIMIT 4"
+          }
+        }
+      ],
+      "icon": "house"
+    },
+    {
+      "name": "AllBooks",
+      "title": "All books",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0008",
+          "type": "Label",
+          "name": "lblHeadAllBooks",
+          "x": 40,
+          "y": 28,
+          "w": 700,
+          "h": 44,
+          "props": {
+            "text": "All books",
+            "fontSize": 22,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0009",
+          "type": "Label",
+          "name": "lblSubAllBooks",
+          "x": 40,
+          "y": 72,
+          "w": 800,
+          "h": 26,
+          "props": {
+            "text": "Everything on the shelf. Click a book to turn to its page.",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0010",
+          "type": "CardList",
+          "name": "listAllBooks",
+          "x": 40,
+          "y": 116,
+          "w": 920,
+          "h": 484,
+          "props": {
+            "leading": "icon",
+            "rowHeight": 66,
+            "prefix": "$ ",
+            "accent": "#9D174D",
+            "bindQuery": "SELECT Title, Author || ', ' || Category, Price, 'book-open' FROM Books ORDER BY Title"
+          }
+        },
+        {
+          "id": "w0011",
+          "type": "ComboBox",
+          "name": "cboCategory",
+          "x": 740,
+          "y": 40,
+          "w": 220,
+          "h": 34,
+          "props": {
+            "addAllItem": true,
+            "itemsTable": "Books",
+            "itemsColumn": "Category"
+          }
+        }
+      ],
+      "icon": "library",
+      "menuGroup": "Books"
+    },
+    {
+      "name": "NewBooks",
+      "title": "New books",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0012",
+          "type": "Label",
+          "name": "lblHeadNewBooks",
+          "x": 40,
+          "y": 28,
+          "w": 700,
+          "h": 44,
+          "props": {
+            "text": "New books",
+            "fontSize": 22,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0013",
+          "type": "Label",
+          "name": "lblSubNewBooks",
+          "x": 40,
+          "y": 72,
+          "w": 800,
+          "h": 26,
+          "props": {
+            "text": "Fresh from the printer.",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0014",
+          "type": "CardList",
+          "name": "listNewBooks",
+          "x": 40,
+          "y": 116,
+          "w": 920,
+          "h": 484,
+          "props": {
+            "leading": "icon",
+            "rowHeight": 66,
+            "prefix": "$ ",
+            "accent": "#9D174D",
+            "bindQuery": "SELECT Title, Author || ', ' || Category, Price, 'sparkles' FROM Books WHERE New = 1 ORDER BY _id DESC"
+          }
+        }
+      ],
+      "icon": "sparkles",
+      "menuGroup": "Books"
+    },
+    {
+      "name": "SmallPrices",
+      "title": "Under $ 13",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0015",
+          "type": "Label",
+          "name": "lblHeadSmallPrices",
+          "x": 40,
+          "y": 28,
+          "w": 700,
+          "h": 44,
+          "props": {
+            "text": "Under $ 13",
+            "fontSize": 22,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0016",
+          "type": "Label",
+          "name": "lblSubSmallPrices",
+          "x": 40,
+          "y": 72,
+          "w": 800,
+          "h": 26,
+          "props": {
+            "text": "Good books for small money.",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0017",
+          "type": "CardList",
+          "name": "listSmallPrices",
+          "x": 40,
+          "y": 116,
+          "w": 920,
+          "h": 484,
+          "props": {
+            "leading": "icon",
+            "rowHeight": 66,
+            "prefix": "$ ",
+            "accent": "#9D174D",
+            "bindQuery": "SELECT Title, Author || ', ' || Category, Price, 'tag' FROM Books WHERE Price < 13 ORDER BY Price"
+          }
+        }
+      ],
+      "icon": "tag",
+      "menuGroup": "Books"
+    },
+    {
+      "name": "Book",
+      "title": "Book",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0018",
+          "type": "Card",
+          "name": "cardCover",
+          "x": 40,
+          "y": 32,
+          "w": 300,
+          "h": 420,
+          "props": {
+            "title": "",
+            "subtitle": "",
+            "icon": "book-open",
+            "accent": "#9D174D",
+            "headerStyle": "banner"
+          }
+        },
+        {
+          "id": "w0019",
+          "type": "Icon",
+          "name": "icoCover",
+          "x": 130,
+          "y": 190,
+          "w": 120,
+          "h": 120,
+          "props": {
+            "icon": "book-open",
+            "accent": "#9D174D",
+            "tile": "soft"
+          }
+        },
+        {
+          "id": "w0020",
+          "type": "Label",
+          "name": "lblTitle",
+          "x": 370,
+          "y": 32,
+          "w": 590,
+          "h": 48,
+          "props": {
+            "text": "",
+            "fontSize": 22,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0021",
+          "type": "Label",
+          "name": "lblAuthor",
+          "x": 370,
+          "y": 80,
+          "w": 590,
+          "h": 28,
+          "props": {
+            "text": "",
+            "fontSize": 12,
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0022",
+          "type": "Rating",
+          "name": "rateBook",
+          "x": 370,
+          "y": 116,
+          "w": 150,
+          "h": 28,
+          "props": {
+            "readOnly": true,
+            "allowHalf": true,
+            "showValue": true
+          }
+        },
+        {
+          "id": "w0023",
+          "type": "Badge",
+          "name": "badgeStock",
+          "x": 540,
+          "y": 116,
+          "w": 160,
+          "h": 26,
+          "props": {
+            "text": ""
+          }
+        },
+        {
+          "id": "w0024",
+          "type": "Label",
+          "name": "lblAbout",
+          "x": 370,
+          "y": 160,
+          "w": 590,
+          "h": 60,
+          "props": {
+            "text": "",
+            "wordWrap": true,
+            "fontSize": 11,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0025",
+          "type": "Label",
+          "name": "lblPrice",
+          "x": 370,
+          "y": 232,
+          "w": 200,
+          "h": 44,
+          "props": {
+            "text": "",
+            "fontSize": 20,
+            "bold": true,
+            "textColor": "#9D174D"
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "SpinBox",
+          "name": "spnCopies",
+          "x": 370,
+          "y": 292,
+          "w": 90,
+          "h": 40,
+          "props": {
+            "value": 1,
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        {
+          "id": "w0027",
+          "type": "Button",
+          "name": "btnAdd",
+          "x": 472,
+          "y": 292,
+          "w": 200,
+          "h": 40,
+          "props": {
+            "text": "Put in the basket",
+            "variant": "primary",
+            "icon": "shopping-cart",
+            "accent": "#9D174D"
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "Button",
+          "name": "btnBackToShelf",
+          "x": 684,
+          "y": 292,
+          "w": 130,
+          "h": 40,
+          "props": {
+            "text": "Back",
+            "variant": "text",
+            "icon": "arrow-left",
+            "accent": "#9D174D",
+            "action": "back"
+          }
+        },
+        {
+          "id": "w0029",
+          "type": "Label",
+          "name": "lblMore",
+          "x": 370,
+          "y": 356,
+          "w": 400,
+          "h": 28,
+          "props": {
+            "text": "",
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0030",
+          "type": "CardList",
+          "name": "listMore",
+          "x": 370,
+          "y": 388,
+          "w": 590,
+          "h": 210,
+          "props": {
+            "leading": "icon",
+            "rowHeight": 62,
+            "prefix": "$ ",
+            "accent": "#9D174D"
+          }
+        }
+      ],
+      "inMenu": "no"
+    },
+    {
+      "name": "Basket",
+      "title": "Basket",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0031",
+          "type": "Label",
+          "name": "lblBasketHead",
+          "x": 40,
+          "y": 28,
+          "w": 700,
+          "h": 44,
+          "props": {
+            "text": "Your basket",
+            "fontSize": 22,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0032",
+          "type": "DataGrid",
+          "name": "gridBasket",
+          "x": 40,
+          "y": 90,
+          "w": 920,
+          "h": 400,
+          "props": {
+            "bindQuery": "SELECT b._id AS No, b.Title, k.Copies, k.Price, ROUND(k.Copies * k.Price, 2) AS Amount FROM Basket k JOIN Books b ON b.Title = k.Title ORDER BY k._id",
+            "editable": false,
+            "selectionMode": "rows",
+            "showTotals": true,
+            "columnSettings": "No | hidden\nTitle | width=380\nCopies | total=sum | width=100\nPrice | format=$#,##0.00 | width=120\nAmount | format=$#,##0.00 | total=sum | width=140"
+          }
+        },
+        {
+          "id": "w0033",
+          "type": "Button",
+          "name": "btnRemove",
+          "x": 40,
+          "y": 510,
+          "w": 150,
+          "h": 40,
+          "props": {
+            "text": "Remove",
+            "variant": "outline",
+            "icon": "trash",
+            "accent": "#DC2626"
+          }
+        },
+        {
+          "id": "w0034",
+          "type": "Button",
+          "name": "btnCheckout",
+          "x": 760,
+          "y": 510,
+          "w": 200,
+          "h": 40,
+          "props": {
+            "text": "Order now",
+            "variant": "primary",
+            "icon": "check",
+            "accent": "#9D174D"
+          }
+        }
+      ],
+      "icon": "shopping-cart"
+    },
+    {
+      "name": "Orders",
+      "title": "My orders",
+      "width": 1000,
+      "height": 620,
+      "background": "#FFFBF7",
+      "widgets": [
+        {
+          "id": "w0035",
+          "type": "Label",
+          "name": "lblOrdersHead",
+          "x": 40,
+          "y": 28,
+          "w": 700,
+          "h": 44,
+          "props": {
+            "text": "My orders",
+            "fontSize": 22,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0036",
+          "type": "DataGrid",
+          "name": "gridOrders",
+          "x": 40,
+          "y": 90,
+          "w": 920,
+          "h": 500,
+          "props": {
+            "bindQuery": "SELECT _id AS No, Ordered, Name, Address, Books, Total FROM Orders ORDER BY _id DESC",
+            "editable": false,
+            "columnSettings": "No | width=60\nOrdered | format=d mmm yyyy | width=120\nName | width=150\nAddress | width=250\nBooks | width=90\nTotal | format=$#,##0.00 | width=120"
+          }
+        }
+      ],
+      "icon": "package"
+    },
+    {
+      "name": "AboutDialog",
+      "title": "About this shop",
+      "width": 420,
+      "height": 240,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0047",
+          "type": "Icon",
+          "name": "icoAbout",
+          "x": 24,
+          "y": 24,
+          "w": 56,
+          "h": 56,
+          "props": {
+            "icon": "store",
+            "accent": "#9D174D",
+            "tile": "soft"
+          }
+        },
+        {
+          "id": "w0048",
+          "type": "Label",
+          "name": "lblAboutHead",
+          "x": 96,
+          "y": 24,
+          "w": 300,
+          "h": 28,
+          "props": {
+            "text": "Book Shop",
+            "fontSize": 15,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0049",
+          "type": "Label",
+          "name": "lblAboutText",
+          "x": 96,
+          "y": 54,
+          "w": 300,
+          "h": 110,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "text": "An example of an app that works like a website. The menu shows pages, and this entry opens a dialog. Books and people are invented."
+          }
+        },
+        {
+          "id": "w0050",
+          "type": "Button",
+          "name": "btnAboutDialogOK",
+          "x": 144,
+          "y": 184,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Nice",
+            "variant": "primary",
+            "icon": "check",
+            "accent": "#9D174D",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0051",
+          "type": "Button",
+          "name": "btnAboutDialogCancel",
+          "x": 286,
+          "y": 184,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Close",
+            "variant": "outline",
+            "accent": "#9D174D",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnAboutDialogOK",
+      "cancelButton": "btnAboutDialogCancel",
+      "inMenu": "yes",
+      "icon": "info",
+      "menuGroup": "Help"
+    },
+    {
+      "name": "CheckoutDialog",
+      "title": "Order now",
+      "width": 458,
+      "height": 276,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0037",
+          "type": "Label",
+          "name": "lblSum",
+          "x": 24,
+          "y": 18,
+          "w": 410,
+          "h": 28,
+          "props": {
+            "text": "",
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0038",
+          "type": "Label",
+          "name": "lblBuyer",
+          "x": 24,
+          "y": 60,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Name",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0039",
+          "type": "LineEdit",
+          "name": "txtBuyer",
+          "x": 134,
+          "y": 60,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0040",
+          "type": "Label",
+          "name": "lblAddress",
+          "x": 24,
+          "y": 102,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Address",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0041",
+          "type": "LineEdit",
+          "name": "txtAddress",
+          "x": 134,
+          "y": 102,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0042",
+          "type": "Label",
+          "name": "lblGift",
+          "x": 24,
+          "y": 144,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Gift wrap",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0043",
+          "type": "CheckBox",
+          "name": "chkGift",
+          "x": 134,
+          "y": 144,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "text": "Yes, $ 2.50 more"
+          }
+        },
+        {
+          "id": "w0044",
+          "type": "Label",
+          "name": "lblOrderError",
+          "x": 24,
+          "y": 188,
+          "w": 410,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0045",
+          "type": "Button",
+          "name": "btnCheckoutDialogOK",
+          "x": 182,
+          "y": 220,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Order",
+            "variant": "primary",
+            "icon": "check",
+            "accent": "#9D174D",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0046",
+          "type": "Button",
+          "name": "btnCheckoutDialogCancel",
+          "x": 324,
+          "y": 220,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#9D174D",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnCheckoutDialogOK",
+      "cancelButton": "btnCheckoutDialogCancel"
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Pages",
+      "language": "javascript",
+      "code": "// Book Shop: one main window, many pages. app.showForm(\"Book\", title) turns to the page of a book; the title\n// arrives in Book_opened. Back and Forward (buttons, Alt+Left, Alt+Right) come back to the same book.\nvar shown = null;\n\nfunction listBest_selected(title) { openBook(title); }\nfunction listNew_selected(title) { openBook(title); }\nfunction listAllBooks_selected(title) { openBook(title); }\nfunction listNewBooks_selected(title) { openBook(title); }\nfunction listSmallPrices_selected(title) { openBook(title); }\nfunction listMore_selected(title) { openBook(title); }\nfunction openBook(title) { if (title) app.showForm(\"Book\", title); }\n\nfunction btnSurprise_clicked() { openBook(db.scalar(\"SELECT Title FROM Books ORDER BY RANDOM() LIMIT 1\")); }\n\nfunction cboCategory_changed(category) {\n    listAllBooks.set(\"bindQuery\", \"SELECT Title, Author || ', ' || Category, Price, 'book-open' FROM Books\" +\n                     (!category || category == \"(All)\" ? \"\" : \" WHERE Category = '\" + category.replace(/'/g, \"''\") + \"'\") + \" ORDER BY Title\");\n}\n\nfunction Book_opened(title) {\n    shown = db.query(\"SELECT * FROM Books WHERE Title = ?\", [title || \"The Lantern Keeper\"])[0];\n    Book.title = shown.Title;\n    cardCover.title = shown.Title;\n    cardCover.set(\"subtitle\", shown.Author);\n    lblTitle.text = shown.Title;\n    lblAuthor.text = \"by \" + shown.Author + \", \" + shown.Category;\n    lblAbout.text = shown.About;\n    lblPrice.text = \"$ \" + FormatNumber(shown.Price, 2);\n    rateBook.value = shown.Rating;\n    badgeStock.text = shown.Stock > 5 ? \"In stock\" : \"Only \" + shown.Stock + \" left\";\n    badgeStock.variant = shown.Stock > 5 ? \"success\" : \"warning\";\n    spnCopies.value = 1;\n    lblMore.text = \"More \" + shown.Category;\n    listMore.set(\"bindQuery\", \"SELECT Title, Author || ', ' || Category, Price, 'book-open' FROM Books WHERE Category = '\" + shown.Category + \"' AND Title <> '\" + shown.Title.replace(/'/g, \"''\") + \"' ORDER BY Rating DESC LIMIT 3\");\n}\n"
+    },
+    {
+      "name": "Basket_Code",
+      "language": "csharp",
+      "code": "// The basket and the order (C#). CheckoutDialog is a pop-up; its Order button returns \"ok\".\nvoid Home_load() { ShowBasket(); }\n\nvoid ShowBasket()\n{\n    int copies = Convert.ToInt32(db.Scalar(\"SELECT IFNULL(SUM(Copies), 0) FROM Basket\"));\n    Basket.Text = copies > 0 ? \"Basket (\" + copies + \")\" : \"Basket\";      // the title is also the menu entry\n    btnCheckout.Enabled = copies > 0;\n    btnRemove.Enabled = copies > 0;\n}\n\nvoid btnAdd_Click()\n{\n    string title = shown[\"Title\"];\n    if (Convert.ToInt32(db.Scalar(\"SELECT COUNT(*) FROM Basket WHERE Title = ?\", title)) > 0)\n        db.Exec(\"UPDATE Basket SET Copies = Copies + ? WHERE Title = ?\", new List<object> { spnCopies.Value, title });\n    else\n        db.Exec(\"INSERT INTO Basket (Title, Copies, Price) VALUES (?, ?, ?)\", new List<object> { title, spnCopies.Value, shown[\"Price\"] });\n    ShowBasket();\n    app.SetStatus(title + \" is in the basket\");\n}\n\nvoid btnRemove_Click()\n{\n    var row = gridBasket.SelectedRow();\n    if (row == null || row[\"Title\"] == null) { app.Message(\"Select a book first.\"); return; }\n    db.Exec(\"DELETE FROM Basket WHERE Title = ?\", new List<object> { row[\"Title\"] });\n    ShowBasket();\n}\n\ndouble Sum() { return Convert.ToDouble(db.Scalar(\"SELECT IFNULL(SUM(Copies * Price), 0) FROM Basket\")); }\n\nvoid CheckoutDialog_Opened(object data)\n{\n    lblSum.Text = string.Format(\"Copies: {0}, total $ {1:N2}\", db.Scalar(\"SELECT SUM(Copies) FROM Basket\"), Sum());\n    lblOrderError.Text = \"\";\n}\n\nvoid btnCheckoutDialogOK_Click()\n{\n    if (txtBuyer.Text != \"\" && txtAddress.Text != \"\") return;\n    lblOrderError.Text = \"Where shall the books go?\";\n    app.KeepOpen();      // the dialog waits for the address\n}\n\nvoid btnCheckout_Click()\n{\n    if (app.OpenDialog(\"CheckoutDialog\") != \"ok\") return;\n    double total = Sum() + (chkGift.Checked ? 2.5 : 0);\n    db.Begin();\n    db.Exec(\"INSERT INTO Orders (Ordered, Name, Address, Books, Total) SELECT ?, ?, ?, SUM(Copies), ? FROM Basket\", new List<object> { app.Today(), txtBuyer.Text, txtAddress.Text, total });\n    db.Exec(\"UPDATE Books SET Stock = MAX(0, Stock - IFNULL((SELECT Copies FROM Basket WHERE Basket.Title = Books.Title), 0))\");\n    db.Exec(\"DELETE FROM Basket\");\n    db.Commit();\n    ShowBasket();\n    app.ShowForm(\"Orders\");\n}\n"
+    }
+  ]
+}

@@ -60,10 +60,15 @@ jobs:
       - name: Export and start the other example apps
         run: |
           export QT_QPA_PLATFORM=offscreen
-          for a in stock_manager invoice_studio project_tracker time_clock table_studio event_checkin; do
+          for a in stock_manager invoice_studio project_tracker time_clock table_studio event_checkin customer_desk book_shop window_gallery; do
             build/SuperGUIAppBuilder --export-exe examples/$a.sgab outex/$a
             outex/$a --screenshot shots/example_$a.png
           done
+          # windows, pop-up dialogs and pages inside exported apps
+          outex/customer_desk --screenshot shots/example_customer_desk_window.png --form Customers --click btnOpenCustomer
+          outex/customer_desk --screenshot shots/example_customer_desk_dialog.png --form Customers --click btnEditCustomer
+          outex/book_shop --screenshot shots/example_book_shop_book.png --click btnSurprise --click btnAdd
+          outex/window_gallery --screenshot shots/example_window_gallery_dialog.png --click btnShowWindow --click btnPython
           # the exported app makes and reads QR codes, also in three layers of color
           outex/event_checkin --screenshot shots/example_event_checkin.png --click btnTry --click btnTry
           outex/event_checkin --check-qr /tmp/event_checkin_sample.png | tee qr.txt

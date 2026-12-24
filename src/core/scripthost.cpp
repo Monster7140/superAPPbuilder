@@ -118,6 +118,21 @@ void ScriptHost::unregisterWidget(const QString &name)
     Q_UNUSED(p);   // owned by the engine wrapper / this object; the widget pointer inside is guarded
 }
 
+FormProxy *ScriptHost::formProxy(const QString &name)
+{
+    const QString key = name.toLower();
+    if (m_formProxies.contains(key)) return m_formProxies.value(key);
+    QWidget *f = m_rt->form(name);
+    if (!f) return 0;
+    FormProxy *p = new FormProxy(m_rt, f->objectName(), this);
+    m_formProxies.insert(key, p);
+    return p;
+}
+
+bool ScriptHost::suspendPython() { return m_python && m_python->suspend(); }
+void ScriptHost::resumePython() { if (m_python) m_python->resume(); }
+bool ScriptHost::isPythonCalling() const { return m_python && m_python->isCalling(); }
+
 QObject *ScriptHost::apiObject(const QString &target)
 {
     if (target == QLatin1String("app")) return m_app;
@@ -127,6 +142,7 @@ QObject *ScriptHost::apiObject(const QString &target)
     if (target == QLatin1String("report")) return m_report;
     if (target == QLatin1String("auth")) return m_auth;
     if (target == QLatin1String("qr")) return m_qr;
+    if (target.startsWith(QLatin1String("f:"))) return formProxy(target.mid(2));
     if (target.startsWith(QLatin1String("w:"))) return m_rt->widget(target.mid(2)) ? proxy(target.mid(2)) : 0;
     return 0;
 }
@@ -152,6 +168,10 @@ bool ScriptHost::load(const QList<ScriptModule> &modules, QStringList *errors)
         WidgetProxy *p = proxy(n);
         if (p) g.setProperty(n, m_engine->newQObject(p));
     }
+    // and forms: OrderDialog.show()
+    const QStringList formNames = m_rt->formNames();
+    foreach (const QString &n, formNames)
+        if (!g.hasProperty(n)) if (FormProxy *p = formProxy(n)) g.setProperty(n, m_engine->newQObject(p));
     QSet<QString> before;
     {
         QJSValueIterator it(g);
@@ -198,7 +218,7 @@ bool ScriptHost::load(const QList<ScriptModule> &modules, QStringList *errors)
         m_python->setJsCaller(&callJs);
         connect(m_python, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
         QString err;
-        if (!m_python->start(pyModules, names, &err)) {
+        if (!m_python->start(pyModules, names, &err, formNames)) {
             emit output(err, true);
             if (errors) *errors << err;
             ok = false;
@@ -298,7 +318,7 @@ QString ScriptHost::evaluate(const QString &code, const QString &language, bool 
             m_python->setJsCaller(&callJs);
             connect(m_python, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
             QString err;
-            if (!m_python->start(QVariantList(), m_rt->widgetNames(), &err) || !m_python->waitForReady()) {
+            if (!m_python->start(QVariantList(), m_rt->widgetNames(), &err, m_rt->formNames()) || !m_python->waitForReady()) {
                 emit output(err, true);
                 if (ok) *ok = false;
                 return err;

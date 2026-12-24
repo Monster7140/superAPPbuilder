@@ -32,6 +32,7 @@ All downloads are in the [windows-latest release](https://github.com/monster7140
 | **Design with AI (for non-programmers)** | *Form → Design with AI* (Ctrl+Shift+D, toolbar *Design with AI*): describe the form in your own words, spelling mistakes included (*"form to add new custmers with name, city and credit limt, name is requird, and a list of them with serch"*). The designer builds it with **your real tables and columns**: the widgets, the layout, the data bindings and the **working handler code** (saving a record with required-field checks, clearing the boxes, deleting the selected row after asking, filters that narrow the grid, cards and charts together, calculated values such as `[Quantity] * [Unit_Price]`). You see a **live preview with your data**, a plain-language list of what each part does, the code (in any of the seven languages) and the layout code. Refine it by chatting (*"add a delete button"*, *"make the chart a pie"*, *"make city required"*, *"call it 'Customer desk'"*), step back with *Undo last change*, **Try it** as a running app on a copy of your data, then **Apply to my app**; *Undo applied design* restores the forms and code. Existing forms can be changed too (hand-made widgets keep their place). With the offline AI pack (the same local llama.cpp engine, model and settings as the AI data assistant) a local model writes the design; without it (weak PC, AI turned off) a built-in designer understands the common requests at once. Either way the model only writes a small JSON *app spec* that is forced into a JSON schema by a grammar, and every name, widget type, property, SQL condition, calculation and piece of code is checked and repaired against the widget registry and the database before anything is shown, so the result is always a working form. |
 | **64 widgets** | Basic: Label, Button (variants primary, secondary, outline, text, success, danger, warning, with an icon), Image, Progress Bar, Timer, LCD Number, Hyperlink. Input: Text Box, Multi-line Text, Integer Box, Number Box, Check Box, Option Button, Drop-down List, List Box, Date Picker, Time Picker, Date-Time Picker, Calendar, Slider, Dial, Toggle Switch, File Picker, **Rating**, **Color Picker**, **QR Scanner**. Layout: Group Box, Panel, Line, **Card**. Data: **Data Grid**, **Record Navigator**, **Chart** (bar, horizontal bar, line, area, pie), **KPI Card**, **Search Box**, **Pivot Table** (rows × columns with sum/avg/count/min/max and totals), **Tree View** (grouped by columns), **Gauge**, **Card List**, **AI Assistant**, **Table Manager**. Display: **Tags / Chips**, **Badge**, **Avatar**, **Icon**, **Alert**, **Progress Ring**, **Busy Indicator**, **Timeline**, **QR Code**. Navigation: **App Bar**, **Tab Bar**, **Steps**, **Breadcrumb**, **Accordion**. Excel and reports: **Spreadsheet** (Excel files shown directly, see below), **Excel Import Button**, **Excel Export Button**, **Report Button**, **Report View**, **Output Console**. Security: **Login Panel**, **User Manager**, **User Menu** (see [Sign-in](#sign-in-and-user-accounts)). |
 | **Modern widgets** | The Display, Navigation and new Data widgets give exported apps a modern look without any styling work: rounded **tags / filter chips** (single or multi select, removable, add by typing), status **badges** (soft, filled, outline, dot), **avatars** with initials or a picture and an online dot, 400 line **icons** (Lucide), closable **alerts**, **progress rings**, **busy indicators**, **timelines**, shadowed **cards**, a gradient **app bar** with action buttons, **tabs, pills or a segmented control**, a **stepper** for wizards and order status, **breadcrumbs**, an **accordion**, a **star rating** and a **card list** with avatars, subtitles and values. Every one works in the designer (with live data), from code in all seven languages (`tags1.selected`, `badge1.variant = "success"`, `steps1.current = 2`, `list1.set("bindQuery", ...)`, events such as `tags1_changed(value)`, `tab1_changed(text, index)`, `list1_selected(title, index, row)`, `bar1_action(text)`), in the two-way layout code, in Design with AI (*"a page with an app bar, tags by region, a card list and a progress ring"*, typos included) and in the exported .exe. Lists, rings, badges, timelines and card lists can be bound to a SQL query; tags and tabs can be filled from a column. The *Team* form of the example app shows them working together. |
+| **Pages, windows and dialogs** | An app can be one main window that turns its pages like a website, open more windows next to it, and ask things in **pop-up dialogs**, from a button without code or from any of the seven languages. Every page can share a **sidebar** or a **menu at the top** with drop-down menus, with **Back and Forward**. [Details](#pages-windows-and-dialogs). |
 | **Tables like Excel** | Data Grids filter, sort, total, calculate, format, undo, copy, paste and fill like Excel; the Spreadsheet widget calculates about 190 Excel functions; a Table Manager lets the users of an app make their own tables. [Details](#tables-like-excel). |
 | **Spreadsheet widget** | Shows Excel workbooks as they are: one or **many files** at once (`filePath` = `a.xlsx;b.xlsx;c.csv`), **every tab** of each file, merged cells, formulas, number formats, fonts and colours. Cells can be edited, the workbook saved back to `.xlsx`, and any tab sent to SQLite as a table. It can also show any table or custom sheet (`bindTable`). Code: `ss.load([...])`, `ss.sheets()`, `ss.selectSheet("Budget")`, `ss.cell("B2")`, `ss.setCell(2, 4, 999)`, `ss.rowCount()`, `ss.toTable("Budget2026")`, `ss.save(path)`. |
 | **Code controls the UI** | Code is not limited to the widgets you drew. From any of the seven languages it can **create, change, move and remove** widgets while the app runs: `app.createWidget("Button", "btnNew", x, y, w, h, {text: "Go"})`, `b.x = 200`, `b.fontSize = 14`, `k.set("bindQuery", "SELECT ...")`, `app.removeWidget("btnOld")`. Widgets created by code are bound to data and fire their own handlers (`btnNew_clicked`). |
@@ -87,14 +88,25 @@ These screenshots were generated by the builder itself (`SuperGUIAppBuilder --sc
 
 | Example | What it does | Languages |
 |---|---|---|
-| **Stock Manager** | Products with search and category chips, goods in and out with a history, low-stock warnings, a reorder list per supplier that is booked in with one click, stock report, Excel import and export | JavaScript, VBA |
-| **Invoice Studio** | Invoices with open, overdue and paid status, a three-step form for new invoices with tax, a printable invoice saved as PDF, customers with their own chart and timeline | JavaScript, C# |
-| **Project Tracker** | A task board (to do, in progress, done), progress per project, planned and spent hours, and a balance check that suggests who could take over a task | JavaScript, Python |
-| **Time Clock** | Clock in and out after signing in with **face, fingerprint or password**; own hours per day, week and month; managers see who is in, correct entries and export the time sheet | JavaScript |
-| **Event Check-in** | **QR codes**: guests are let in by scanning a black-and-white or colored ticket or a three-layer color badge; tickets and badges for every guest; a code maker for any text with colors, shapes and a logo | JavaScript, C# |
+| **Customer Desk** | **Sidebar app with several windows**: customers, deals and tasks; each customer opens in a window of its own, new and changed records in pop-up dialogs, notes in a window that stays open | JavaScript, VBA |
+| **Book Shop** | **Works like a website**: a menu at the top with drop-down menus, a page for every book, Back and Forward, a basket and an order dialog | JavaScript, C# |
+| **Window Gallery** | The same pop-up dialog opened **from all seven languages**, and pages, windows and dialogs without any code | all seven |
+| **Stock Manager** | Products with search and category chips, goods in and out with a history, low-stock warnings, a dialog for new products, the history of a product in a second window, a reorder list per supplier that is booked in with one click, stock report, Excel import and export | JavaScript, VBA |
+| **Invoice Studio** | Invoices with open, overdue and paid status, a window with three steps for new invoices with tax, dialogs for payments and customers, a printable invoice saved as PDF, customers with their own chart and timeline | JavaScript, C# |
+| **Project Tracker** | A task board (to do, in progress, done), a dialog for new tasks, progress per project, planned and spent hours, and a balance check that suggests who could take over a task | JavaScript, Python |
+| **Time Clock** | Clock in and out after signing in with **face, fingerprint or password**; own hours per day, week and month; managers see who is in, correct entries in a dialog and export the time sheet | JavaScript |
+| **Event Check-in** | **QR codes**: guests are let in by scanning a black-and-white or colored ticket or a three-layer color badge; tickets and badges for every guest; a welcome window for a second screen; a code maker for any text with colors, shapes and a logo | JavaScript, C# |
 | **Table Studio** | Tables that work like Excel: an order list with filters, totals, a calculated column, drop-down lists and colour rules, a budget with live formulas, and a page where users make their own tables | JavaScript |
 | **Sales Manager** | Dashboard, record editor, reports, sheets with VBA macros, AI insights | all seven |
 | **Sales Manager with sign-in** | The same app behind a login screen, with roles and user management | all seven |
+
+| Customer Desk: a customer in its own window | Customer Desk: editing in a pop-up dialog |
+|---|---|
+| ![Customer window](docs/screenshots/example_customer_desk_window.png) | ![Customer dialog](docs/screenshots/example_customer_desk_dialog.png) |
+| **Book Shop: the start page with the shared menu** | **Book Shop: the page of a book** |
+| ![Book Shop](docs/screenshots/example_book_shop.png) | ![Book page](docs/screenshots/example_book_shop_book.png) |
+| **Window Gallery: a second window and a dialog opened from Python** | **Customer Desk: home** |
+| ![Window Gallery](docs/screenshots/example_window_gallery_dialog.png) | ![Customer Desk](docs/screenshots/example_customer_desk.png) |
 
 | Stock Manager: overview | Stock Manager: products and bookings |
 |---|---|
@@ -113,6 +125,63 @@ These screenshots were generated by the builder itself (`SuperGUIAppBuilder --sc
 The forms of an app fill the window: in a larger or maximized window the columns get wider and the tables, charts and lists get taller. *Project settings → Stretch the forms to fill larger windows* turns this off.
 
 ---
+
+## Pages, windows and dialogs
+
+Each form has the property **opensAs** (click an empty spot of the form to see it):
+
+* **page**: shown in the main window; the next page takes its place, like on a website.
+* **window**: a window of its own that stays open next to the others.
+* **dialog**: a pop-up window; the app waits until it is closed.
+
+**Make a pop-up dialog in three steps**
+
+1. *Form → Add pop-up dialog* makes a small form with **OK** (Enter) and **Cancel** (Esc). Drag your fields onto it, for example a text box `txtName`.
+2. On your page, add a button and set its `action` to `showForm` and its `actionArg` to the dialog. Run: it pops up. No code is needed.
+3. To use what was typed, open it from code instead. `openDialog` waits and returns the `actionArg` of the button that closed it, or nothing after Cancel, Esc and the X:
+
+```js
+// JavaScript
+if (app.openDialog("Dialog1") === "ok") lblHello.text = "Hello " + txtName.text;
+```
+```python
+# Python
+if app.openDialog("Dialog1") == "ok":
+    lblHello.text = "Hello " + txtName.text
+```
+```vb
+' VBA
+If app.OpenDialog("Dialog1") = "ok" Then lblHello.Text = "Hello " & txtName.Text
+```
+```csharp
+// C#
+if (app.OpenDialog("Dialog1") == "ok") lblHello.Text = "Hello " + txtName.Text;
+```
+```java
+// Java
+if ("ok".equals(app.openDialog("Dialog1"))) lblHello.setText("Hello " + txtName.getText());
+```
+```cpp
+// C++
+if (app.openDialog("Dialog1") == "ok") lblHello.text = "Hello " + txtName.text;
+```
+```r
+# R
+if (identical(app$openDialog("Dialog1"), "ok")) lblHello$text <- paste("Hello", txtName$text)
+```
+
+| To do this | Without code (a button's `action`) | From code |
+|---|---|---|
+| Turn to a page, open a window or dialog | `showForm` | `app.showForm(name, data)`, `app.openWindow(name, data)`, `app.openDialog(name, data)`, `Dialog1.show(data)` |
+| Close a dialog or window | `closeForm` (`actionArg` = the result, empty = cancel) | `app.closeForm(result)`, `Dialog1.close(result)` |
+| Go back or forward | `back`, `forward` | `app.goBack()`, `app.goForward()`, also Alt+Left and Alt+Right |
+| Fill the fields each time | | the event `Dialog1_opened(data)` |
+| Check the fields before it closes | | in the click of the OK button or in `Dialog1_closing`: `app.keepOpen()` |
+| React after it closed | | the event `Dialog1_closed(result)` |
+
+A dialog can open another dialog on top of it. Closing the main window asks the open windows first, and signing out closes them.
+
+**One menu for every page.** *Project settings → Navigation* chooses tabs, a **sidebar** (it folds to its icons), a **menu at the top** or none, with **Back and Forward** and a colour of your choice. The properties `icon`, `menuGroup` (a heading in the sidebar, a drop-down menu at the top) and `inMenu` of a form place it there. Exported apps look and work the same.
 
 ## Tables like Excel
 
@@ -503,7 +572,7 @@ The build produces:
 * `SuperGUIAppBuilder`: the builder (IDE).
 * `sgab_player`: the runtime that exported apps are built from. It must stay next to the builder.
 * `sgab_launcher`: the start-up part of a single-file app (plain C++, no Qt). It must stay next to the builder.
-* `sgab_tests`, `sgab_auth_tests`, `sgab_table_tests`, `sgab_ide_tests`, `sgab_ai_tests` and `sgab_aidesigner_tests`: the test suites.
+* `sgab_tests`, `sgab_auth_tests`, `sgab_windows_tests`, `sgab_table_tests`, `sgab_ide_tests`, `sgab_ai_tests` and `sgab_aidesigner_tests`: the test suites.
 
 **Windows deployment.** Run `windeployqt SuperGUIAppBuilder.exe` and `windeployqt sgab_player.exe` in the output folder. Then *Export app as executable* packs the Qt runtime from that folder into each exported .exe (or copies it next to the app with `--folder`), so the exported app runs on any Windows PC with no installation and no internet. `sgab_launcher.exe` (the small start-up part of a single-file app, built with the static C runtime so it needs no DLL) must also stay next to the builder. CI builds this folder for you with Qt 5.9: download `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` from the [windows-latest release](https://github.com/Monster7140/superAPPbuilder/releases/tag/windows-latest). It includes the Qt and Visual C++ runtimes and a portable Python, so it runs offline with no installation.
 
@@ -600,7 +669,7 @@ SuperGUIAppBuilder --ai-ask project.sgab "question" ...   check the AI assistant
 
 ## Tests
 
-`ctest` runs seven suites: core tests; the QR code tests (`sgab_qr_tests`: every kind, color and shape made and read back, also turned, tilted, in shadow and noisy like a camera picture, several codes in one picture, damaged codes, the widgets with a stand-in camera, data binding, and the `qr` object in every language); the table tests (`sgab_table_tests`, see below); the sign-in tests (`sgab_auth_tests`: SHA-256, HMAC and PBKDF2 against the RFC test vectors, salts, tampered hashes, password rules, lockout and unlock, disabled accounts, the last administrator, no password anywhere in the database file, locked forms and roles, the Login Panel, first administrator and sign-up, the script API in all seven languages, Design with AI making a login form); designer and export tests that drive the real main window with simulated mouse and keyboard input (including switching between light and dark mode, and the code editor); AI assistant tests; and AI app designer tests.
+`ctest` runs eight suites: core tests; the window tests (`sgab_windows_tests`: pages, windows, dialogs, the page history and the shared navigation, with real dialogs in all seven languages); the QR code tests (`sgab_qr_tests`: every kind, color and shape made and read back, also turned, tilted, in shadow and noisy like a camera picture, several codes in one picture, damaged codes, the widgets with a stand-in camera, data binding, and the `qr` object in every language); the table tests (`sgab_table_tests`, see below); the sign-in tests (`sgab_auth_tests`: SHA-256, HMAC and PBKDF2 against the RFC test vectors, salts, tampered hashes, password rules, lockout and unlock, disabled accounts, the last administrator, no password anywhere in the database file, locked forms and roles, the Login Panel, first administrator and sign-up, the script API in all seven languages, Design with AI making a login form); designer and export tests that drive the real main window with simulated mouse and keyboard input (including switching between light and dark mode, and the code editor); AI assistant tests; and AI app designer tests.
 
 * **Core**: ZIP inflate and deflate, reading an `.xlsx` written by openpyxl, xlsx write/read round trip, cell references, CSV, numeric text parsing, header detection on sheets with title rows, dynamic import with type inference, append mode with new columns, export back to the source workbook layout, analyzer findings (outliers, missing values, inconsistent spelling), report building, chart rendering, project save/load, the exe payload, creation of all 62 widget types, **code building the UI in all seven languages** (create, change, move, remove widgets, new widgets firing their handlers), the layout-code round trip, the Spreadsheet widget with several files and tabs (JavaScript, VBA, Python), Pivot Table, Tree View, Gauge and the other new widgets bound to data, custom sheets built from several tables with joins and formulas (JavaScript, VBA, Python) and rebuilt after data changes, VBA macros on Spreadsheet tabs and custom sheets (run from a button and from code), irregular sheet import (range, two-row header, merged cells, notes below the table) and combining tabs from two files, data-binding synchronization (grid ↔ fields ↔ KPI), and one test per language (JavaScript, VBA, C#, Java, C++, R and Python, each controlling widgets and the database). **Code conversion**: the whole example app converted to each of the seven languages runs with exactly the same checks; every module goes through all 42 language pairs in a row (336 conversions, each result valid code of its language) and still behaves the same; common constructs (loops, if/else, switch, try/catch, functions with return values) run correctly after converting to each language; Python-only code is kept as TODO comments. **R**: a script that uses the main functions prints exactly what the R program prints (`tests/data/r`). It also covers the Excel and report API from scripts, handler naming, the runtime helpers, the built-in Import, Export and Report buttons, **the whole example app run headless in all seven languages**, and the seven code samples in this README.
 * **Tables** (`sgab_table_tests`): formulas checked against expected results, references that move when cells are copied and rows are inserted, circular references, number formats, formulas and styles written to and read from `.xlsx`, typing in the spreadsheet, undo and redo, grid filters, sorting on several columns, totals, calculated columns, input checks, paste and fill, colour rules, remembered layouts, the script calls in JavaScript and VBA, making and changing tables, and a table of 50,000 rows.
@@ -625,6 +694,7 @@ src/player/     runtime player used for exported apps
 src/launcher/   single-file launcher (unpacks and starts a one-file exported app)
 src/resources/  JavaScript runtime shims (prelude.js) and the Python bridge (sgab_bridge.py)
 examples/       stock_manager, invoice_studio, project_tracker, time_clock, event_checkin (made by tools/make_example_apps.py);
+                customer_desk, book_shop, window_gallery (made by tools/make_window_apps.py);
                 table_studio (made by tools/make_table_example.py);
                 sales_data.xlsx, sales_manager.sgab (+ .db): complete demo app;
                 sales_manager_secure.sgab (+ .db): the same app with sign-in, roles and demo accounts

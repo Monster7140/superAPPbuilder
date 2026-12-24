@@ -236,9 +236,9 @@ WidgetRegistry::WidgetRegistry()
              QStringList() << "clicked")
         << T("Button", "Button", basic, "▭", "Push button with optional built-in action", QSize(110, 32),
              QList<PropDef>() << P("text", "string", QStringLiteral("Button"))
-                              << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "exportAll" << "runMacro" << "rebuildSheets" << "signOut" << "changePassword" << "quit", "none",
-                                   "Properties", "Built-in action run before the clicked event")
-                              << P("actionArg", "string", QString(), "Properties", "Form name for showForm, or macro (Sub) name for runMacro")
+                              << E("action", QStringList() << "none" << "refresh" << "report" << "showForm" << "closeForm" << "back" << "forward" << "exportAll" << "runMacro" << "rebuildSheets" << "signOut" << "changePassword" << "quit", "none",
+                                   "Properties", "Built-in action run before the clicked event. showForm turns to a page or opens a window or dialog; closeForm closes this dialog after the clicked event; back and forward go through the pages seen so far")
+                              << P("actionArg", "string", QString(), "Properties", "Form name for showForm; the result for closeForm, e.g. ok (empty = cancel); macro (Sub) name for runMacro")
                               << E("variant", QStringList() << "default" << "primary" << "secondary" << "outline" << "text" << "success" << "danger" << "warning", "default",
                                    "Properties", "Modern look: primary = filled accent, secondary = soft tint, outline, text (link-like)")
                               << P("icon", "icon", QString(), "Properties", "Icon shown before the text (e.g. plus, save, trash, download)")

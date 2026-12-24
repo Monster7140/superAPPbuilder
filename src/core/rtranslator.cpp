@@ -135,7 +135,7 @@ bool isRuntimeObjectCall(const QString &name)
 const QSet<QString> &actionMethods()
 {
     static const QSet<QString> set = QSet<QString>()
-        << "print" << "log" << "message" << "showForm" << "setStatus" << "setTitle" << "refresh" << "quit" << "processEvents" << "logout" << "setProperty"
+        << "print" << "log" << "message" << "showForm" << "openWindow" << "closeForm" << "close" << "keepOpen" << "goBack" << "goForward" << "setStatus" << "setTitle" << "refresh" << "quit" << "processEvents" << "logout" << "setProperty"
         << "runMacro" << "exec" << "insert" << "update" << "remove" << "begin" << "commit" << "rollback" << "setCurrent" << "createTable" << "dropTable"
         << "exportTable" << "exportTables" << "exportQuery" << "exportSource" << "write" << "writeSheets" << "importFile" << "importSheet" << "clear"
         << "title" << "heading" << "text" << "html" << "kpi" << "table" << "chart" << "analysis" << "overview" << "show" << "showIn" << "saveHtml" << "savePdf"

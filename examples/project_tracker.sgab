@@ -6,7 +6,9 @@
   "author": "Super GUI App Builder",
   "database": "project_tracker.db",
   "startForm": "Board",
-  "showFormTabs": true,
+  "navigation": "tabs",
+  "historyButtons": false,
+  "navigationColor": "",
   "showConsole": false,
   "aiAssistant": true,
   "forms": [
@@ -18,7 +20,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0099",
+          "id": "w0140",
           "type": "AppBar",
           "name": "barBoard",
           "x": 0,
@@ -37,7 +39,7 @@
           }
         },
         {
-          "id": "w0100",
+          "id": "w0141",
           "type": "ComboBox",
           "name": "cboProject",
           "x": 24,
@@ -51,7 +53,7 @@
           }
         },
         {
-          "id": "w0101",
+          "id": "w0142",
           "type": "ComboBox",
           "name": "cboPerson",
           "x": 276,
@@ -65,7 +67,7 @@
           }
         },
         {
-          "id": "w0102",
+          "id": "w0143",
           "type": "ToggleSwitch",
           "name": "swLate",
           "x": 516,
@@ -78,7 +80,7 @@
           }
         },
         {
-          "id": "w0103",
+          "id": "w0144",
           "type": "Card",
           "name": "cardTodo",
           "x": 24,
@@ -93,7 +95,7 @@
           }
         },
         {
-          "id": "w0104",
+          "id": "w0145",
           "type": "CardList",
           "name": "listTodo",
           "x": 34,
@@ -107,7 +109,7 @@
           }
         },
         {
-          "id": "w0105",
+          "id": "w0146",
           "type": "Card",
           "name": "cardDoing",
           "x": 308,
@@ -122,7 +124,7 @@
           }
         },
         {
-          "id": "w0106",
+          "id": "w0147",
           "type": "CardList",
           "name": "listDoing",
           "x": 318,
@@ -136,7 +138,7 @@
           }
         },
         {
-          "id": "w0107",
+          "id": "w0148",
           "type": "Card",
           "name": "cardDone",
           "x": 592,
@@ -151,7 +153,7 @@
           }
         },
         {
-          "id": "w0108",
+          "id": "w0149",
           "type": "CardList",
           "name": "listDone",
           "x": 602,
@@ -165,7 +167,7 @@
           }
         },
         {
-          "id": "w0109",
+          "id": "w0150",
           "type": "Card",
           "name": "cardTask",
           "x": 880,
@@ -180,7 +182,7 @@
           }
         },
         {
-          "id": "w0110",
+          "id": "w0151",
           "type": "Badge",
           "name": "badgePriority",
           "x": 896,
@@ -193,7 +195,7 @@
           }
         },
         {
-          "id": "w0111",
+          "id": "w0152",
           "type": "Badge",
           "name": "badgeLate",
           "x": 1020,
@@ -206,7 +208,7 @@
           }
         },
         {
-          "id": "w0112",
+          "id": "w0153",
           "type": "Label",
           "name": "lblWho",
           "x": 896,
@@ -219,7 +221,7 @@
           }
         },
         {
-          "id": "w0113",
+          "id": "w0154",
           "type": "ComboBox",
           "name": "cboWho",
           "x": 896,
@@ -232,7 +234,7 @@
           }
         },
         {
-          "id": "w0114",
+          "id": "w0155",
           "type": "Label",
           "name": "lblDueTask",
           "x": 896,
@@ -245,7 +247,7 @@
           }
         },
         {
-          "id": "w0115",
+          "id": "w0156",
           "type": "DateEdit",
           "name": "dtTaskDue",
           "x": 896,
@@ -255,7 +257,7 @@
           "props": {}
         },
         {
-          "id": "w0116",
+          "id": "w0157",
           "type": "Label",
           "name": "lblPrio",
           "x": 896,
@@ -268,7 +270,7 @@
           }
         },
         {
-          "id": "w0117",
+          "id": "w0158",
           "type": "ComboBox",
           "name": "cboPriority",
           "x": 896,
@@ -284,7 +286,7 @@
           }
         },
         {
-          "id": "w0118",
+          "id": "w0159",
           "type": "Label",
           "name": "lblSpent",
           "x": 896,
@@ -297,7 +299,7 @@
           }
         },
         {
-          "id": "w0119",
+          "id": "w0160",
           "type": "Label",
           "name": "lblPlan",
           "x": 1024,
@@ -310,7 +312,7 @@
           }
         },
         {
-          "id": "w0120",
+          "id": "w0161",
           "type": "SpinBox",
           "name": "spnSpent",
           "x": 896,
@@ -322,7 +324,7 @@
           }
         },
         {
-          "id": "w0121",
+          "id": "w0162",
           "type": "SpinBox",
           "name": "spnPlan",
           "x": 1024,
@@ -334,7 +336,7 @@
           }
         },
         {
-          "id": "w0122",
+          "id": "w0163",
           "type": "ProgressBar",
           "name": "prgTask",
           "x": 896,
@@ -346,7 +348,7 @@
           }
         },
         {
-          "id": "w0123",
+          "id": "w0164",
           "type": "Button",
           "name": "btnSaveTask",
           "x": 896,
@@ -361,7 +363,7 @@
           }
         },
         {
-          "id": "w0124",
+          "id": "w0165",
           "type": "Button",
           "name": "btnBack",
           "x": 896,
@@ -376,7 +378,7 @@
           }
         },
         {
-          "id": "w0125",
+          "id": "w0166",
           "type": "Button",
           "name": "btnForward",
           "x": 1024,
@@ -391,7 +393,7 @@
           }
         },
         {
-          "id": "w0126",
+          "id": "w0167",
           "type": "Button",
           "name": "btnDeleteTask",
           "x": 896,
@@ -415,7 +417,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0143",
+          "id": "w0184",
           "type": "AppBar",
           "name": "barProjects",
           "x": 0,
@@ -433,7 +435,7 @@
           }
         },
         {
-          "id": "w0127",
+          "id": "w0168",
           "type": "Card",
           "name": "cardP1",
           "x": 24,
@@ -448,7 +450,7 @@
           }
         },
         {
-          "id": "w0128",
+          "id": "w0169",
           "type": "ProgressRing",
           "name": "ringP1",
           "x": 40,
@@ -462,7 +464,7 @@
           }
         },
         {
-          "id": "w0129",
+          "id": "w0170",
           "type": "Label",
           "name": "lblP1",
           "x": 172,
@@ -476,7 +478,7 @@
           }
         },
         {
-          "id": "w0130",
+          "id": "w0171",
           "type": "Label",
           "name": "lblE1",
           "x": 172,
@@ -490,7 +492,7 @@
           }
         },
         {
-          "id": "w0131",
+          "id": "w0172",
           "type": "Card",
           "name": "cardP2",
           "x": 313,
@@ -505,7 +507,7 @@
           }
         },
         {
-          "id": "w0132",
+          "id": "w0173",
           "type": "ProgressRing",
           "name": "ringP2",
           "x": 329,
@@ -519,7 +521,7 @@
           }
         },
         {
-          "id": "w0133",
+          "id": "w0174",
           "type": "Label",
           "name": "lblP2",
           "x": 461,
@@ -533,7 +535,7 @@
           }
         },
         {
-          "id": "w0134",
+          "id": "w0175",
           "type": "Label",
           "name": "lblE2",
           "x": 461,
@@ -547,7 +549,7 @@
           }
         },
         {
-          "id": "w0135",
+          "id": "w0176",
           "type": "Card",
           "name": "cardP3",
           "x": 602,
@@ -562,7 +564,7 @@
           }
         },
         {
-          "id": "w0136",
+          "id": "w0177",
           "type": "ProgressRing",
           "name": "ringP3",
           "x": 618,
@@ -576,7 +578,7 @@
           }
         },
         {
-          "id": "w0137",
+          "id": "w0178",
           "type": "Label",
           "name": "lblP3",
           "x": 750,
@@ -590,7 +592,7 @@
           }
         },
         {
-          "id": "w0138",
+          "id": "w0179",
           "type": "Label",
           "name": "lblE3",
           "x": 750,
@@ -604,7 +606,7 @@
           }
         },
         {
-          "id": "w0139",
+          "id": "w0180",
           "type": "Card",
           "name": "cardP4",
           "x": 891,
@@ -619,7 +621,7 @@
           }
         },
         {
-          "id": "w0140",
+          "id": "w0181",
           "type": "ProgressRing",
           "name": "ringP4",
           "x": 907,
@@ -633,7 +635,7 @@
           }
         },
         {
-          "id": "w0141",
+          "id": "w0182",
           "type": "Label",
           "name": "lblP4",
           "x": 1039,
@@ -647,7 +649,7 @@
           }
         },
         {
-          "id": "w0142",
+          "id": "w0183",
           "type": "Label",
           "name": "lblE4",
           "x": 1039,
@@ -661,7 +663,7 @@
           }
         },
         {
-          "id": "w0144",
+          "id": "w0185",
           "type": "Chart",
           "name": "chartHours",
           "x": 24,
@@ -675,7 +677,7 @@
           }
         },
         {
-          "id": "w0145",
+          "id": "w0186",
           "type": "Card",
           "name": "cardNext",
           "x": 684,
@@ -690,7 +692,7 @@
           }
         },
         {
-          "id": "w0146",
+          "id": "w0187",
           "type": "Timeline",
           "name": "tlNext",
           "x": 704,
@@ -712,7 +714,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0147",
+          "id": "w0188",
           "type": "AppBar",
           "name": "barTeam",
           "x": 0,
@@ -730,7 +732,7 @@
           }
         },
         {
-          "id": "w0148",
+          "id": "w0189",
           "type": "Card",
           "name": "cardTeam",
           "x": 24,
@@ -745,7 +747,7 @@
           }
         },
         {
-          "id": "w0149",
+          "id": "w0190",
           "type": "CardList",
           "name": "listTeam",
           "x": 36,
@@ -759,7 +761,7 @@
           }
         },
         {
-          "id": "w0150",
+          "id": "w0191",
           "type": "Chart",
           "name": "chartLoad",
           "x": 424,
@@ -773,7 +775,7 @@
           }
         },
         {
-          "id": "w0151",
+          "id": "w0192",
           "type": "DataGrid",
           "name": "gridTeamTasks",
           "x": 424,
@@ -789,7 +791,7 @@
           }
         },
         {
-          "id": "w0152",
+          "id": "w0193",
           "type": "Alert",
           "name": "alertTeam",
           "x": 424,
@@ -803,13 +805,228 @@
           }
         }
       ]
+    },
+    {
+      "name": "TaskDialog",
+      "title": "New task",
+      "width": 458,
+      "height": 364,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0194",
+          "type": "Label",
+          "name": "lblNewTask",
+          "x": 24,
+          "y": 20,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Task",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0195",
+          "type": "LineEdit",
+          "name": "txtNewTask",
+          "x": 134,
+          "y": 20,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "placeholder": "What has to be done?"
+          }
+        },
+        {
+          "id": "w0196",
+          "type": "Label",
+          "name": "lblNewProject",
+          "x": 24,
+          "y": 62,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Project",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0197",
+          "type": "ComboBox",
+          "name": "cboNewProject",
+          "x": 134,
+          "y": 62,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "itemsTable": "Projects",
+            "itemsColumn": "Project"
+          }
+        },
+        {
+          "id": "w0198",
+          "type": "Label",
+          "name": "lblNewPerson",
+          "x": 24,
+          "y": 104,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Who",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0199",
+          "type": "ComboBox",
+          "name": "cboNewPerson",
+          "x": 134,
+          "y": 104,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "itemsTable": "People",
+            "itemsColumn": "Person"
+          }
+        },
+        {
+          "id": "w0200",
+          "type": "Label",
+          "name": "lblNewPriority",
+          "x": 24,
+          "y": 146,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Priority",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0201",
+          "type": "ComboBox",
+          "name": "cboNewPriority",
+          "x": 134,
+          "y": 146,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "Low",
+              "Normal",
+              "High"
+            ]
+          }
+        },
+        {
+          "id": "w0202",
+          "type": "Label",
+          "name": "lblEwDue",
+          "x": 24,
+          "y": 188,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Due",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0203",
+          "type": "DateEdit",
+          "name": "dtNewDue",
+          "x": 134,
+          "y": 188,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0204",
+          "type": "Label",
+          "name": "lblNewHours",
+          "x": 24,
+          "y": 230,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Hours",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0205",
+          "type": "SpinBox",
+          "name": "spnNewHours",
+          "x": 134,
+          "y": 230,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "value": 8,
+            "minimum": 1,
+            "maximum": 999
+          }
+        },
+        {
+          "id": "w0206",
+          "type": "Label",
+          "name": "lblTaskError",
+          "x": 24,
+          "y": 276,
+          "w": 410,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0207",
+          "type": "Button",
+          "name": "btnTaskDialogOK",
+          "x": 182,
+          "y": 308,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Add task",
+            "variant": "primary",
+            "icon": "plus",
+            "accent": "#1D4ED8",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0208",
+          "type": "Button",
+          "name": "btnTaskDialogCancel",
+          "x": 324,
+          "y": 308,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#1D4ED8",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnTaskDialogOK",
+      "cancelButton": "btnTaskDialogCancel"
     }
   ],
   "scripts": [
     {
       "name": "Main",
       "language": "javascript",
-      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Project Tracker: the board. The checks of the Team form are in the Python module Balance.\nvar COLUMNS = [\"To do\", \"Doing\", \"Done\"];\nvar taskId = 0;\nvar boardIds = {};\n\nfunction app_start() {\n    moveDemoDates([[\"Tasks\", \"Due\"], [\"Tasks\", \"Finished\"], [\"Projects\", \"Starts\"], [\"Projects\", \"Ends\"]]);\n}\nfunction Board_load() { fillBoard(); }\n\nfunction boardFilter() {\n    var parts = [];\n    if (cboProject.value != \"(All)\") parts.push(\"Project = '\" + String(cboProject.value).replace(/'/g, \"''\") + \"'\");\n    if (cboPerson.value != \"(All)\") parts.push(\"Person = '\" + String(cboPerson.value).replace(/'/g, \"''\") + \"'\");\n    if (swLate.checked) parts.push(\"Status <> 'Done' AND Due < date('now', 'localtime')\");\n    return parts.length ? \" AND \" + parts.join(\" AND \") : \"\";\n}\n\nfunction fillBoard() {\n    var lists = { \"To do\": listTodo, \"Doing\": listDoing, \"Done\": listDone };\n    var cards = { \"To do\": cardTodo, \"Doing\": cardDoing, \"Done\": cardDone };\n    var titles = { \"To do\": \"To do\", \"Doing\": \"In progress\", \"Done\": \"Done\" };\n    var first = 0;\n    COLUMNS.forEach(function (status) {\n        var rows = db.query(\"SELECT _id, Task, Project, Person, Due FROM Tasks WHERE Status = ?\" + boardFilter() + \" ORDER BY Due\" + (status == \"Done\" ? \" DESC\" : \"\"), [status]);\n        lists[status].items = rows.map(function (r) { return r.Task + \"|\" + r.Project + \", \" + String(r.Person).split(\" \")[0] + \"|\" + String(r.Due).substring(5); });\n        boardIds[status] = rows.map(function (r) { return r._id; });\n        cards[status].title = titles[status] + \" (\" + rows.length + \")\";\n        if (!first && rows.length && status != \"Done\") first = rows[0]._id;\n    });\n    if (!db.scalar(\"SELECT COUNT(*) FROM Tasks WHERE _id = ?\", [taskId])) taskId = first;\n    showTask(taskId);\n}\nfunction cboProject_changed() { fillBoard(); }\nfunction cboPerson_changed() { fillBoard(); }\nfunction swLate_changed() { fillBoard(); }\nfunction listTodo_selected(title, index) { showTask(boardIds[\"To do\"][index]); }\nfunction listDoing_selected(title, index) { showTask(boardIds[\"Doing\"][index]); }\nfunction listDone_selected(title, index) { showTask(boardIds[\"Done\"][index]); }\n\nfunction showTask(id) {\n    taskId = id || 0;\n    var t = db.query(\"SELECT *, Status <> 'Done' AND Due < date('now', 'localtime') AS Late FROM Tasks WHERE _id = ?\", [taskId])[0];\n    [btnSaveTask, btnBack, btnForward, btnDeleteTask].forEach(function (b) { b.enabled = !!t; });\n    if (!t) { cardTask.title = \"No task\"; cardTask.set(\"subtitle\", \"Click a card on the board\"); return; }\n    cardTask.title = t.Task;\n    cardTask.set(\"subtitle\", t.Project);\n    badgePriority.text = t.Priority;\n    badgePriority.variant = t.Priority == \"High\" ? \"danger\" : t.Priority == \"Low\" ? \"neutral\" : \"info\";\n    badgeLate.text = t.Status == \"Done\" ? \"Finished\" : t.Late ? \"Late\" : \"On time\";\n    badgeLate.variant = t.Status == \"Done\" ? \"success\" : t.Late ? \"warning\" : \"neutral\";\n    cboWho.value = t.Person;\n    cboPriority.value = t.Priority;\n    dtTaskDue.value = t.Due;\n    spnSpent.value = t.Hours_Spent;\n    spnPlan.value = t.Hours_Planned;\n    prgTask.value = t.Hours_Planned > 0 ? Math.min(100, Math.round(100 * t.Hours_Spent / t.Hours_Planned)) : 0;\n    btnBack.enabled = t.Status != \"To do\";\n    btnForward.enabled = t.Status != \"Done\";\n}\n\nfunction btnSaveTask_clicked() {\n    db.update(\"Tasks\", { Person: cboWho.value, Priority: cboPriority.value, Due: dtTaskDue.value, Hours_Spent: spnSpent.value, Hours_Planned: spnPlan.value }, \"_id = ?\", [taskId]);\n    app.setStatus(\"Saved\");\n    fillBoard();\n}\nfunction moveTask(step) {\n    var status = COLUMNS[COLUMNS.indexOf(db.scalar(\"SELECT Status FROM Tasks WHERE _id = ?\", [taskId])) + step];\n    if (!status) return;\n    db.update(\"Tasks\", { Status: status, Finished: status == \"Done\" ? app.today() : null }, \"_id = ?\", [taskId]);\n    app.setStatus(cardTask.title + \": \" + status);\n    fillBoard();\n}\nfunction btnBack_clicked() { moveTask(-1); }\nfunction btnForward_clicked() { moveTask(1); }\nfunction btnDeleteTask_clicked() {\n    if (!app.confirm(\"Delete the task \\\"\" + cardTask.title + \"\\\"?\")) return;\n    db.remove(\"Tasks\", \"_id = ?\", [taskId]);\n    fillBoard();\n}\n\nfunction barBoard_action(name) {\n    if (name == \"New task\") {\n        var title = app.input(\"What has to be done?\", \"\");\n        if (!title) return;\n        var project = cboProject.value == \"(All)\" ? db.scalar(\"SELECT Project FROM Projects ORDER BY _id LIMIT 1\") : cboProject.value;\n        var person = cboPerson.value == \"(All)\" ? db.scalar(\"SELECT Person FROM People ORDER BY _id LIMIT 1\") : cboPerson.value;\n        taskId = db.insert(\"Tasks\", { Task: title, Project: project, Person: person, Status: \"To do\", Priority: \"Normal\",\n                                      Due: Format(DateAdd(\"d\", 7, app.today()), \"yyyy-mm-dd\"), Hours_Planned: 8, Hours_Spent: 0 });\n        fillBoard();\n    } else statusReport();\n}\n\nfunction statusReport() {\n    report.clear();\n    report.title(\"Project status\");\n    report.kpi(\"Open tasks\", db.count(\"Tasks\", \"Status <> 'Done'\"));\n    report.kpi(\"Late tasks\", db.count(\"Tasks\", \"Status <> 'Done' AND Due < date('now', 'localtime')\"));\n    report.kpi(\"Hours left\", db.scalar(\"SELECT SUM(Hours_Planned - Hours_Spent) FROM Tasks WHERE Status <> 'Done'\"));\n    report.chart(\"SELECT Project, SUM(Hours_Planned) AS Planned, SUM(Hours_Spent) AS Spent FROM Tasks GROUP BY 1\", \"bar\", \"Hours planned and spent\");\n    report.table(\"SELECT Project, Task, Person, Due, Priority FROM Tasks WHERE Status <> 'Done' AND Due < date('now', 'localtime') ORDER BY Due\", \"Late tasks\");\n    report.table(\"SELECT Project, Task, Person, Status, Due FROM Tasks WHERE Status <> 'Done' ORDER BY Project, Due\", \"Open tasks\");\n    report.show();\n}\n\nfunction barProjects_action() {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"projects.xlsx\");\n    if (path && excel.writeSheets(path, { \"Projects\": db.table(\"SELECT * FROM Projects\"), \"Tasks\": db.table(\"SELECT * FROM Tasks\"), \"People\": db.table(\"SELECT * FROM People\") }))\n        app.setStatus(\"Saved \" + path);\n}\n\nfunction listTeam_selected(person) {\n    gridTeamTasks.setFilter(\"Person = '\" + String(person).replace(/'/g, \"''\") + \"'\");\n}\n"
+      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Project Tracker: the board. The checks of the Team form are in the Python module Balance.\nvar COLUMNS = [\"To do\", \"Doing\", \"Done\"];\nvar taskId = 0;\nvar boardIds = {};\n\nfunction app_start() {\n    moveDemoDates([[\"Tasks\", \"Due\"], [\"Tasks\", \"Finished\"], [\"Projects\", \"Starts\"], [\"Projects\", \"Ends\"]]);\n}\nfunction Board_load() { fillBoard(); }\n\nfunction boardFilter() {\n    var parts = [];\n    if (cboProject.value != \"(All)\") parts.push(\"Project = '\" + String(cboProject.value).replace(/'/g, \"''\") + \"'\");\n    if (cboPerson.value != \"(All)\") parts.push(\"Person = '\" + String(cboPerson.value).replace(/'/g, \"''\") + \"'\");\n    if (swLate.checked) parts.push(\"Status <> 'Done' AND Due < date('now', 'localtime')\");\n    return parts.length ? \" AND \" + parts.join(\" AND \") : \"\";\n}\n\nfunction fillBoard() {\n    var lists = { \"To do\": listTodo, \"Doing\": listDoing, \"Done\": listDone };\n    var cards = { \"To do\": cardTodo, \"Doing\": cardDoing, \"Done\": cardDone };\n    var titles = { \"To do\": \"To do\", \"Doing\": \"In progress\", \"Done\": \"Done\" };\n    var first = 0;\n    COLUMNS.forEach(function (status) {\n        var rows = db.query(\"SELECT _id, Task, Project, Person, Due FROM Tasks WHERE Status = ?\" + boardFilter() + \" ORDER BY Due\" + (status == \"Done\" ? \" DESC\" : \"\"), [status]);\n        lists[status].items = rows.map(function (r) { return r.Task + \"|\" + r.Project + \", \" + String(r.Person).split(\" \")[0] + \"|\" + String(r.Due).substring(5); });\n        boardIds[status] = rows.map(function (r) { return r._id; });\n        cards[status].title = titles[status] + \" (\" + rows.length + \")\";\n        if (!first && rows.length && status != \"Done\") first = rows[0]._id;\n    });\n    if (!db.scalar(\"SELECT COUNT(*) FROM Tasks WHERE _id = ?\", [taskId])) taskId = first;\n    showTask(taskId);\n}\nfunction cboProject_changed() { fillBoard(); }\nfunction cboPerson_changed() { fillBoard(); }\nfunction swLate_changed() { fillBoard(); }\nfunction listTodo_selected(title, index) { showTask(boardIds[\"To do\"][index]); }\nfunction listDoing_selected(title, index) { showTask(boardIds[\"Doing\"][index]); }\nfunction listDone_selected(title, index) { showTask(boardIds[\"Done\"][index]); }\n\nfunction showTask(id) {\n    taskId = id || 0;\n    var t = db.query(\"SELECT *, Status <> 'Done' AND Due < date('now', 'localtime') AS Late FROM Tasks WHERE _id = ?\", [taskId])[0];\n    [btnSaveTask, btnBack, btnForward, btnDeleteTask].forEach(function (b) { b.enabled = !!t; });\n    if (!t) { cardTask.title = \"No task\"; cardTask.set(\"subtitle\", \"Click a card on the board\"); return; }\n    cardTask.title = t.Task;\n    cardTask.set(\"subtitle\", t.Project);\n    badgePriority.text = t.Priority;\n    badgePriority.variant = t.Priority == \"High\" ? \"danger\" : t.Priority == \"Low\" ? \"neutral\" : \"info\";\n    badgeLate.text = t.Status == \"Done\" ? \"Finished\" : t.Late ? \"Late\" : \"On time\";\n    badgeLate.variant = t.Status == \"Done\" ? \"success\" : t.Late ? \"warning\" : \"neutral\";\n    cboWho.value = t.Person;\n    cboPriority.value = t.Priority;\n    dtTaskDue.value = t.Due;\n    spnSpent.value = t.Hours_Spent;\n    spnPlan.value = t.Hours_Planned;\n    prgTask.value = t.Hours_Planned > 0 ? Math.min(100, Math.round(100 * t.Hours_Spent / t.Hours_Planned)) : 0;\n    btnBack.enabled = t.Status != \"To do\";\n    btnForward.enabled = t.Status != \"Done\";\n}\n\nfunction btnSaveTask_clicked() {\n    db.update(\"Tasks\", { Person: cboWho.value, Priority: cboPriority.value, Due: dtTaskDue.value, Hours_Spent: spnSpent.value, Hours_Planned: spnPlan.value }, \"_id = ?\", [taskId]);\n    app.setStatus(\"Saved\");\n    fillBoard();\n}\nfunction moveTask(step) {\n    var status = COLUMNS[COLUMNS.indexOf(db.scalar(\"SELECT Status FROM Tasks WHERE _id = ?\", [taskId])) + step];\n    if (!status) return;\n    db.update(\"Tasks\", { Status: status, Finished: status == \"Done\" ? app.today() : null }, \"_id = ?\", [taskId]);\n    app.setStatus(cardTask.title + \": \" + status);\n    fillBoard();\n}\nfunction btnBack_clicked() { moveTask(-1); }\nfunction btnForward_clicked() { moveTask(1); }\nfunction btnDeleteTask_clicked() {\n    if (!app.confirm(\"Delete the task \\\"\" + cardTask.title + \"\\\"?\")) return;\n    db.remove(\"Tasks\", \"_id = ?\", [taskId]);\n    fillBoard();\n}\n\nfunction barBoard_action(name) {\n    if (name == \"New task\") {\n        if (app.openDialog(\"TaskDialog\") === \"ok\") fillBoard();\n    } else statusReport();\n}\nfunction TaskDialog_opened() {\n    txtNewTask.text = lblTaskError.text = \"\";\n    if (cboProject.value != \"(All)\") cboNewProject.value = cboProject.value;\n    if (cboPerson.value != \"(All)\") cboNewPerson.value = cboPerson.value;\n    cboNewPriority.value = \"Normal\";\n    dtNewDue.value = DateAdd(\"d\", 7, app.today());\n    spnNewHours.value = 8;\n}\nfunction btnTaskDialogOK_clicked() {\n    if (!txtNewTask.text.trim()) { lblTaskError.text = \"Say what has to be done.\"; app.keepOpen(); return; }\n    taskId = db.insert(\"Tasks\", { Task: txtNewTask.text.trim(), Project: cboNewProject.value, Person: cboNewPerson.value, Status: \"To do\", Priority: cboNewPriority.value,\n                                  Due: Format(dtNewDue.value, \"yyyy-mm-dd\"), Hours_Planned: spnNewHours.value, Hours_Spent: 0 });\n}\n\nfunction statusReport() {\n    report.clear();\n    report.title(\"Project status\");\n    report.kpi(\"Open tasks\", db.count(\"Tasks\", \"Status <> 'Done'\"));\n    report.kpi(\"Late tasks\", db.count(\"Tasks\", \"Status <> 'Done' AND Due < date('now', 'localtime')\"));\n    report.kpi(\"Hours left\", db.scalar(\"SELECT SUM(Hours_Planned - Hours_Spent) FROM Tasks WHERE Status <> 'Done'\"));\n    report.chart(\"SELECT Project, SUM(Hours_Planned) AS Planned, SUM(Hours_Spent) AS Spent FROM Tasks GROUP BY 1\", \"bar\", \"Hours planned and spent\");\n    report.table(\"SELECT Project, Task, Person, Due, Priority FROM Tasks WHERE Status <> 'Done' AND Due < date('now', 'localtime') ORDER BY Due\", \"Late tasks\");\n    report.table(\"SELECT Project, Task, Person, Status, Due FROM Tasks WHERE Status <> 'Done' ORDER BY Project, Due\", \"Open tasks\");\n    report.show();\n}\n\nfunction barProjects_action() {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"projects.xlsx\");\n    if (path && excel.writeSheets(path, { \"Projects\": db.table(\"SELECT * FROM Projects\"), \"Tasks\": db.table(\"SELECT * FROM Tasks\"), \"People\": db.table(\"SELECT * FROM People\") }))\n        app.setStatus(\"Saved \" + path);\n}\n\nfunction listTeam_selected(person) {\n    gridTeamTasks.setFilter(\"Person = '\" + String(person).replace(/'/g, \"''\") + \"'\");\n}\n"
     },
     {
       "name": "Balance",

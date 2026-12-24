@@ -28,7 +28,17 @@ const Doc kDocs[] = {
     { "app.widget", "widget", "Returns the widget with that name (also reachable directly by its name)." },
     { "app.widgets", "list", "Names of all widgets of the app." },
     { "app.forms", "list", "Names of all forms." },
-    { "app.showForm", "", "Switches to another form of the app." },
+    { "app.showForm", "", "Turns to a page, or opens a form that is a window or a dialog. data goes to the form's opened event." },
+    { "app.openDialog", "result", "Opens a form as a pop-up dialog and waits until it closes. Returns what app.closeForm(result) or its button gave; nothing when it was cancelled. data goes to the form's opened event." },
+    { "app.openWindow", "bool", "Opens a form in a window of its own, next to the other windows. Does not wait. data goes to the form's opened event." },
+    { "app.closeForm", "bool", "Closes the dialog or window whose code is running, or the one with that name. The result goes to app.openDialog and to the form's closed event." },
+    { "app.keepOpen", "", "In a form's closing event, or in the click of a button that closes the form: keeps the window open, e.g. because a field is empty." },
+    { "app.isOpen", "bool", "True while the page is shown, or the window or dialog is open." },
+    { "app.openForms", "list", "Names of the open windows and dialogs, the newest last." },
+    { "app.goBack", "bool", "Shows the page before this one, like the Back button of a web browser." },
+    { "app.goForward", "bool", "Shows the page that goBack left." },
+    { "app.canGoBack", "bool", "True when there is a page to go back to." },
+    { "app.canGoForward", "bool", "True when there is a page to go forward to." },
     { "app.currentForm", "text", "Name of the form that is shown." },
     { "app.openFile", "path", "Shows an Open dialog; returns the chosen path or an empty string. filter e.g. 'Excel (*.xlsx *.csv)'." },
     { "app.saveFile", "path", "Shows a Save dialog; returns the chosen path or an empty string." },
@@ -54,6 +64,18 @@ const Doc kDocs[] = {
     { "app.currentRole", "text", "Role of the signed-in user." },
     { "app.isLoggedIn", "bool", "True when somebody is signed in." },
     { "app.logout", "", "Signs the user out and shows the login screen." },
+    // forms
+    { "form.name", "text", "Name of the form." },
+    { "form.type", "text", "Form." },
+    { "form.title", "text", "Title of the form: its tab, menu entry or window." },
+    { "form.caption", "text", "The same as title." },
+    { "form.text", "text", "The same as title." },
+    { "form.visible", "bool", "True while the page is shown, or the window or dialog is open." },
+    { "form.show", "result", "Shows the form the way its opensAs property says: page, window or dialog. A dialog waits and returns its result." },
+    { "form.showDialog", "result", "Opens the form as a pop-up dialog, waits, and returns its result." },
+    { "form.close", "bool", "Closes the window or dialog and hands over the result." },
+    { "form.hide", "bool", "Closes the window or dialog without a result." },
+    { "form.isOpen", "bool", "True while the page is shown, or the window or dialog is open." },
     // db
     { "db.query", "list of row objects", "Runs a SELECT and returns the rows as objects (row['Column']). Use ? for parameters." },
     { "db.rows", "list of lists", "Runs a SELECT and returns the rows as plain lists, header first (for charts and excel.write)." },
@@ -278,6 +300,7 @@ const QMetaObject *metaOf(const QString &object)
     if (object == QLatin1String("auth")) return &AuthApi::staticMetaObject;
     if (object == QLatin1String("qr")) return &QrApi::staticMetaObject;
     if (object == QLatin1String("widget")) return &WidgetProxy::staticMetaObject;
+    if (object == QLatin1String("form")) return &FormProxy::staticMetaObject;
     return 0;
 }
 
@@ -325,6 +348,7 @@ QList<Member> rawMembers(const QString &object, const QString &language)
             QRegExp acc(QStringLiteral("^(get|is|set)([A-Z]\\w*)$"));
             if (acc.exactMatch(n) && props.contains(acc.cap(2).toLower())) continue;
             if (acc.exactMatch(n) && acc.cap(1) != QLatin1String("set") && object == QLatin1String("widget")) continue;
+            if (object == QLatin1String("form") && (n == QLatin1String("get") || n == QLatin1String("set"))) continue;
         }
         if (props.contains(n.toLower()) && object == QLatin1String("auth")) continue;   // auth.currentUser() vs auth.user
         QStringList ps = params.value(n);
@@ -464,6 +488,8 @@ QList<Member> widgetMembers(const QString &widgetType, const QString &language)
     }
     return styledList(out, language);
 }
+
+QList<Member> formMembers(const QString &language) { return styledList(rawMembers(QStringLiteral("form"), language), language); }
 
 QList<Member> globals(const QString &language)
 {
@@ -627,6 +653,7 @@ bool find(const QString &object, const QString &member, const QString &language,
     const QString o = object.toLower();
     if (objects().contains(o)) l = members(o, language);
     else if (o == QLatin1String("widget")) l = widgetMembers(widgetType, language);
+    else if (o == QLatin1String("form")) l = formMembers(language);
     else if (o.isEmpty()) l = globals(language);
     foreach (const Member &m, l)
         if (m.name.compare(member, Qt::CaseInsensitive) == 0) { if (out) *out = m; return true; }

@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QTextBrowser>
 #include <QPushButton>
+#include <functional>
 
 #include "analyzer.h"
 #include "chartwidget.h"
@@ -1572,8 +1573,17 @@ private slots:
         QCOMPARE(db->scalar("SELECT COUNT(*) FROM Products WHERE Stock <= Reorder_Level").toInt(), 0);
         QCOMPARE(db->scalar("SELECT COUNT(*) FROM Movements").toInt(), moves + 2 + toOrder);
 
-        rt->queueAnswer("Ladder");
-        barAction(rt.data(), "barProducts", "New product");
+        // the dialog for a new product stays open until it has a name
+        inDialog(rt.data(), "ProductDialog", [&]() {
+            press(rt.data(), "btnProductDialogOK");
+            QVERIFY(rt->isFormOpen("ProductDialog"));
+            WidgetAdapter::setText(rt->widget("txtNewName"), "Ladder");
+            press(rt.data(), "btnProductDialogOK");
+        }, [&]() { barAction(rt.data(), "barProducts", "New product"); });
+        // its history in a second window that follows the selected product
+        barAction(rt.data(), "barProducts", "History");
+        QVERIFY(rt->isFormOpen("ProductWindow"));
+        QCOMPARE(rt->formTitle("ProductWindow"), QStringLiteral("Ladder - history"));
         QCOMPARE(rt->binder()->currentRecord("Products").value("Name").toString(), QStringLiteral("Ladder"));
         rt->queueAnswer(tmp.filePath("stock.xlsx"));
         barAction(rt.data(), "barOverview", "Export");
@@ -1620,6 +1630,7 @@ private slots:
         QCOMPARE(db->scalar("SELECT COUNT(*) FROM Invoices").toInt(), before + 1);
         QCOMPARE(db->scalar("SELECT COUNT(*) FROM Draft_Lines").toInt(), 0);
         QCOMPARE(db->scalar("SELECT Total FROM Invoices ORDER BY _id DESC LIMIT 1").toDouble(), 221.1);
+        QVERIFY(!rt->isFormOpen("NewInvoice"));
         QCOMPARE(rt->currentForm(), QStringLiteral("Invoices"));
         QCOMPARE(WidgetAdapter::text(rt->widget("badgeStatus")), QStringLiteral("Open"));
 
@@ -1627,7 +1638,9 @@ private slots:
         rt->queueAnswer(tmp.filePath("invoice.pdf"));
         press(rt.data(), "btnPdf");
         QVERIFY(QFileInfo(tmp.filePath("invoice.pdf")).size() > 1000);
-        press(rt.data(), "btnPaid");
+        press(rt.data(), "btnPaid");               // the dialog is cancelled
+        QCOMPARE(WidgetAdapter::text(rt->widget("badgeStatus")), QStringLiteral("Open"));
+        inDialog(rt.data(), "PaymentDialog", [&]() { press(rt.data(), "btnPaymentDialogOK"); }, [&]() { press(rt.data(), "btnPaid"); });
         QCOMPARE(WidgetAdapter::text(rt->widget("badgeStatus")), QStringLiteral("Paid"));
         QVERIFY(!rt->widget("btnPaid")->isEnabled());
         rt->queueAnswer(true);
@@ -1639,8 +1652,16 @@ private slots:
         WorkbookData wb;
         QString err;
         QVERIFY2(Xlsx::read(tmp.filePath("invoices.xlsx"), wb, &err), qPrintable(err));
-        rt->queueAnswer("O'Neill & Sons");
-        barAction(rt.data(), "barCustomers", "New customer");
+        inDialog(rt.data(), "CustomerDialog", [&]() {
+            WidgetAdapter::setText(rt->widget("txtCustName"), "O'Neill");
+            press(rt.data(), "btnCustomerDialogOK");
+        }, [&]() { barAction(rt.data(), "barCustomers", "New customer"); });
+        QCOMPARE(WidgetAdapter::text(rt->widget("cardCustomer")), QStringLiteral("O'Neill"));
+        inDialog(rt.data(), "CustomerDialog", [&]() {
+            QCOMPARE(WidgetAdapter::text(rt->widget("txtCustName")), QStringLiteral("O'Neill"));
+            WidgetAdapter::setText(rt->widget("txtCustName"), "O'Neill & Sons");
+            press(rt.data(), "btnCustomerDialogOK");
+        }, [&]() { barAction(rt.data(), "barCustomers", "Edit"); });
         QCOMPARE(WidgetAdapter::text(rt->widget("cardCustomer")), QStringLiteral("O'Neill & Sons"));
         QListWidget *late = qobject_cast<QListWidget *>(rt->widget("listOverdue"));
         QVERIFY(late && late->count() > 0);
@@ -1661,8 +1682,10 @@ private slots:
         QVERIFY(todo && doing);
         const int nTodo = todo->count(), nDoing = doing->count();
 
-        rt->queueAnswer("Write the manual");
-        barAction(rt.data(), "barBoard", "New task");
+        inDialog(rt.data(), "TaskDialog", [&]() {
+            WidgetAdapter::setText(rt->widget("txtNewTask"), "Write the manual");
+            press(rt.data(), "btnTaskDialogOK");
+        }, [&]() { barAction(rt.data(), "barBoard", "New task"); });
         QCOMPARE(todo->count(), nTodo + 1);
         QCOMPARE(WidgetAdapter::text(rt->widget("cardTask")), QStringLiteral("Write the manual"));
         press(rt.data(), "btnForward");
@@ -1726,6 +1749,16 @@ private slots:
         rt->showForm("Team");
         QCOMPARE(rt->currentForm(), QStringLiteral("Team"));
         QCOMPARE(qobject_cast<QListWidget *>(rt->widget("listIn"))->count(), 1);
+        // a manager corrects a time in a dialog
+        const int punch = rt->binder()->currentRecord("Punches").value("_id").toInt();
+        inDialog(rt.data(), "PunchDialog", [&]() {
+            WidgetAdapter::setText(rt->widget("txtStart"), "8.15");
+            press(rt.data(), "btnPunchDialogOK");
+            QVERIFY(rt->isFormOpen("PunchDialog"));
+            WidgetAdapter::setText(rt->widget("txtStart"), "06:15");
+            press(rt.data(), "btnPunchDialogOK");
+        }, [&]() { barAction(rt.data(), "barTeam", "Correct a time"); });
+        QCOMPARE(db->scalar(QString("SELECT Start FROM Punches WHERE _id = %1").arg(punch)).toString(), QStringLiteral("06:15"));
         rt->queueAnswer(tmp.filePath("sheet.xlsx"));
         barAction(rt.data(), "barTeam", "Time sheet to Excel");
         WorkbookData wb;
@@ -1756,6 +1789,10 @@ private slots:
             QCOMPARE(rt->widgetProperty("alertGuest", "variant").toString(), QStringLiteral("success"));
             QCOMPARE(scan->value().startsWith('{'), i == 1);
         }
+        // the second screen greets the last guest
+        barAction(rt.data(), "barDesk", "Welcome screen");
+        QVERIFY(rt->isFormOpen("WelcomeScreen"));
+        QVERIFY(WidgetAdapter::text(rt->widget("lblWelcome")).startsWith("Welcome, "));
         // the same ticket again, then a code of something else
         const QString used = db->scalar("SELECT Ticket FROM Guests WHERE Arrived IS NOT NULL LIMIT 1").toString();
         WidgetAdapter::setText(rt->widget("txtCode"), used);
@@ -1797,9 +1834,127 @@ private slots:
         QCOMPARE(errorsOf(rt.data()), QString());
     }
 
+    // The sidebar app: dialogs (VBA) from the pages and from the customer window, notes in a window
+    void customerDeskExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("customer_desk", tmp));
+        QVERIFY(rt);
+        AppRuntime *r = rt.data();
+        Database *db = r->database();
+        QCOMPARE(errorsOf(r), QString());
+        inDialog(r, "CustomerDialog", [&]() {
+            press(r, "btnCustomerDialogOK");
+            QCOMPARE(WidgetAdapter::text(r->widget("lblNameError")), QStringLiteral("Type a name."));
+            WidgetAdapter::setText(r->widget("txtName"), "O'Hara");
+            WidgetAdapter::setText(r->widget("txtCity"), "Cork");
+            press(r, "btnCustomerDialogOK");
+        }, [&]() { barAction(r, "barCustomers", "New customer"); });
+        QCOMPARE(db->scalar("SELECT City FROM Customers WHERE Customer = 'O''Hara'").toString(), QStringLiteral("Cork"));
+        QVERIFY(r->isFormOpen("CustomerWindow"));          // the new customer opens in a window
+        QCOMPARE(r->formTitle("CustomerWindow"), QStringLiteral("O'Hara"));
+        inDialog(r, "DealDialog", [&]() {
+            QCOMPARE(WidgetAdapter::value(r->widget("cboDealCustomer")).toString(), QStringLiteral("O'Hara"));
+            WidgetAdapter::setText(r->widget("txtDeal"), "Boat");
+            WidgetAdapter::setValue(r->widget("spnAmount"), 500);
+            press(r, "btnDealDialogOK");
+        }, [&]() { press(r, "btnWindowDeal"); });
+        QCOMPARE(db->scalar("SELECT Customer || Amount || Stage FROM Deals WHERE Deal = 'Boat'").toString(), QStringLiteral("O'Hara500.0Lead"));
+        QCOMPARE(qobject_cast<QListWidget *>(r->widget("listDeals"))->count(), 1);
+        inDialog(r, "TaskDialog", [&]() {
+            WidgetAdapter::setText(r->widget("txtSubject"), "Say thanks");
+            press(r, "btnTaskDialogOK");
+        }, [&]() { press(r, "btnWindowTask"); });
+        QCOMPARE(db->scalar("SELECT Customer FROM Tasks WHERE Subject = 'Say thanks'").toString(), QStringLiteral("O'Hara"));
+        // renamed in the dialog: deals, tasks and the open window follow
+        r->binder()->setCurrentRow("Customers", db->scalar("SELECT COUNT(*) FROM Customers").toInt() - 1);
+        inDialog(r, "CustomerDialog", [&]() {
+            QCOMPARE(WidgetAdapter::text(r->widget("txtCity")), QStringLiteral("Cork"));
+            WidgetAdapter::setText(r->widget("txtName"), "O'Hara Ltd");
+            press(r, "btnCustomerDialogOK");
+        }, [&]() { press(r, "btnEditCustomer"); });
+        QCOMPARE(db->scalar("SELECT Customer FROM Deals WHERE Deal = 'Boat'").toString(), QStringLiteral("O'Hara Ltd"));
+        QCOMPARE(r->formTitle("CustomerWindow"), QStringLiteral("O'Hara Ltd"));
+        r->queueAnswer(true);
+        press(r, "btnDeleteCustomer");
+        QVERIFY(!r->isFormOpen("CustomerWindow"));
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Deals WHERE Deal = 'Boat'").toInt(), 0);
+        r->openWindow("Notes");
+        WidgetAdapter::setText(r->widget("memoNotes"), "Buy tea");
+        r->closeForm(QVariant(), "Notes");
+        QCOMPARE(db->scalar("SELECT Value FROM Settings WHERE Name = 'notes'").toString(), QStringLiteral("Buy tea"));
+        QCOMPARE(errorsOf(r), QString());
+    }
+
+    // The website-like app: a page per book, Back and Forward, a basket and a dialog to order
+    void bookShopExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("book_shop", tmp));
+        QVERIFY(rt);
+        AppRuntime *r = rt.data();
+        Database *db = r->database();
+        QListWidget *best = qobject_cast<QListWidget *>(r->widget("listBest")), *more = qobject_cast<QListWidget *>(r->widget("listMore"));
+        QVERIFY(best && more && best->count() == 4);
+        best->setCurrentRow(0);
+        QCOMPARE(r->currentForm(), QStringLiteral("Book"));
+        const QString first = WidgetAdapter::text(r->widget("lblTitle"));
+        QCOMPARE(r->formTitle("Book"), first);
+        press(r, "btnAdd");
+        QCOMPARE(r->formTitle("Basket"), QStringLiteral("Basket (1)"));
+        r->showForm("AllBooks");
+        r->showForm("Book", "Salt and Cedar");
+        press(r, "btnAdd");
+        QVERIFY(r->go(-1));
+        QCOMPARE(r->currentForm(), QStringLiteral("AllBooks"));
+        press(r, "btnBackToShelf");                         // back once more: the first book again
+        QCOMPARE(r->currentForm(), QStringLiteral("Book"));
+        QCOMPARE(WidgetAdapter::text(r->widget("lblTitle")), first);
+        r->showForm("Basket");
+        inDialog(r, "CheckoutDialog", [&]() {
+            press(r, "btnCheckoutDialogOK");
+            QVERIFY(r->isFormOpen("CheckoutDialog"));
+            WidgetAdapter::setText(r->widget("txtBuyer"), "Ann");
+            WidgetAdapter::setText(r->widget("txtAddress"), "1 Main St");
+            press(r, "btnCheckoutDialogOK");
+        }, [&]() { press(r, "btnCheckout"); });
+        QCOMPARE(r->currentForm(), QStringLiteral("Orders"));
+        QCOMPARE(db->scalar("SELECT Name || Books FROM Orders").toString(), QStringLiteral("Ann2"));
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Basket").toInt(), 0);
+        QCOMPARE(errorsOf(r), QString());
+    }
+
+    // One dialog, opened by a button in each of the seven languages
+    void windowGalleryExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("window_gallery", tmp));
+        QVERIFY(rt);
+        AppRuntime *r = rt.data();
+        const char *buttons[][2] = { { "btnJs", "JavaScript" }, { "btnPython", "Python" }, { "btnVba", "VBA" }, { "btnCs", "C#" }, { "btnJava", "Java" }, { "btnCpp", "C++" }, { "btnR", "R" } };
+        for (int i = 0; i < 7; ++i) {
+            if (i == 1 && !PythonBridge::isAvailable()) continue;
+            const QString lang = QString::fromLatin1(buttons[i][1]);
+            inDialog(r, "NameDialog", [&]() { press(r, "btnNameDialogOK"); }, [&]() {
+                press(r, buttons[i][0]);
+                QTRY_COMPARE_WITH_TIMEOUT(r->widgetProperty("cardResult", "subtitle").toString(), QString("Opened from " + lang), 20000);
+            });
+            QCOMPARE(WidgetAdapter::text(r->widget("cardResult")), QString("Hello Jo from " + lang));
+        }
+        r->openWindow("NotesWindow");
+        WidgetAdapter::setText(r->widget("memoNotes"), "changed");
+        r->queueAnswer(false);                              // "Close the notes?" - no
+        press(r, "btnNotesClose");
+        QVERIFY(r->isFormOpen("NotesWindow"));
+        r->queueAnswer(true);
+        press(r, "btnNotesClose");
+        QVERIFY(!r->isFormOpen("NotesWindow"));
+        if (PythonBridge::isAvailable()) QCOMPARE(errorsOf(r), QString());
+    }
+
     void exampleGridsAreSetUpRight()
     {
-        foreach (const QString &name, QStringList() << "stock_manager" << "invoice_studio" << "project_tracker" << "time_clock" << "event_checkin") {
+        foreach (const QString &name, QStringList() << "stock_manager" << "invoice_studio" << "project_tracker" << "time_clock" << "event_checkin" << "customer_desk" << "book_shop") {
             QTemporaryDir tmp;
             QScopedPointer<AppRuntime> rt(startExample(name, tmp));
             QVERIFY(rt);
@@ -1824,6 +1979,7 @@ private slots:
             QVERIFY2(Project::load(dir.filePath(f), p, &err), qPrintable(err));
             foreach (const FormModel &form, p.forms) foreach (const WidgetItem &w, form.widgets) {
                 QStringList icons(w.props.value("icon").toString());
+                icons << form.icon;
                 if (w.type == "AppBar") foreach (const QString &a, w.props.value("actions").toStringList()) icons << a.section('|', 1, 1);
                 foreach (const QString &i, icons) QVERIFY2(i.isEmpty() || !IconSet::resolve(i).isEmpty(), qPrintable(f + " " + w.name + " " + i));
             }
@@ -1892,6 +2048,25 @@ private:
         QVERIFY2(b && b->isEnabled(), button);
         b->click();
         QVERIFY(rt->scripts()->waitForPython(20000));
+    }
+    // Runs open() for real (not headless); a timer plays the person in the dialog that it opens
+    static void inDialog(AppRuntime *rt, const QString &form, const std::function<void()> &person, const std::function<void()> &open)
+    {
+        rt->setHeadless(false);
+        bool done = false;
+        QTimer t;
+        t.setInterval(10);
+        connect(&t, &QTimer::timeout, rt, [&]() {
+            if (done || !rt->isFormOpen(form) || !rt->formWindow(form)->isVisible()) return;
+            done = true;
+            t.stop();
+            person();
+            if (rt->isFormOpen(form)) rt->closeForm(QVariant(), form);       // a check failed: do not wait for ever
+        });
+        t.start();
+        open();
+        rt->setHeadless(true);
+        QVERIFY2(done, qPrintable(form));
     }
     static void barAction(AppRuntime *rt, const char *bar, const char *action)
     {

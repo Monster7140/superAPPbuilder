@@ -11,6 +11,7 @@ import io
 _proto_out = sys.stdout.buffer if hasattr(sys.stdout, "buffer") else sys.stdout
 _proto_in = sys.stdin.buffer if hasattr(sys.stdin, "buffer") else sys.stdin
 _next_id = [0]
+_results = {}
 
 
 def _send(obj):
@@ -56,14 +57,19 @@ def _call(target, method, *args):
     _next_id[0] += 1
     my_id = _next_id[0]
     _send({"type": "call", "id": my_id, "target": target, "method": method, "args": _args(target, method, args)})
-    while True:
+    while my_id not in _results:
         msg = _recv()
-        if msg.get("type") == "result" and msg.get("id") == my_id:
-            if msg.get("error"):
-                raise SgabError(msg["error"])
-            return _wrap(msg.get("value"))
-        if msg.get("type") == "stop":
+        kind = msg.get("type")
+        if kind == "result":
+            _results[msg.get("id")] = msg      # maybe of an outer call: a handler that waits for a dialog
+        elif kind == "stop":
             sys.exit(0)
+        else:
+            _run(msg)                          # a handler of the dialog this call waits for
+    msg = _results.pop(my_id)
+    if msg.get("error"):
+        raise SgabError(msg["error"])
+    return _wrap(msg.get("value"))
 
 
 class Row(dict):
@@ -218,6 +224,18 @@ class Widget(_Api):
             _call(object.__getattribute__(self, "_target"), "set", name, value)
 
 
+class Form(_Api):
+    """A form of the app: OrderDialog.show(data), OrderDialog.close(result), OrderDialog.title = '...'"""
+
+    def __getattr__(self, name):
+        if name in ("title", "caption", "visible"):
+            return _call(object.__getattribute__(self, "_target"), "get", name)
+        return _Api.__getattr__(self, name)
+
+    def __setattr__(self, name, value):
+        _call(object.__getattribute__(self, "_target"), "set", name, value)
+
+
 class App(_Api):
     def widget(self, name):
         return Widget("w:" + str(name))
@@ -356,7 +374,7 @@ auth = Auth("auth")
 qr = _Api("qr")
 
 _ns = {"__name__": "__sgab__", "app": app, "db": db, "excel": excel, "analysis": analysis,
-       "report": report, "auth": auth, "qr": qr, "Widget": Widget, "SgabError": SgabError, "Row": Row, "js": js,
+       "report": report, "auth": auth, "qr": qr, "Widget": Widget, "Form": Form, "SgabError": SgabError, "Row": Row, "js": js,
        "Worksheets": Worksheets, "Sheets": Sheets, "Worksheet": Worksheet, "MsgBox": MsgBox,
        "xlUp": xlUp, "xlDown": xlDown, "xlToLeft": xlToLeft, "xlToRight": xlToRight,
        "vbCrLf": vbCrLf, "vbNewLine": vbNewLine, "vbLf": vbLf, "vbCr": vbCr, "vbTab": vbTab,
@@ -399,6 +417,9 @@ def main():
             for name in msg.get("widgets", []):
                 if name.isidentifier() and name not in _reserved:
                     _ns[name] = Widget("w:" + name)
+            for name in msg.get("forms", []):
+                if name.isidentifier() and name not in _ns:
+                    _ns[name] = Form("f:" + name)
             before = set(_ns.keys())
             for mod in msg.get("modules", []):
                 try:
@@ -410,31 +431,36 @@ def main():
                     _report_error(exc)
                 sys.stdout.flush()
             handlers = [k for k, v in _ns.items() if callable(v) and not k.startswith("_")
-                        and k not in _reserved and not isinstance(v, type) and (k not in before or not isinstance(v, Widget))]
+                        and k not in _reserved and not isinstance(v, type) and (k not in before or not isinstance(v, (Widget, Form)))]
             _send({"type": "ready", "handlers": handlers})
-        elif kind == "event":
-            fn = _ns.get(msg.get("handler"))
-            try:
-                if callable(fn):
-                    _call_handler(fn, msg.get("args", []))
-            except BaseException as exc:  # noqa
-                if isinstance(exc, SystemExit):
-                    raise
-                _report_error(exc, "in %s(): " % msg.get("handler"))
-            sys.stdout.flush()
-            _send({"type": "done"})
-        elif kind == "exec":
-            try:
-                exec(compile(msg.get("code", ""), "<immediate>", "exec"), _ns)
-            except BaseException as exc:  # noqa
-                if isinstance(exc, SystemExit):
-                    raise
-                _report_error(exc)
-            sys.stdout.flush()
-            _send({"type": "done"})
         elif kind == "stop":
             break
+        else:
+            _run(msg)
     sys.stdout = real_stdout
+
+
+def _run(msg):
+    """Runs an event handler, or code of the Immediate window."""
+    kind = msg.get("type")
+    if kind not in ("event", "exec"):
+        return
+    try:
+        if kind == "exec":
+            exec(compile(msg.get("code", ""), "<immediate>", "exec"), _ns)
+        else:
+            fn = _ns.get(msg.get("handler"))
+            if callable(fn):
+                _call_handler(fn, msg.get("args", []))
+    except BaseException as exc:  # noqa
+        if isinstance(exc, SystemExit):
+            raise
+        if kind == "exec":
+            _report_error(exc)
+        else:
+            _report_error(exc, "in %s(): " % msg.get("handler"))
+    sys.stdout.flush()
+    _send({"type": "done"})
 
 
 if __name__ == "__main__":

@@ -34,8 +34,24 @@ def W(type_, name, x, y, w, h, **props):
     return {"id": "w%04d" % next(_ids), "type": type_, "name": name, "x": x, "y": y, "w": w, "h": h, "props": props}
 
 
-def form(name, title, widgets):
-    return {"name": name, "title": title, "width": 1180, "height": 760, "background": PAGE, "widgets": widgets}
+def form(name, title, widgets, width=1180, height=760, **more):
+    """more: opensAs ("window", "dialog"), icon, menuGroup, inMenu, acceptButton, cancelButton, resizable ..."""
+    return dict({"name": name, "title": title, "width": width, "height": height, "background": PAGE, "widgets": widgets}, **more)
+
+
+def fields(rows, x=24, y=20, label=110, width=300, step=42, size=32):
+    """The fields of a dialog, one below the other: (label, widget type, name, properties)."""
+    out = []
+    for i, (text, type_, name, props) in enumerate(rows):
+        out += [W("Label", "lbl" + name[3:4].upper() + name[4:], x, y + i * step, label, size, text=text, textColor=MUTED), W(type_, name, x + label, y + i * step, width, size, **props)]
+    return out
+
+
+def dialog(name, title, widgets, width, height, ok, cancel="Cancel", accent="#2563EB", icon="check"):
+    """A pop-up dialog with the usual two buttons: Enter presses the first, Esc the second."""
+    buttons = [W("Button", "btn%sOK" % name, width - 24 - 130 - 12 - 110, height - 56, 130, 36, text=ok, variant="primary", icon=icon, accent=accent, action="closeForm", actionArg="ok"),
+               W("Button", "btn%sCancel" % name, width - 24 - 110, height - 56, 110, 36, text=cancel, variant="outline", accent=accent, action="closeForm", actionArg="")]
+    return form(name, title, widgets + buttons, width, height, opensAs="dialog", resizable=False, acceptButton="btn%sOK" % name, cancelButton="btn%sCancel" % name, background="#FFFFFF")
 
 
 def module(name, language, code):
@@ -46,8 +62,8 @@ def day(offset):
     return (BASE + datetime.timedelta(days=offset)).isoformat()
 
 
-def write(file_name, title, forms, scripts, tables, login=None):
-    """tables: {name: (columns with types, rows)}"""
+def write(file_name, title, forms, scripts, tables, login=None, navigation="tabs", history=False, colour=""):
+    """tables: {name: (columns with types, rows)}; navigation: tabs, sidebar, menu or none; history: Back and Forward"""
     db_path = os.path.join(OUT, file_name + ".db")
     if os.path.exists(db_path):
         os.remove(db_path)
@@ -62,7 +78,7 @@ def write(file_name, title, forms, scripts, tables, login=None):
     con.execute("VACUUM")
     con.close()
     project = {"format": "sgab-project", "formatVersion": 1, "name": title, "version": "1.0", "author": "Super GUI App Builder",
-               "database": file_name + ".db", "startForm": forms[0]["name"], "showFormTabs": True, "showConsole": False,
+               "database": file_name + ".db", "startForm": forms[0]["name"], "navigation": navigation, "historyButtons": history, "navigationColor": colour, "showConsole": False,
                "aiAssistant": True, "forms": forms, "scripts": scripts}
     if login:
         project["login"] = login
@@ -142,7 +158,7 @@ def stock_manager():
         return [W("Label", "lbl" + name, 812, y, 110, 30, text=label, textColor=MUTED), W(kind, name, 926, y, 212, 30, bindTable="Products", bindColumn=col, **p)]
     products_form = form("Products", "Products", [
         W("AppBar", "barProducts", 0, 0, 1180, 68, title="Products", subtitle="Find a product, correct its details, book goods in and out", icon="boxes",
-          actions=["New product|plus", "Import Excel|upload"], accent="#0F766E"),
+          actions=["New product|plus", "History|clock", "Import Excel|upload"], accent="#0F766E"),
         W("SearchBox", "txtFind", 24, 86, 260, 34, placeholder="Search name, SKU, shelf...", targetGrid="gridProducts"),
         W("Tags", "tagsCategory", 300, 88, 470, 32, items=["All", "Tools", "Electrical", "Safety", "Office"], selectable="single", selected=["All"], chipStyle="outline", accent="#0F766E"),
         W("DataGrid", "gridProducts", 24, 134, 750, 602, bindTable="Products", editable=True, frozenColumns=2, showTotals=True, showStatusBar=True,
@@ -164,7 +180,7 @@ def stock_manager():
         W("LineEdit", "txtNote", 926, 630, 212, 32, placeholder="Delivery, order no. ..."),
         W("Button", "btnReceive", 812, 682, 156, 36, text="Receive", variant="success", icon="plus", toolTip="Code: VBA module Booking"),
         W("Button", "btnIssue", 982, 682, 156, 36, text="Issue", variant="primary", icon="minus", toolTip="Code: VBA module Booking"),
-    ])
+    ], icon="boxes", menuGroup="Stock")
 
     order_sql = ("SELECT p.Supplier, p.SKU, p.Name, p.Stock, p.Reorder_Level AS \"Reorder at\", MAX(p.Reorder_Level * 2 - p.Stock, 1) AS \"Order qty\", "
                  "ROUND(MAX(p.Reorder_Level * 2 - p.Stock, 1) * p.Unit_Cost, 2) AS Cost, s.Lead_Days AS \"Lead days\" "
@@ -180,7 +196,7 @@ def stock_manager():
         W("Button", "btnReceiveAll", 888, 242, 268, 40, text="Book whole order in", variant="success", icon="check"),
         W("DataGrid", "gridOrder", 24, 324, 1132, 412, bindQuery=order_sql, editable=False, showTotals=True,
           columnSettings="Order qty | total=sum\nCost | format=$#,##0.00 | total=sum | width=110\nStock | width=80\nName | width=200", conditionalFormats="Stock = 0 : red bold\nCost : bar #5EEAD4"),
-    ])
+    ], icon="truck", menuGroup="Stock")
 
     history = form("History", "History", [
         W("AppBar", "barHistory", 0, 0, 1180, 68, title="Stock history", subtitle="Every booking, newest first", icon="clock", actions=[], accent="#0F766E"),
@@ -189,7 +205,23 @@ def stock_manager():
         W("DataGrid", "gridMoves", 24, 134, 744, 602, bindQuery="SELECT Date, Type, SKU, Product, Quantity, Note FROM Movements ORDER BY Date DESC, _id DESC", editable=False,
           showStatusBar=True, columnSettings="Date | format=d mmm yyyy | width=105\nType | type=badge | width=64\nProduct | width=150"),
         W("PivotTable", "pivotMoves", 788, 134, 368, 602, bindTable="Movements", rowField="Product", columnField="Type", valueField="Quantity", aggregate="sum"),
-    ])
+    ], icon="clock")
+
+    # a pop-up dialog: the app waits until the product is saved or cancelled
+    new_product = dialog("ProductDialog", "New product", fields([
+        ("SKU", "LineEdit", "txtNewSku", {}), ("Name", "LineEdit", "txtNewName", {"placeholder": "What is it?"}),
+        ("Category", "ComboBox", "cboNewCategory", {"items": ["Tools", "Electrical", "Safety", "Office"]}),
+        ("Supplier", "ComboBox", "cboNewSupplier", {"itemsTable": "Suppliers", "itemsColumn": "Supplier"}),
+        ("Unit cost", "DoubleSpinBox", "spnNewCost", {"prefix": "$ ", "minimum": 0.0}), ("Price", "DoubleSpinBox", "spnNewPrice", {"prefix": "$ ", "minimum": 0.0}),
+        ("Reorder at", "SpinBox", "spnNewLevel", {"value": 10})]) + [W("Label", "lblNewError", 24, 318, 410, 24, text="", textColor="#DC2626")],
+        458, 406, "Add product", accent="#0F766E", icon="plus")
+    # a window of its own: it stays open next to the main window and follows the product that is selected there
+    product_window = form("ProductWindow", "Product history", [
+        W("Card", "cardMoves", 16, 16, 608, 84, title="", subtitle="", icon="package", accent="#0F766E"),
+        W("Chart", "chartProduct", 16, 112, 608, 180, chartType="bar", title="Units per month"),
+        W("DataGrid", "gridProductMoves", 16, 304, 608, 220, editable=False, columnSettings="Date | format=d mmm yyyy | width=120\nType | type=badge | width=80\nQuantity | width=90\nNote | width=200"),
+        W("Button", "btnCloseWindow", 514, 536, 110, 34, text="Close", variant="outline", accent="#0F766E", action="closeForm", actionArg=""),
+    ], 640, 582, opensAs="window")
 
     js = DEMO_DATES + r'''
 // Stock Manager: navigation, filters, report and Excel files. Booking goods is in the VBA module Booking.
@@ -232,8 +264,38 @@ function tagsCategory_changed(category) {
     showStock();
 }
 
-function gridProducts_selected(row) { showStock(); }
+function gridProducts_selected(row) { showStock(); if (app.isOpen("ProductWindow")) showProductWindow(); }
 function gridProducts_edited() { showStock(); }
+function gridProducts_doubleClicked() { app.openWindow("ProductWindow"); }
+
+// ---- the window next to the main window
+function ProductWindow_opened() { showProductWindow(); }
+function showProductWindow() {
+    var p = db.current("Products");
+    if (!p || !p.SKU) return;
+    var where = " WHERE SKU = '" + String(p.SKU).replace(/'/g, "''") + "'";
+    ProductWindow.title = p.Name + " - history";
+    cardMoves.title = p.Name;
+    cardMoves.set("subtitle", p.SKU + ", " + p.Stock + " in stock, shelf " + (p.Location || "-"));
+    chartProduct.set("bindQuery", "SELECT substr(Date, 1, 7), SUM(CASE WHEN Type = 'In' THEN Quantity ELSE 0 END) AS \"In\", SUM(CASE WHEN Type = 'Out' THEN Quantity ELSE 0 END) AS \"Out\" FROM Movements" + where + " GROUP BY 1 ORDER BY 1");
+    gridProductMoves.set("bindQuery", "SELECT Date, Type, Quantity, Note FROM Movements" + where + " ORDER BY Date DESC, _id DESC");
+}
+
+// ---- the dialog for a new product
+function ProductDialog_opened() {
+    txtNewSku.text = "NEW-" + (100 + Number(db.scalar("SELECT IFNULL(MAX(_id), 0) + 1 FROM Products")));
+    txtNewName.text = lblNewError.text = "";
+    spnNewCost.value = spnNewPrice.value = 0;
+    spnNewLevel.value = 10;
+}
+function btnProductDialogOK_clicked() {
+    var sku = txtNewSku.text.trim(), title = txtNewName.text.trim();
+    var error = !sku || !title ? "Type a SKU and a name." : db.scalar("SELECT COUNT(*) FROM Products WHERE SKU = ?", [sku]) > 0 ? "There is a product " + sku + " already." : "";
+    lblNewError.text = error;
+    if (error) { app.keepOpen(); return; }      // the dialog stays open
+    db.insert("Products", { SKU: sku, Name: title, Category: cboNewCategory.value, Supplier: cboNewSupplier.value, Stock: 0,
+                            Reorder_Level: spnNewLevel.value, Unit_Cost: spnNewCost.value, Price: spnNewPrice.value });
+}
 
 function showStock() {
     var p = db.current("Products");
@@ -245,11 +307,9 @@ function showStock() {
 
 function barProducts_action(name) {
     if (name == "New product") {
-        var title = app.input("Name of the new product", "");
-        if (!title) return;
-        var sku = "NEW-" + (100 + Number(db.scalar("SELECT IFNULL(MAX(_id), 0) + 1 FROM Products")));
-        db.insert("Products", { SKU: sku, Name: title, Category: "Tools", Stock: 0, Reorder_Level: 10, Unit_Cost: 0, Price: 0 });
-        openProduct(sku);
+        if (app.openDialog("ProductDialog") === "ok") openProduct(txtNewSku.text.trim());
+    } else if (name == "History") {
+        app.openWindow("ProductWindow");
     } else {
         var path = app.openFile("Excel / CSV (*.xlsx *.xlsm *.csv)");
         if (path) app.message("Added to: " + excel.importFile(path, { mode: "append" }).join(", "));
@@ -327,12 +387,13 @@ Sub BookGoods(sku, product, direction, qty, note)
     db.Exec "INSERT INTO Movements (Date, SKU, Product, Type, Quantity, Note) VALUES (?, ?, ?, ?, ?, ?)", Array(app.Today(), sku, product, direction, qty, note)
 End Sub
 """
-    write("stock_manager", "Stock Manager", [overview, products_form, reorder, history],
+    overview["icon"] = "layout-dashboard"
+    write("stock_manager", "Stock Manager", [overview, products_form, reorder, history, new_product, product_window],
           [module("Main", "javascript", js), module("Booking", "vba", vba)], {
               "Products": (["SKU TEXT", "Name TEXT", "Category TEXT", "Supplier TEXT", "Stock INTEGER", "Reorder_Level INTEGER", "Unit_Cost REAL", "Price REAL", "Location TEXT"], products),
               "Suppliers": (["Supplier TEXT", "Contact TEXT", "Email TEXT", "Lead_Days INTEGER"], suppliers),
               "Movements": (["Date DATE", "SKU TEXT", "Product TEXT", "Type TEXT", "Quantity INTEGER", "Note TEXT"], moves),
-              "Settings": SETTINGS})
+              "Settings": SETTINGS}, navigation="menu", history=True, colour="#0F766E")
 
 
 # =================================================================== Invoice Studio
@@ -389,6 +450,7 @@ def invoice_studio():
         W("ReportView", "viewInvoice", 640, 134, 516, 546),
         W("Badge", "badgeStatus", 640, 90, 160, 28, text="", variant="neutral"),
         W("Button", "btnPaid", 640, 696, 160, 38, text="Mark as paid", variant="success", icon="check", toolTip="Code: C# module Billing"),
+        W("Button", "btnBigInvoice", 996, 88, 160, 32, text="Own window", variant="outline", icon="maximize", accent="#4338CA", action="showForm", actionArg="InvoiceWindow", toolTip="Opens the invoice in a window next to this one"),
         W("Button", "btnPdf", 812, 696, 160, 38, text="Save as PDF", variant="primary", icon="download"),
         W("Button", "btnDeleteInvoice", 984, 696, 172, 38, text="Delete", variant="outline", icon="trash", accent="#DC2626"),
     ])
@@ -412,9 +474,16 @@ def invoice_studio():
         W("Label", "lblTotals", 760, 592, 396, 84, text="", alignment="right", fontSize=11, textColor=INK),
         W("Button", "btnSaveInvoice", 916, 688, 240, 44, text="Save invoice", variant="primary", icon="save", accent="#4338CA", toolTip="Code: C# module Billing"),
         W("Button", "btnClearDraft", 760, 688, 144, 44, text="Start again", variant="text", accent="#4338CA"),
-    ])
+    ], opensAs="window", inMenu="yes", icon="file-plus", menuGroup="Invoices")
+    invoice_window = form("InvoiceWindow", "Invoice", [W("ReportView", "viewBigInvoice", 0, 0, 720, 780)], 720, 780, opensAs="window")
+    payment = dialog("PaymentDialog", "Payment", [W("Label", "lblPayment", 24, 18, 372, 44, text="", wordWrap=True, textColor=INK)] + fields([
+        ("Paid on", "DateEdit", "dtPaidOn", {})], y=74, width=262), 420, 184, "Mark as paid", accent="#059669")
+    customer_dialog = dialog("CustomerDialog", "Customer", fields([
+        ("Name", "LineEdit", "txtCustName", {}), ("Contact", "LineEdit", "txtCustContact", {}), ("Email", "LineEdit", "txtCustEmail", {"placeholder": "name@company.example"}),
+        ("Address", "LineEdit", "txtCustAddress", {}), ("Days to pay", "SpinBox", "spnCustDays", {"value": 30, "maximum": 120})]) + [
+        W("Label", "lblCustError", 24, 234, 410, 24, text="", textColor="#DC2626")], 458, 322, "Save", accent="#4338CA", icon="save")
     cust = form("Customers", "Customers", [
-        W("AppBar", "barCustomers", 0, 0, 1180, 68, title="Customers", subtitle="Double-click a cell to change it", icon="users", actions=["New customer|user-plus"], accent="#4338CA"),
+        W("AppBar", "barCustomers", 0, 0, 1180, 68, title="Customers", subtitle="Double-click a cell to change it, or edit the whole customer in a dialog", icon="users", actions=["New customer|user-plus", "Edit|pencil"], accent="#4338CA"),
         W("SearchBox", "txtFindCustomer", 24, 86, 300, 34, placeholder="Search customers...", targetGrid="gridCustomers"),
         W("DataGrid", "gridCustomers", 24, 134, 744, 602, bindTable="Customers", editable=True,
           columnSettings="Customer | required | unique | width=125\nEmail | pattern=.+@.+ | message=That is not an email address | width=165\nAddress | width=160\nTerms_Days | title=Days to pay | min=0 | max=120"),
@@ -423,7 +492,7 @@ def invoice_studio():
         W("Chart", "chartCustomer", 788, 302, 368, 200, chartType="bar", title="Invoiced per month"),
         W("Card", "cardHistory", 788, 518, 368, 218, title="Latest invoices", subtitle="", icon="clock", accent="#4338CA"),
         W("Timeline", "tlCustomer", 808, 572, 332, 152, accent="#4338CA"),
-    ])
+    ], icon="users")
 
     js = DEMO_DATES + r'''
 // Invoice Studio: lists, filters and the printable invoice. Totals, saving and payments are in the C# module Billing.
@@ -435,6 +504,15 @@ function app_start() {
 }
 function Invoices_load() {
     showInvoice(db.scalar("SELECT Number FROM Invoices ORDER BY Issued DESC, Number DESC LIMIT 1"));
+}
+function PaymentDialog_opened() {
+    lblPayment.text = "Invoice " + currentNumber + ", " + money(db.scalar("SELECT Total FROM Invoices WHERE Number = ?", [currentNumber]));
+    dtPaidOn.value = app.today();
+}
+function InvoiceWindow_opened() { showBigInvoice(); }
+function showBigInvoice() {
+    InvoiceWindow.title = "Invoice " + currentNumber;
+    if (currentNumber) report.showIn("viewBigInvoice"); else viewBigInvoice.html = "";
 }
 function NewInvoice_load() { dtDue.value = DateAdd("d", 30, app.today()); cboService_changed(cboService.value); ShowTotals(); }
 function Customers_load() { showCustomer(); }
@@ -474,9 +552,11 @@ function showInvoice(number) {
     badgeStatus.variant = status == "Paid" ? "success" : status == "Overdue" ? "danger" : status == "Open" ? "info" : "neutral";
     btnPaid.enabled = status == "Open" || status == "Overdue";
     btnPdf.enabled = btnDeleteInvoice.enabled = !!status;
+    btnBigInvoice.enabled = !!status;
     if (!status) { viewInvoice.html = ""; return; }
     buildInvoice(number);
     report.showIn("viewInvoice");
+    if (app.isOpen("InvoiceWindow")) showBigInvoice();      // the other window follows
 }
 
 function buildInvoice(number) {
@@ -536,13 +616,37 @@ function clearDraft() {
 }
 
 // ---- customers
-function barCustomers_action() {
-    var name = app.input("Name of the new customer", "");
-    if (!name) return;
-    if (db.scalar("SELECT COUNT(*) FROM Customers WHERE Customer = ?", [name]) > 0) { app.message(name + " is already in the list."); return; }
-    db.insert("Customers", { Customer: name, Terms_Days: 30 });
-    db.setCurrent("Customers", gridCustomers.count() - 1);
+// One dialog for both: opened with a customer it edits, opened with nothing it adds
+var editedCustomer = null;
+function barCustomers_action(name) {
+    var c = name == "Edit" ? db.current("Customers") : null;
+    if (app.openDialog("CustomerDialog", c) !== "ok") return;
+    if (!c) db.setCurrent("Customers", gridCustomers.count() - 1);
     showCustomer();
+}
+function CustomerDialog_opened(customer) {
+    editedCustomer = customer && customer.Customer ? customer : null;
+    var c = editedCustomer || {};
+    CustomerDialog.title = editedCustomer ? "Edit " + c.Customer : "New customer";
+    txtCustName.text = c.Customer || "";
+    txtCustContact.text = c.Contact || "";
+    txtCustEmail.text = c.Email || "";
+    txtCustAddress.text = c.Address || "";
+    spnCustDays.value = c.Terms_Days || 30;
+    lblCustError.text = "";
+}
+function btnCustomerDialogOK_clicked() {
+    var name = txtCustName.text.trim(), old = editedCustomer ? editedCustomer.Customer : "";
+    var error = !name ? "Type a name." : name != old && db.scalar("SELECT COUNT(*) FROM Customers WHERE Customer = ?", [name]) > 0 ? name + " is already in the list." :
+                txtCustEmail.text && !/.+@.+/.test(txtCustEmail.text) ? "That is not an email address." : "";
+    lblCustError.text = error;
+    if (error) { app.keepOpen(); return; }
+    var values = { Customer: name, Contact: txtCustContact.text, Email: txtCustEmail.text, Address: txtCustAddress.text, Terms_Days: spnCustDays.value };
+    if (!old) { db.insert("Customers", values); return; }
+    db.begin();
+    db.update("Customers", values, "Customer = ?", [old]);
+    db.exec("UPDATE Invoices SET Customer = ? WHERE Customer = ?", [name, old]);
+    db.commit();
 }
 function gridCustomers_selected() { showCustomer(); }
 function gridCustomers_edited() { showCustomer(); }
@@ -602,6 +706,7 @@ public class Billing
         db.Exec("INSERT INTO Invoice_Lines (Number, Service, Quantity, Price) SELECT ?, Service, Quantity, Price FROM Draft_Lines ORDER BY _id", new List<object> { number });
         db.Commit();
         clearDraft();
+        app.CloseForm("saved", "NewInvoice");
         app.ShowForm("Invoices");
         showInvoice(number);
         app.SetStatus(number + " saved");
@@ -609,19 +714,22 @@ public class Billing
 
     public void btnPaid_Click(object sender, EventArgs e)
     {
-        db.Exec("UPDATE Invoices SET Paid_On = ? WHERE Number = ?", new List<object> { app.Today(), currentNumber });
+        // a dialog asks for the day; Cancel and Esc return null
+        if (app.OpenDialog("PaymentDialog") != "ok") return;
+        db.Exec("UPDATE Invoices SET Paid_On = ? WHERE Number = ?", new List<object> { dtPaidOn.Value, currentNumber });
         showInvoice(currentNumber);
         app.SetStatus(currentNumber + " is paid");
     }
 }
 '''
-    write("invoice_studio", "Invoice Studio", [dash, inv, new, cust], [module("Main", "javascript", js), module("Billing", "csharp", cs)], {
+    dash["icon"], inv["icon"], inv["menuGroup"] = "house", "files", "Invoices"
+    write("invoice_studio", "Invoice Studio", [dash, inv, new, cust, invoice_window, payment, customer_dialog], [module("Main", "javascript", js), module("Billing", "csharp", cs)], {
         "Customers": (["Customer TEXT", "Contact TEXT", "Email TEXT", "Address TEXT", "Terms_Days INTEGER"], customers),
         "Services": (["Service TEXT", "Price REAL"], services),
         "Invoices": (["Number TEXT", "Customer TEXT", "Issued DATE", "Due DATE", "Tax_Percent REAL", "Total REAL", "Paid_On DATE"], invoices),
         "Invoice_Lines": (["Number TEXT", "Service TEXT", "Quantity INTEGER", "Price REAL"], lines),
         "Draft_Lines": (["Service TEXT", "Quantity INTEGER", "Price REAL"], []),
-        "Settings": SETTINGS})
+        "Settings": SETTINGS}, navigation="menu", history=True, colour="#4338CA")
 
 
 # =================================================================== Project Tracker
@@ -697,6 +805,12 @@ def project_tracker():
           columnSettings="Status | type=badge | width=76\nDue | format=d mmm yyyy | width=100\nPlanned | total=sum | width=76\nSpent | total=sum | width=70", conditionalFormats="Planned : bar #93C5FD"),
         W("Alert", "alertTeam", 424, 640, 732, 96, title="Balance check", text="Press Balance check at the top right: a Python module looks for people with more open work than a week holds.", variant="info"),
     ])
+
+    task_dialog = dialog("TaskDialog", "New task", fields([
+        ("Task", "LineEdit", "txtNewTask", {"placeholder": "What has to be done?"}), ("Project", "ComboBox", "cboNewProject", {"itemsTable": "Projects", "itemsColumn": "Project"}),
+        ("Who", "ComboBox", "cboNewPerson", {"itemsTable": "People", "itemsColumn": "Person"}), ("Priority", "ComboBox", "cboNewPriority", {"items": ["Low", "Normal", "High"]}),
+        ("Due", "DateEdit", "dtNewDue", {}), ("Hours", "SpinBox", "spnNewHours", {"value": 8, "minimum": 1, "maximum": 999})]) + [
+        W("Label", "lblTaskError", 24, 276, 410, 24, text="", textColor="#DC2626")], 458, 364, "Add task", accent="#1D4ED8", icon="plus")
 
     js = DEMO_DATES + r'''
 // Project Tracker: the board. The checks of the Team form are in the Python module Balance.
@@ -782,14 +896,21 @@ function btnDeleteTask_clicked() {
 
 function barBoard_action(name) {
     if (name == "New task") {
-        var title = app.input("What has to be done?", "");
-        if (!title) return;
-        var project = cboProject.value == "(All)" ? db.scalar("SELECT Project FROM Projects ORDER BY _id LIMIT 1") : cboProject.value;
-        var person = cboPerson.value == "(All)" ? db.scalar("SELECT Person FROM People ORDER BY _id LIMIT 1") : cboPerson.value;
-        taskId = db.insert("Tasks", { Task: title, Project: project, Person: person, Status: "To do", Priority: "Normal",
-                                      Due: Format(DateAdd("d", 7, app.today()), "yyyy-mm-dd"), Hours_Planned: 8, Hours_Spent: 0 });
-        fillBoard();
+        if (app.openDialog("TaskDialog") === "ok") fillBoard();
     } else statusReport();
+}
+function TaskDialog_opened() {
+    txtNewTask.text = lblTaskError.text = "";
+    if (cboProject.value != "(All)") cboNewProject.value = cboProject.value;
+    if (cboPerson.value != "(All)") cboNewPerson.value = cboPerson.value;
+    cboNewPriority.value = "Normal";
+    dtNewDue.value = DateAdd("d", 7, app.today());
+    spnNewHours.value = 8;
+}
+function btnTaskDialogOK_clicked() {
+    if (!txtNewTask.text.trim()) { lblTaskError.text = "Say what has to be done."; app.keepOpen(); return; }
+    taskId = db.insert("Tasks", { Task: txtNewTask.text.trim(), Project: cboNewProject.value, Person: cboNewPerson.value, Status: "To do", Priority: cboNewPriority.value,
+                                  Due: Format(dtNewDue.value, "yyyy-mm-dd"), Hours_Planned: spnNewHours.value, Hours_Spent: 0 });
 }
 
 function statusReport() {
@@ -840,7 +961,7 @@ def barTeam_action(name):
         text += " Idea: give '%s' (%d h) to %s, who has %d h free." % (movable[0]["Task"], movable[0]["Left"], helper, free[helper])
     alertTeam.text = text
 '''
-    write("project_tracker", "Project Tracker", [board, projects_form, team], [module("Main", "javascript", js), module("Balance", "python", py)], {
+    write("project_tracker", "Project Tracker", [board, projects_form, team, task_dialog], [module("Main", "javascript", js), module("Balance", "python", py)], {
         "Projects": (["Project TEXT", "Client TEXT", "Starts DATE", "Ends DATE", "Colour TEXT"], projects),
         "People": (["Person TEXT", "Role TEXT", "Week_Hours INTEGER"], people),
         "Tasks": (["Task TEXT", "Project TEXT", "Person TEXT", "Status TEXT", "Priority TEXT", "Due DATE", "Hours_Planned INTEGER", "Hours_Spent INTEGER", "Finished DATE"], tasks),
@@ -902,14 +1023,14 @@ def time_clock(builder):
         W("Timer", "tmrClock", 1100, 700, 40, 30, interval=5000, running=True),
     ])
     team = form("Team", "Team", [
-        W("AppBar", "barTeam", 0, 0, 1180, 68, title="Team", subtitle="Who is in, who worked how long", icon="users", actions=["Time sheet to Excel|download"], accent=accent),
+        W("AppBar", "barTeam", 0, 0, 1180, 68, title="Team", subtitle="Who is in, who worked how long", icon="users", actions=["Correct a time|pencil", "Time sheet to Excel|download"], accent=accent),
         W("Card", "cardIn", 24, 88, 320, 648, title="In the house", subtitle="Clocked in right now", icon="house", accent="#0F766E"),
         W("CardList", "listIn", 36, 164, 296, 560, leading="avatar", accent="#0F766E",
           bindQuery="SELECT Person, 'since ' || Start || CASE WHEN Date < date('now', 'localtime') THEN ' (' || Date || ')' ELSE '' END, '' FROM Punches WHERE End IS NULL ORDER BY Person"),
         W("Chart", "chartTeam", 364, 88, 792, 260, chartType="hbar", title="Hours in the last 7 days",
           bindQuery="SELECT Person, ROUND(SUM(" + WORKED + "), 1) FROM Punches WHERE Date > date('now', 'localtime', '-7 days') GROUP BY 1 ORDER BY 2 DESC"),
         W("SearchBox", "txtFindPunch", 364, 364, 300, 34, placeholder="Search person, date, note...", targetGrid="gridAll"),
-        W("Label", "lblFix", 684, 364, 472, 34, text="Forgotten to clock out? Double-click a time to correct it.", textColor=MUTED),
+        W("Label", "lblFix", 684, 364, 472, 34, text="Forgotten to clock out? Select the row and press Correct a time.", textColor=MUTED),
         W("DataGrid", "gridAll", 364, 410, 792, 326, bindTable="Punches", editable=True, sort="Date desc, Person", showStatusBar=True,
           columnSettings="User | hidden\nPerson | width=120\nDate | format=ddd d mmm yyyy | width=130\nStart | pattern=[0-2][0-9]:[0-5][0-9] | message=Type a time like 08:30\nEnd | pattern=[0-2][0-9]:[0-5][0-9] | message=Type a time like 17:15", conditionalFormats="End is blank : row yellow"),
     ])
@@ -919,6 +1040,11 @@ def time_clock(builder):
         W("UserManager", "userManager", 24, 88, 1132, 648, title="Accounts", roles=["admin", "manager", "user"], showHistory=True),
     ])
     users["roles"] = "admin"
+    clock["icon"], team["icon"], users["icon"] = "clock", "users", "shield"
+    punch = dialog("PunchDialog", "Correct a time", [W("Label", "lblPunch", 24, 16, 332, 24, text="", textColor=INK, bold=True)] + fields([
+        ("Came", "LineEdit", "txtStart", {"placeholder": "08:30"}), ("Left", "LineEdit", "txtEnd", {"placeholder": "17:15, empty = still here"}),
+        ("Note", "LineEdit", "txtPunchNote", {})], y=52, label=80, width=252) + [W("Label", "lblPunchError", 24, 180, 332, 24, text="", textColor="#DC2626")], 380, 268, "Save", accent=accent, icon="save")
+    punch["roles"] = "admin, manager"
 
     js = r'''
 // Time Clock: everyone sees their own hours after signing in; managers see the team.
@@ -982,17 +1108,40 @@ function btnClock_clicked() {
     showMine();
 }
 
-function barTeam_action() {
+// A dialog, opened with the row that is selected in the grid
+var punchId = 0;
+function PunchDialog_opened(row) {
+    punchId = row._id;
+    lblPunch.text = row.Person + ", " + row.Date;
+    txtStart.text = row.Start || "";
+    txtEnd.text = row.End || "";
+    txtPunchNote.text = row.Note || "";
+    lblPunchError.text = "";
+}
+function btnPunchDialogOK_clicked() {
+    var time = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    if (!time.test(txtStart.text) || (txtEnd.text && !time.test(txtEnd.text))) { lblPunchError.text = "Type times like 08:30."; app.keepOpen(); return; }
+    db.update("Punches", { Start: txtStart.text, End: txtEnd.text || null, Note: txtPunchNote.text }, "_id = ?", [punchId]);
+}
+
+function barTeam_action(name) {
+    if (name == "Correct a time") {
+        var row = db.current("Punches");
+        if (!row || !row._id) { app.message("Select a row first."); return; }
+        if (app.openDialog("PunchDialog", row) === "ok") app.setStatus("Corrected");
+        return;
+    }
     var path = app.saveFile("Excel workbook (*.xlsx)", "time_sheet.xlsx");
     if (path && excel.writeSheets(path, [
         ["Per day", db.table("SELECT Person, Date, ROUND(SUM(" + WORKED + "), 2) AS Hours FROM Punches GROUP BY 1, 2 ORDER BY 1, 2")],
         ["Entries", db.table("SELECT Person, Date, Start, End, Note FROM Punches ORDER BY Date, Person, Start")]])) app.setStatus("Saved " + path);
 }
 '''.replace("@WORKED@", WORKED)
-    write("time_clock", "Time Clock", [login, clock, team, users], [module("Main", "javascript", js)], {
+    write("time_clock", "Time Clock", [login, clock, team, users, punch], [module("Main", "javascript", js)], {
         "Punches": (["User TEXT", "Person TEXT", "Date DATE", "Start TEXT", "End TEXT", "Note TEXT"], punches),
         "Settings": SETTINGS},
-        login={"required": True, "form": "Login", "minPasswordLength": 8, "allowSignUp": True, "signUpRole": "user", "autoSignOutMinutes": 5})
+        login={"required": True, "form": "Login", "minPasswordLength": 8, "allowSignUp": True, "signUpRole": "user", "autoSignOutMinutes": 5},
+        navigation="menu", colour=accent)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     for user, password, role, full in CLOCK_ACCOUNTS:
         subprocess.run([builder, "--add-user", os.path.join(OUT, "time_clock.sgab"), user, password, role, full], check=True, env=env)
@@ -1019,7 +1168,7 @@ def event_checkin():
     violet = "#6D28D9"
 
     desk = form("CheckIn", "Check-in", [
-        W("AppBar", "barDesk", 0, 0, 1180, 68, title="Event Check-in", subtitle="Scan a ticket or a name badge to let a guest in", icon="ticket", actions=[], accent=violet),
+        W("AppBar", "barDesk", 0, 0, 1180, 68, title="Event Check-in", subtitle="Scan a ticket or a name badge to let a guest in", icon="ticket", actions=["Welcome screen|monitor"], accent=violet),
         W("QrScanner", "scanTicket", 24, 88, 520, 520, accent=violet, placeholder="Start the camera and hold a ticket in front of it, or open a picture of one."),
         W("Button", "btnTry", 24, 622, 250, 40, text="Try it without a camera", variant="secondary", accent=violet, icon="sparkles",
           toolTip="Makes a picture of the next guest's ticket or badge and scans it"),
@@ -1051,6 +1200,14 @@ def event_checkin():
         W("Label", "lblBadge", 884, 500, 252, 150, wordWrap=True, textColor=MUTED, text=""),
         W("Button", "btnSaveBadge", 884, 678, 252, 38, text="Save this badge", variant="primary", accent="#DB2777", icon="download"),
     ])
+
+    # a window of its own for a second screen or projector: it greets every guest who is scanned at the desk
+    welcome = form("WelcomeScreen", "Welcome", [
+        W("Avatar", "avWelcome", 330, 60, 140, 140, text="Welcome", accent="#A78BFA"),
+        W("Label", "lblWelcome", 40, 224, 720, 64, text="Welcome!", fontSize=34, bold=True, alignment="center", textColor="#FFFFFF"),
+        W("Label", "lblSeat", 40, 296, 720, 40, text="Please hold your ticket in front of the camera", fontSize=16, alignment="center", textColor="#DDD6FE"),
+        W("Label", "lblSessions", 40, 344, 720, 60, text="", fontSize=12, alignment="center", wordWrap=True, textColor="#C4B5FD"),
+    ], 800, 450, opensAs="window", background="#4C1D95")
 
     def row(text, y, type_, name, w=300, h=32, **props):
         return [W("Label", "lbl" + name, 44, y, 110, 32, text=text, textColor=MUTED), W(type_, name, 164, y, w, h, **props)]
@@ -1103,6 +1260,16 @@ function checkIn(text) {
     var now = new Date();
     db.exec("UPDATE Guests SET Arrived = ? WHERE Ticket = ?", [("0" + now.getHours()).slice(-2) + ":" + ("0" + now.getMinutes()).slice(-2), code]);
     show("Welcome, " + g.Name, g.Type + ", " + g.Company + ". " + g.Seat + ". Sessions: " + g.Sessions, "success");
+    greet(g);
+}
+
+// The second screen: works whether its window is open or not
+function barDesk_action() { app.openWindow("WelcomeScreen"); }
+function greet(g) {
+    avWelcome.text = g.Name;
+    lblWelcome.text = "Welcome, " + g.Name.split(" ")[0] + "!";
+    lblSeat.text = g.Seat + (g.Type == "Standard" ? "" : ", " + g.Type);
+    lblSessions.text = "Your sessions: " + g.Sessions;
 }
 
 function show(title, text, variant) {
@@ -1226,7 +1393,7 @@ void btnReadBack_clicked()
     lblReadBack.Text = text != "" ? text : qr.LastError();
 }
 """
-    write("event_checkin", "Event Check-in", [desk, tickets, maker], [module("Main", "javascript", js), module("Maker", "csharp", cs)], {
+    write("event_checkin", "Event Check-in", [desk, tickets, maker, welcome], [module("Main", "javascript", js), module("Maker", "csharp", cs)], {
         "Guests": (["Ticket TEXT", "Name TEXT", "Company TEXT", "Type TEXT", "Seat TEXT", "Sessions TEXT", "Arrived TEXT"], guests)})
 
 

@@ -72,7 +72,9 @@ public slots:
     void exportExe();
     void undo();
     void redo();
-    void addForm();
+    void addForm() { addFormOfKind(QStringLiteral("page")); }
+    void addDialogForm() { addFormOfKind(QStringLiteral("dialog")); }
+    void addWindowForm() { addFormOfKind(QStringLiteral("window")); }
     void removeForm();
     void projectSettings();
     void manageUsers();
@@ -106,6 +108,7 @@ private slots:
 
 private:
     void createActions();
+    void addFormOfKind(const QString &opensAs);     // page, dialog, window: preselected in the "Add form" window
     void updateDocksForPage();
     void createDocks();
     void loadIntoUi();

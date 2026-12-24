@@ -375,16 +375,45 @@ void PropertyEditor::refresh()
         QTreeWidgetItem *g = group(tr("Form"));
         addRow(g, tr("name"), makeEditor(QStringLiteral("name"), QStringLiteral("string"), f->name, QStringList(), true), tr("Form name used by scripts (app.showForm)"));
         addRow(g, tr("title"), makeEditor(QStringLiteral("title"), QStringLiteral("string"), f->title, QStringList(), true), tr("Tab / window title"));
+        addRow(g, tr("opensAs"), makeEditor(QStringLiteral("opensAs"), QStringLiteral("enum"), f->opensAs, FormModel::openModes(), true),
+               tr("page: a page of the main window. window: a window of its own that stays open next to the others. "
+                  "dialog: a pop-up window that must be closed before the app continues."));
         addRow(g, tr("width"), makeEditor(QStringLiteral("width"), QStringLiteral("int"), f->width, QStringList(), true));
         addRow(g, tr("height"), makeEditor(QStringLiteral("height"), QStringLiteral("int"), f->height, QStringList(), true));
         addRow(g, tr("background"), makeEditor(QStringLiteral("background"), QStringLiteral("color"), f->background, QStringList(), true));
         addRow(g, tr("roles"), makeEditor(QStringLiteral("roles"), QStringLiteral("string"), f->roles, QStringList(), true),
                tr("Sign-in: comma-separated roles that may open this form, e.g. admin, manager. Empty = every signed-in user."));
+        if (!f->isPage()) {
+            QTreeWidgetItem *wg = group(tr("Window"));
+            QStringList buttons;
+            buttons << QString();
+            foreach (const WidgetItem &w, f->widgets) if (w.type.contains(QLatin1String("Button"))) buttons << w.name;
+            addRow(wg, tr("resizable"), makeEditor(QStringLiteral("resizable"), QStringLiteral("bool"), f->resizable, QStringList(), true), tr("People may change the size of the window"));
+            addRow(wg, tr("acceptButton"), makeEditor(QStringLiteral("acceptButton"), QStringLiteral("enum"), f->acceptButton, buttons, true), tr("The button that the Enter key presses"));
+            addRow(wg, tr("cancelButton"), makeEditor(QStringLiteral("cancelButton"), QStringLiteral("enum"), f->cancelButton, buttons, true),
+                   tr("The button that the Esc key presses. Empty: Esc closes a dialog without a result."));
+        }
+        QTreeWidgetItem *nav = group(tr("Navigation"));
+        addRow(nav, tr("inMenu"), makeEditor(QStringLiteral("inMenu"), QStringLiteral("enum"), f->inMenu.isEmpty() ? QStringLiteral("auto") : f->inMenu,
+                                             QStringList() << QStringLiteral("auto") << QStringLiteral("yes") << QStringLiteral("no"), true),
+               tr("Shown in the tabs, sidebar or menu of the app. auto: pages are, windows and dialogs are not."));
+        addRow(nav, tr("icon"), makeEditor(QStringLiteral("icon"), QStringLiteral("icon"), f->icon, QStringList(), true), tr("Icon in the sidebar or menu"));
+        addRow(nav, tr("menuGroup"), makeEditor(QStringLiteral("menuGroup"), QStringLiteral("string"), f->menuGroup, QStringList(), true),
+               tr("Heading above the form in the sidebar; the name of the drop-down menu in the top menu"));
         QTreeWidgetItem *ev = group(tr("Events"));
-        QPushButton *b = new QPushButton(f->name + QStringLiteral("_load"), m_tree);
-        QString fname = f->name;
-        connect(b, &QPushButton::clicked, this, [this, fname]() { emit editHandlerRequested(fname, QStringLiteral("load")); });
-        addRow(ev, QStringLiteral("load"), b, tr("Runs when the app starts"));
+        const QString fname = f->name;
+        auto event = [&](const QString &name, const QString &tip) {
+            QPushButton *b = new QPushButton(fname + QLatin1Char('_') + name, m_tree);
+            b->setStyleSheet(QStringLiteral("text-align: left; padding: 2px 6px;"));
+            connect(b, &QPushButton::clicked, this, [this, fname, name]() { emit editHandlerRequested(fname, name); });
+            addRow(ev, name, b, tip);
+        };
+        event(QStringLiteral("load"), tr("Runs once, when the app starts"));
+        event(QStringLiteral("opened"), tr("Runs each time the form is shown; value is what the caller passed on"));
+        if (!f->isPage()) {
+            event(QStringLiteral("closing"), tr("Runs before the window closes; app.keepOpen() keeps it open"));
+            event(QStringLiteral("closed"), tr("Runs after the window closed; value is its result"));
+        }
         m_loading = false;
         return;
     }
@@ -418,7 +447,9 @@ void PropertyEditor::refresh()
             if (!sameType && p.group != QLatin1String("Appearance")) continue;
             QTreeWidgetItem *pg = group(p.group);
             QVariant v = first->props.contains(p.name) ? first->props.value(p.name) : p.def;
-            addRow(pg, p.name, makeEditor(p.name, p.type, v, p.options, false), p.tip);
+            // the page, window or dialog of a showForm button is chosen from a list
+            const bool target = p.name == QLatin1String("actionArg") && first->props.value(QStringLiteral("action")).toString() == QLatin1String("showForm");
+            addRow(pg, p.name, makeEditor(p.name, target ? QStringLiteral("form") : p.type, v, p.options, false), p.tip);
         }
         if (sel.size() == 1 && !t->events.isEmpty()) {
             QTreeWidgetItem *ev = group(tr("Events"));
