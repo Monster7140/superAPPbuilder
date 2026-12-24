@@ -75,6 +75,13 @@ QJsonObject FormModel::toJson() const
     o["height"] = height;
     o["background"] = background;
     if (!roles.trimmed().isEmpty()) o["roles"] = roles.trimmed();
+    if (!isPage()) o["opensAs"] = opensAs;
+    if (!resizable) o["resizable"] = false;
+    if (!icon.isEmpty()) o["icon"] = icon;
+    if (!menuGroup.isEmpty()) o["menuGroup"] = menuGroup;
+    if (!inMenu.isEmpty()) o["inMenu"] = inMenu;
+    if (!acceptButton.isEmpty()) o["acceptButton"] = acceptButton;
+    if (!cancelButton.isEmpty()) o["cancelButton"] = cancelButton;
     if (!guidesX.isEmpty() || !guidesY.isEmpty()) {
         QJsonObject g;
         g["x"] = intsToJson(guidesX);
@@ -96,10 +103,28 @@ FormModel FormModel::fromJson(const QJsonObject &o)
     f.height = o.value("height").toInt(600);
     f.background = o.value("background").toString();
     f.roles = o.value("roles").toString();
+    f.opensAs = openMode(o.value("opensAs").toString());
+    f.resizable = o.value("resizable").toBool(true);
+    f.icon = o.value("icon").toString();
+    f.menuGroup = o.value("menuGroup").toString();
+    f.inMenu = o.value("inMenu").toString();
+    f.acceptButton = o.value("acceptButton").toString();
+    f.cancelButton = o.value("cancelButton").toString();
     f.guidesX = intsFromJson(o.value("guides").toObject().value("x"));
     f.guidesY = intsFromJson(o.value("guides").toObject().value("y"));
     foreach (const QJsonValue &v, o.value("widgets").toArray()) f.widgets << WidgetItem::fromJson(v.toObject());
     return f;
+}
+
+QStringList FormModel::openModes()
+{
+    return QStringList() << QStringLiteral("page") << QStringLiteral("window") << QStringLiteral("dialog");
+}
+
+QString FormModel::openMode(const QString &text)
+{
+    const QString t = text.trimmed().toLower();
+    return openModes().contains(t) ? t : QStringLiteral("page");
 }
 
 QJsonObject ScriptModule::toJson() const
@@ -150,7 +175,10 @@ QJsonObject Project::toJson() const
     o["author"] = author;
     o["database"] = database;
     o["startForm"] = startForm;
-    o["showFormTabs"] = showFormTabs;
+    o["showFormTabs"] = navigation != QLatin1String("none");      // read by versions without "navigation"
+    if (navigation == QLatin1String("sidebar") || navigation == QLatin1String("menu")) o["navigation"] = navigation;
+    if (historyButtons) o["historyButtons"] = true;
+    if (!navigationColor.isEmpty()) o["navigationColor"] = navigationColor;
     if (!stretchForms) o["stretchForms"] = false;
     o["showConsole"] = showConsole;
     o["aiAssistant"] = aiAssistant;
@@ -185,7 +213,10 @@ Project Project::fromJson(const QJsonObject &o)
     p.author = o.value("author").toString();
     p.database = o.value("database").toString();
     p.startForm = o.value("startForm").toString();
-    p.showFormTabs = o.value("showFormTabs").toBool(true);
+    p.navigation = o.value("navigation").toString();
+    if (!navigations().contains(p.navigation)) p.navigation = o.value("showFormTabs").toBool(true) ? QStringLiteral("tabs") : QStringLiteral("none");
+    p.historyButtons = o.value("historyButtons").toBool(false);
+    p.navigationColor = o.value("navigationColor").toString();
     p.stretchForms = o.value("stretchForms").toBool(true);
     p.showConsole = o.value("showConsole").toBool(false);
     p.aiAssistant = o.value("aiAssistant").toBool(true);
@@ -266,6 +297,33 @@ FormModel *Project::form(const QString &name)
     return 0;
 }
 
+bool Project::isPage(const QString &formName) const
+{
+    if (!loginForm.isEmpty() && formName.compare(loginForm, Qt::CaseInsensitive) == 0) return true;
+    bool anyPage = false;
+    foreach (const FormModel &f, forms) {
+        if (f.isPage()) anyPage = true;
+        if (f.name.compare(formName, Qt::CaseInsensitive) != 0) continue;
+        if (f.isPage()) return true;
+        foreach (const WidgetItem &w, f.widgets) if (w.type == QLatin1String("LoginPanel")) return true;
+    }
+    return !anyPage && formName.compare(firstPage(), Qt::CaseInsensitive) == 0;
+}
+
+QString Project::firstPage() const
+{
+    QString page;
+    foreach (const FormModel &f, forms) {
+        if (!f.isPage()) continue;
+        if (f.name.compare(startForm, Qt::CaseInsensitive) == 0) return f.name;
+        if (page.isEmpty() && f.name.compare(loginForm, Qt::CaseInsensitive) != 0) page = f.name;
+    }
+    if (!page.isEmpty()) return page;
+    // every form is a window or a dialog: the start form becomes the main window
+    foreach (const FormModel &f, forms) if (f.name.compare(startForm, Qt::CaseInsensitive) == 0) return f.name;
+    return forms.isEmpty() ? QString() : forms.first().name;
+}
+
 const WidgetItem *Project::findWidgetByName(const QString &name, QString *formName) const
 {
     foreach (const FormModel &f, forms)
@@ -326,6 +384,11 @@ QString Project::uniqueFormName(const QString &base) const
 QString Project::newId()
 {
     return QUuid::createUuid().toString().mid(1, 8);
+}
+
+QStringList Project::navigations()
+{
+    return QStringList() << QStringLiteral("tabs") << QStringLiteral("sidebar") << QStringLiteral("menu") << QStringLiteral("none");
 }
 
 QStringList Project::languages()

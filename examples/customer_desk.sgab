@@ -1,0 +1,1152 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Customer Desk",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "customer_desk.db",
+  "startForm": "Home",
+  "navigation": "sidebar",
+  "historyButtons": true,
+  "navigationColor": "#0369A1",
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Home",
+      "title": "Home",
+      "width": 1000,
+      "height": 700,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0001",
+          "type": "AppBar",
+          "name": "barHome",
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 64,
+          "props": {
+            "title": "Good to see you",
+            "subtitle": "What needs you today",
+            "icon": "house",
+            "actions": [
+              "New task|plus"
+            ],
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0002",
+          "type": "KpiCard",
+          "name": "kpiPipeline",
+          "x": 20,
+          "y": 80,
+          "w": 230,
+          "h": 88,
+          "props": {
+            "title": "Open deals",
+            "prefix": "$ ",
+            "accent": "#0369A1",
+            "bindQuery": "SELECT IFNULL(SUM(Amount), 0) FROM Deals WHERE Stage NOT IN ('Won', 'Lost')"
+          }
+        },
+        {
+          "id": "w0003",
+          "type": "KpiCard",
+          "name": "kpiWon",
+          "x": 263,
+          "y": 80,
+          "w": 230,
+          "h": 88,
+          "props": {
+            "title": "Won in 90 days",
+            "prefix": "$ ",
+            "accent": "#059669",
+            "bindQuery": "SELECT IFNULL(SUM(Amount), 0) FROM Deals WHERE Stage = 'Won' AND Closes >= date('now', 'localtime', '-90 days')"
+          }
+        },
+        {
+          "id": "w0004",
+          "type": "KpiCard",
+          "name": "kpiLate",
+          "x": 506,
+          "y": 80,
+          "w": 230,
+          "h": 88,
+          "props": {
+            "title": "Late tasks",
+            "accent": "#DC2626",
+            "bindQuery": "SELECT COUNT(*) FROM Tasks WHERE Done = 0 AND Due < date('now', 'localtime')"
+          }
+        },
+        {
+          "id": "w0005",
+          "type": "KpiCard",
+          "name": "kpiCustomers",
+          "x": 749,
+          "y": 80,
+          "w": 231,
+          "h": 88,
+          "props": {
+            "title": "Customers",
+            "accent": "#7C3AED",
+            "bindQuery": "SELECT COUNT(*) FROM Customers"
+          }
+        },
+        {
+          "id": "w0006",
+          "type": "Card",
+          "name": "cardToday",
+          "x": 20,
+          "y": 184,
+          "w": 470,
+          "h": 496,
+          "props": {
+            "title": "Next tasks",
+            "subtitle": "Click one to open its customer in a window",
+            "icon": "calendar-days",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0007",
+          "type": "CardList",
+          "name": "listToday",
+          "x": 32,
+          "y": 256,
+          "w": 446,
+          "h": 412,
+          "props": {
+            "leading": "avatar",
+            "rowHeight": 60,
+            "accent": "#0369A1",
+            "bindQuery": "SELECT Customer, Kind || ': ' || Subject, substr(Due, 6) FROM Tasks WHERE Done = 0 ORDER BY Due, _id LIMIT 12"
+          }
+        },
+        {
+          "id": "w0008",
+          "type": "Chart",
+          "name": "chartStages",
+          "x": 510,
+          "y": 184,
+          "w": 470,
+          "h": 240,
+          "props": {
+            "chartType": "hbar",
+            "title": "Money per stage",
+            "bindQuery": "SELECT Stage, SUM(Amount) FROM Deals WHERE Stage NOT IN ('Won', 'Lost') GROUP BY 1 ORDER BY 2 DESC"
+          }
+        },
+        {
+          "id": "w0009",
+          "type": "Chart",
+          "name": "chartWon",
+          "x": 510,
+          "y": 440,
+          "w": 470,
+          "h": 240,
+          "props": {
+            "chartType": "bar",
+            "title": "Won per month",
+            "bindQuery": "SELECT substr(Closes, 1, 7), SUM(Amount) FROM Deals WHERE Stage = 'Won' GROUP BY 1 ORDER BY 1"
+          }
+        }
+      ],
+      "icon": "house"
+    },
+    {
+      "name": "Customers",
+      "title": "Customers",
+      "width": 1000,
+      "height": 700,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0010",
+          "type": "AppBar",
+          "name": "barCustomers",
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 64,
+          "props": {
+            "title": "Customers",
+            "subtitle": "Double-click a customer to open it in a window of its own",
+            "icon": "users",
+            "actions": [
+              "New customer|user-plus"
+            ],
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0011",
+          "type": "SearchBox",
+          "name": "txtFind",
+          "x": 20,
+          "y": 80,
+          "w": 300,
+          "h": 34,
+          "props": {
+            "placeholder": "Search name, city, segment...",
+            "targetGrid": "gridCustomers"
+          }
+        },
+        {
+          "id": "w0012",
+          "type": "Button",
+          "name": "btnOpenCustomer",
+          "x": 560,
+          "y": 80,
+          "w": 140,
+          "h": 34,
+          "props": {
+            "text": "Open window",
+            "variant": "primary",
+            "icon": "app-window",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0013",
+          "type": "Button",
+          "name": "btnEditCustomer",
+          "x": 710,
+          "y": 80,
+          "w": 120,
+          "h": 34,
+          "props": {
+            "text": "Edit",
+            "variant": "outline",
+            "icon": "pencil",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0014",
+          "type": "Button",
+          "name": "btnDeleteCustomer",
+          "x": 840,
+          "y": 80,
+          "w": 140,
+          "h": 34,
+          "props": {
+            "text": "Delete",
+            "variant": "outline",
+            "icon": "trash",
+            "accent": "#DC2626"
+          }
+        },
+        {
+          "id": "w0015",
+          "type": "DataGrid",
+          "name": "gridCustomers",
+          "x": 20,
+          "y": 128,
+          "w": 960,
+          "h": 552,
+          "props": {
+            "bindTable": "Customers",
+            "editable": false,
+            "selectionMode": "rows",
+            "showStatusBar": true,
+            "columnSettings": "Customer | width=190\nContact | width=130\nEmail | width=190\nPhone | width=140\nCity | width=110\nSegment | type=badge | width=120"
+          }
+        }
+      ],
+      "icon": "users",
+      "menuGroup": "Sales"
+    },
+    {
+      "name": "Deals",
+      "title": "Deals",
+      "width": 1000,
+      "height": 700,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0016",
+          "type": "AppBar",
+          "name": "barDeals",
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 64,
+          "props": {
+            "title": "Deals",
+            "subtitle": "From the first call to the signature",
+            "icon": "handshake",
+            "actions": [
+              "New deal|plus"
+            ],
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0017",
+          "type": "TabBar",
+          "name": "tabStage",
+          "x": 20,
+          "y": 80,
+          "w": 560,
+          "h": 36,
+          "props": {
+            "items": [
+              "Open",
+              "Lead",
+              "Offer",
+              "Negotiation",
+              "Won",
+              "Lost"
+            ],
+            "tabStyle": "segmented",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0018",
+          "type": "Button",
+          "name": "btnEditDeal",
+          "x": 840,
+          "y": 80,
+          "w": 140,
+          "h": 34,
+          "props": {
+            "text": "Edit deal",
+            "variant": "primary",
+            "icon": "pencil",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0019",
+          "type": "DataGrid",
+          "name": "gridDeals",
+          "x": 20,
+          "y": 130,
+          "w": 960,
+          "h": 550,
+          "props": {
+            "bindQuery": "SELECT _id AS No, Deal, Customer, Stage, Amount, Closes FROM Deals ORDER BY Closes",
+            "editable": false,
+            "selectionMode": "rows",
+            "showTotals": true,
+            "showStatusBar": true,
+            "columnSettings": "No | width=60\nDeal | width=190\nCustomer | width=200\nStage | type=badge | width=120\nAmount | format=$#,##0 | total=sum | width=130\nCloses | format=d mmm yyyy | width=130"
+          }
+        }
+      ],
+      "icon": "handshake",
+      "menuGroup": "Sales"
+    },
+    {
+      "name": "Tasks",
+      "title": "Tasks",
+      "width": 1000,
+      "height": 700,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0020",
+          "type": "AppBar",
+          "name": "barTasks",
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 64,
+          "props": {
+            "title": "Tasks",
+            "subtitle": "Calls, meetings and emails",
+            "icon": "calendar-days",
+            "actions": [
+              "New task|plus"
+            ],
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0021",
+          "type": "ToggleSwitch",
+          "name": "swDone",
+          "x": 20,
+          "y": 84,
+          "w": 240,
+          "h": 28,
+          "props": {
+            "text": "Show finished tasks",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0022",
+          "type": "Button",
+          "name": "btnFinish",
+          "x": 820,
+          "y": 80,
+          "w": 160,
+          "h": 34,
+          "props": {
+            "text": "Mark as done",
+            "variant": "success",
+            "icon": "check"
+          }
+        },
+        {
+          "id": "w0023",
+          "type": "DataGrid",
+          "name": "gridTasks",
+          "x": 20,
+          "y": 130,
+          "w": 960,
+          "h": 550,
+          "props": {
+            "bindQuery": "SELECT _id AS No, Due, Customer, Kind, Subject, CASE Done WHEN 1 THEN 'Done' ELSE 'Open' END AS State FROM Tasks ORDER BY Due DESC",
+            "editable": false,
+            "selectionMode": "rows",
+            "showStatusBar": true,
+            "columnSettings": "No | width=60\nDue | format=ddd d mmm | width=120\nCustomer | width=200\nKind | type=badge | width=100\nSubject | width=260\nState | type=badge | width=90"
+          }
+        }
+      ],
+      "icon": "calendar-days",
+      "menuGroup": "Work"
+    },
+    {
+      "name": "Notes",
+      "title": "Notes",
+      "width": 380,
+      "height": 420,
+      "background": "#FEF9C3",
+      "widgets": [
+        {
+          "id": "w0024",
+          "type": "TextEdit",
+          "name": "memoNotes",
+          "x": 0,
+          "y": 0,
+          "w": 380,
+          "h": 420,
+          "props": {
+            "text": ""
+          }
+        }
+      ],
+      "opensAs": "window",
+      "inMenu": "yes",
+      "icon": "notebook-pen",
+      "menuGroup": "Work"
+    },
+    {
+      "name": "CustomerWindow",
+      "title": "Customer",
+      "width": 620,
+      "height": 512,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0025",
+          "type": "Card",
+          "name": "cardWho",
+          "x": 16,
+          "y": 16,
+          "w": 588,
+          "h": 118,
+          "props": {
+            "title": "",
+            "subtitle": "",
+            "icon": "user",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "Label",
+          "name": "lblWho",
+          "x": 36,
+          "y": 88,
+          "w": 548,
+          "h": 34,
+          "props": {
+            "text": "",
+            "textColor": "#64748B",
+            "wordWrap": true
+          }
+        },
+        {
+          "id": "w0027",
+          "type": "Card",
+          "name": "cardWhat",
+          "x": 16,
+          "y": 146,
+          "w": 286,
+          "h": 300,
+          "props": {
+            "title": "Deals",
+            "subtitle": "",
+            "icon": "handshake",
+            "accent": "#059669"
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "CardList",
+          "name": "listDeals",
+          "x": 24,
+          "y": 206,
+          "w": 270,
+          "h": 232,
+          "props": {
+            "leading": "none",
+            "rowHeight": 54,
+            "prefix": "$ ",
+            "accent": "#059669"
+          }
+        },
+        {
+          "id": "w0029",
+          "type": "Card",
+          "name": "cardWhen",
+          "x": 318,
+          "y": 146,
+          "w": 286,
+          "h": 300,
+          "props": {
+            "title": "Tasks",
+            "subtitle": "",
+            "icon": "calendar-days",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0030",
+          "type": "Timeline",
+          "name": "tlTasks",
+          "x": 334,
+          "y": 206,
+          "w": 256,
+          "h": 232,
+          "props": {
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0031",
+          "type": "Button",
+          "name": "btnWindowDeal",
+          "x": 16,
+          "y": 460,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "New deal",
+            "variant": "secondary",
+            "icon": "plus",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0032",
+          "type": "Button",
+          "name": "btnWindowTask",
+          "x": 156,
+          "y": 460,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "New task",
+            "variant": "secondary",
+            "icon": "plus",
+            "accent": "#0369A1"
+          }
+        },
+        {
+          "id": "w0033",
+          "type": "Button",
+          "name": "btnWindowClose",
+          "x": 494,
+          "y": 460,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Close",
+            "variant": "outline",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "window"
+    },
+    {
+      "name": "CustomerDialog",
+      "title": "Customer",
+      "width": 458,
+      "height": 364,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0034",
+          "type": "Label",
+          "name": "lblName",
+          "x": 24,
+          "y": 20,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Name",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0035",
+          "type": "LineEdit",
+          "name": "txtName",
+          "x": 134,
+          "y": 20,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0036",
+          "type": "Label",
+          "name": "lblContact",
+          "x": 24,
+          "y": 62,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Contact",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0037",
+          "type": "LineEdit",
+          "name": "txtContact",
+          "x": 134,
+          "y": 62,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0038",
+          "type": "Label",
+          "name": "lblEmail",
+          "x": 24,
+          "y": 104,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Email",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0039",
+          "type": "LineEdit",
+          "name": "txtEmail",
+          "x": 134,
+          "y": 104,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "placeholder": "name@company.example"
+          }
+        },
+        {
+          "id": "w0040",
+          "type": "Label",
+          "name": "lblPhone",
+          "x": 24,
+          "y": 146,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Phone",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0041",
+          "type": "LineEdit",
+          "name": "txtPhone",
+          "x": 134,
+          "y": 146,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0042",
+          "type": "Label",
+          "name": "lblCity",
+          "x": 24,
+          "y": 188,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "City",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0043",
+          "type": "LineEdit",
+          "name": "txtCity",
+          "x": 134,
+          "y": 188,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0044",
+          "type": "Label",
+          "name": "lblSegment",
+          "x": 24,
+          "y": 230,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Segment",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0045",
+          "type": "ComboBox",
+          "name": "cboSegment",
+          "x": 134,
+          "y": 230,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "Key account",
+              "Education",
+              "Health",
+              "Retail"
+            ]
+          }
+        },
+        {
+          "id": "w0046",
+          "type": "Label",
+          "name": "lblNameError",
+          "x": 24,
+          "y": 276,
+          "w": 410,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0047",
+          "type": "Button",
+          "name": "btnCustomerDialogOK",
+          "x": 182,
+          "y": 308,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Save",
+            "variant": "primary",
+            "icon": "save",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0048",
+          "type": "Button",
+          "name": "btnCustomerDialogCancel",
+          "x": 324,
+          "y": 308,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnCustomerDialogOK",
+      "cancelButton": "btnCustomerDialogCancel"
+    },
+    {
+      "name": "DealDialog",
+      "title": "Deal",
+      "width": 458,
+      "height": 322,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0049",
+          "type": "Label",
+          "name": "lblDeal",
+          "x": 24,
+          "y": 20,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Deal",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0050",
+          "type": "LineEdit",
+          "name": "txtDeal",
+          "x": 134,
+          "y": 20,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "placeholder": "What do they buy?"
+          }
+        },
+        {
+          "id": "w0051",
+          "type": "Label",
+          "name": "lblDealCustomer",
+          "x": 24,
+          "y": 62,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Customer",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0052",
+          "type": "ComboBox",
+          "name": "cboDealCustomer",
+          "x": 134,
+          "y": 62,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "itemsTable": "Customers",
+            "itemsColumn": "Customer"
+          }
+        },
+        {
+          "id": "w0053",
+          "type": "Label",
+          "name": "lblStage",
+          "x": 24,
+          "y": 104,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Stage",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0054",
+          "type": "ComboBox",
+          "name": "cboStage",
+          "x": 134,
+          "y": 104,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "Lead",
+              "Offer",
+              "Negotiation",
+              "Won",
+              "Lost"
+            ]
+          }
+        },
+        {
+          "id": "w0055",
+          "type": "Label",
+          "name": "lblAmount",
+          "x": 24,
+          "y": 146,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Amount",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0056",
+          "type": "DoubleSpinBox",
+          "name": "spnAmount",
+          "x": 134,
+          "y": 146,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "prefix": "$ ",
+            "minimum": 0.0
+          }
+        },
+        {
+          "id": "w0057",
+          "type": "Label",
+          "name": "lblLoses",
+          "x": 24,
+          "y": 188,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Closes",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0058",
+          "type": "DateEdit",
+          "name": "dtCloses",
+          "x": 134,
+          "y": 188,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0059",
+          "type": "Label",
+          "name": "lblDealError",
+          "x": 24,
+          "y": 234,
+          "w": 410,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0060",
+          "type": "Button",
+          "name": "btnDealDialogOK",
+          "x": 182,
+          "y": 266,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Save",
+            "variant": "primary",
+            "icon": "save",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0061",
+          "type": "Button",
+          "name": "btnDealDialogCancel",
+          "x": 324,
+          "y": 266,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnDealDialogOK",
+      "cancelButton": "btnDealDialogCancel"
+    },
+    {
+      "name": "TaskDialog",
+      "title": "New task",
+      "width": 458,
+      "height": 280,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0062",
+          "type": "Label",
+          "name": "lblTaskCustomer",
+          "x": 24,
+          "y": 20,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Customer",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0063",
+          "type": "ComboBox",
+          "name": "cboTaskCustomer",
+          "x": 134,
+          "y": 20,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "itemsTable": "Customers",
+            "itemsColumn": "Customer"
+          }
+        },
+        {
+          "id": "w0064",
+          "type": "Label",
+          "name": "lblKind",
+          "x": 24,
+          "y": 62,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Kind",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0065",
+          "type": "ComboBox",
+          "name": "cboKind",
+          "x": 134,
+          "y": 62,
+          "w": 300,
+          "h": 32,
+          "props": {
+            "items": [
+              "Call",
+              "Meeting",
+              "Email"
+            ]
+          }
+        },
+        {
+          "id": "w0066",
+          "type": "Label",
+          "name": "lblSubject",
+          "x": 24,
+          "y": 104,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Subject",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0067",
+          "type": "LineEdit",
+          "name": "txtSubject",
+          "x": 134,
+          "y": 104,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0068",
+          "type": "Label",
+          "name": "lblUe",
+          "x": 24,
+          "y": 146,
+          "w": 110,
+          "h": 32,
+          "props": {
+            "text": "Due",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0069",
+          "type": "DateEdit",
+          "name": "dtDue",
+          "x": 134,
+          "y": 146,
+          "w": 300,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0070",
+          "type": "Label",
+          "name": "lblTaskError",
+          "x": 24,
+          "y": 192,
+          "w": 410,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0071",
+          "type": "Button",
+          "name": "btnTaskDialogOK",
+          "x": 182,
+          "y": 224,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Add task",
+            "variant": "primary",
+            "icon": "plus",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0072",
+          "type": "Button",
+          "name": "btnTaskDialogCancel",
+          "x": 324,
+          "y": 224,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#0369A1",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnTaskDialogOK",
+      "cancelButton": "btnTaskDialogCancel"
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Customer Desk: the pages, the customer window and the notes. The dialogs are in the VBA module Dialogs.\n// Home, Customers, Deals and Tasks are pages of the sidebar. CustomerWindow and Notes open as windows\n// next to the main window. CustomerDialog, DealDialog and TaskDialog pop up and wait for an answer.\nvar shownCustomer = \"\";\n\nfunction app_start() {\n    moveDemoDates([[\"Deals\", \"Closes\"], [\"Tasks\", \"Due\"]]);\n}\nfunction sqlText(s) { return \"'\" + String(s).replace(/'/g, \"''\") + \"'\"; }\n\n// ---- a click opens the customer in a window\nfunction listToday_selected(customer) { openCustomer(customer); }\nfunction gridCustomers_doubleClicked() { btnOpenCustomer_clicked(); }\nfunction btnOpenCustomer_clicked() {\n    var c = db.current(\"Customers\");\n    if (c && c.Customer) openCustomer(c.Customer); else app.message(\"Select a customer first.\");\n}\n// The value goes to CustomerWindow_opened. An open window comes to the front and shows the other customer.\nfunction openCustomer(name) { app.openWindow(\"CustomerWindow\", name); }\n\nfunction CustomerWindow_opened(name) {\n    shownCustomer = name || shownCustomer;\n    showCustomer();\n}\nfunction showCustomer() {\n    var c = db.query(\"SELECT * FROM Customers WHERE Customer = ?\", [shownCustomer])[0];\n    if (!c) { CustomerWindow.close(); return; }\n    CustomerWindow.title = c.Customer;\n    cardWho.title = c.Customer;\n    cardWho.set(\"subtitle\", c.Segment + \", \" + c.City);\n    lblWho.text = c.Contact + \"   \" + c.Email + \"   \" + c.Phone;\n    listDeals.set(\"bindQuery\", \"SELECT Deal, Stage || ', ' || Closes, Amount FROM Deals WHERE Customer = \" + sqlText(c.Customer) + \" ORDER BY Closes DESC\");\n    tlTasks.set(\"bindQuery\", \"SELECT Subject, Due, Kind || CASE Done WHEN 1 THEN ', done' ELSE '' END FROM Tasks WHERE Customer = \" + sqlText(c.Customer) + \" ORDER BY Due DESC LIMIT 5\");\n}\n\n// ---- the dialogs, opened from the pages and from the window\nfunction barHome_action() { app.openDialog(\"TaskDialog\"); }\nfunction barTasks_action() { app.openDialog(\"TaskDialog\"); }\nfunction barDeals_action() { app.openDialog(\"DealDialog\"); }\nfunction barCustomers_action() {\n    if (app.openDialog(\"CustomerDialog\") === \"ok\") openCustomer(txtName.text.trim());\n}\nfunction btnEditCustomer_clicked() {\n    var c = db.current(\"Customers\");\n    if (!c || !c.Customer) { app.message(\"Select a customer first.\"); return; }\n    if (app.openDialog(\"CustomerDialog\", c) === \"ok\" && shownCustomer == c.Customer) { shownCustomer = txtName.text.trim(); if (app.isOpen(\"CustomerWindow\")) showCustomer(); }\n}\nfunction gridDeals_doubleClicked() { btnEditDeal_clicked(); }\nfunction btnEditDeal_clicked() {\n    var row = gridDeals.selectedRow();\n    if (!row || !row.No) { app.message(\"Select a deal first.\"); return; }\n    app.openDialog(\"DealDialog\", db.query(\"SELECT * FROM Deals WHERE _id = ?\", [row.No])[0]);\n}\nfunction btnWindowDeal_clicked() { if (app.openDialog(\"DealDialog\", { Customer: shownCustomer }) === \"ok\") showCustomer(); }\nfunction btnWindowTask_clicked() { if (app.openDialog(\"TaskDialog\", shownCustomer) === \"ok\") showCustomer(); }\n\nfunction btnDeleteCustomer_clicked() {\n    var c = db.current(\"Customers\");\n    if (!c || !c.Customer || !app.confirm(\"Delete \" + c.Customer + \" with its deals and tasks?\")) return;\n    if (shownCustomer == c.Customer) CustomerWindow.close();\n    db.begin();\n    [\"Deals\", \"Tasks\", \"Customers\"].forEach(function (t) { db.remove(t, \"Customer = ?\", [c.Customer]); });\n    db.commit();\n}\n\n// ---- filters\nfunction Deals_load() { tabStage_changed(\"Open\"); }\nfunction tabStage_changed(stage) { gridDeals.setFilter(stage == \"Open\" ? \"Stage NOT IN ('Won', 'Lost')\" : \"Stage = '\" + stage + \"'\"); }\nfunction Tasks_load() { swDone_changed(); }\nfunction swDone_changed() { gridTasks.setFilter(swDone.checked ? \"\" : \"State = 'Open'\"); }\nfunction btnFinish_clicked() {\n    var row = gridTasks.selectedRow();\n    if (!row || !row.No) { app.message(\"Select a task first.\"); return; }\n    db.update(\"Tasks\", { Done: 1 }, \"_id = ?\", [row.No]);\n    app.setStatus(\"Done: \" + row.Subject);\n}\n\n// ---- the notes: saved when their window closes\nfunction Notes_opened() { memoNotes.text = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'notes'\") || \"\"; }\nfunction Notes_closed() {\n    db.exec(\"DELETE FROM Settings WHERE Name = 'notes'\");\n    db.insert(\"Settings\", { Name: \"notes\", Value: memoNotes.text });\n}\n"
+    },
+    {
+      "name": "Dialogs",
+      "language": "vba",
+      "code": "' The dialogs of Customer Desk (VBA). Each one is opened by app.openDialog in the module Main.\n' <Dialog>_Opened fills the fields, the click of its button checks them and saves.\n' app.KeepOpen keeps the dialog open when something is missing.\nDim customerBefore, dealNumber\n\nSub CustomerDialog_Opened(ByVal customer)\n    customerBefore = \"\"\n    txtName.Text = \"\": txtContact.Text = \"\": txtEmail.Text = \"\": txtPhone.Text = \"\": txtCity.Text = \"\"\n    lblNameError.Text = \"\"\n    CustomerDialog.Caption = \"New customer\"\n    If IsObject(customer) Then\n        customerBefore = customer(\"Customer\")\n        CustomerDialog.Caption = \"Edit \" & customerBefore\n        txtName.Text = customerBefore\n        txtContact.Text = customer(\"Contact\")\n        txtEmail.Text = customer(\"Email\")\n        txtPhone.Text = customer(\"Phone\")\n        txtCity.Text = customer(\"City\")\n        cboSegment.Value = customer(\"Segment\")\n    End If\nEnd Sub\n\nSub btnCustomerDialogOK_Click()\n    Dim name\n    name = Trim(txtName.Text)\n    If name = \"\" Then\n        lblNameError.Text = \"Type a name.\"\n        app.KeepOpen\n        Exit Sub\n    End If\n    If name <> customerBefore And db.Scalar(\"SELECT COUNT(*) FROM Customers WHERE Customer = ?\", name) > 0 Then\n        lblNameError.Text = name & \" is already in the list.\"\n        app.KeepOpen\n        Exit Sub\n    End If\n    If customerBefore = \"\" Then\n        db.Exec \"INSERT INTO Customers (Customer, Contact, Email, Phone, City, Segment) VALUES (?, ?, ?, ?, ?, ?)\", Array(name, txtContact.Text, txtEmail.Text, txtPhone.Text, txtCity.Text, cboSegment.Value)\n    Else\n        db.Begin\n        db.Exec \"UPDATE Customers SET Customer = ?, Contact = ?, Email = ?, Phone = ?, City = ?, Segment = ? WHERE Customer = ?\", Array(name, txtContact.Text, txtEmail.Text, txtPhone.Text, txtCity.Text, cboSegment.Value, customerBefore)\n        db.Exec \"UPDATE Deals SET Customer = ? WHERE Customer = ?\", Array(name, customerBefore)\n        db.Exec \"UPDATE Tasks SET Customer = ? WHERE Customer = ?\", Array(name, customerBefore)\n        db.Commit\n    End If\nEnd Sub\n\nSub DealDialog_Opened(ByVal deal)\n    dealNumber = 0\n    txtDeal.Text = \"\": lblDealError.Text = \"\": spnAmount.Value = 0\n    cboStage.Value = \"Lead\"\n    dtCloses.Value = DateAdd(\"d\", 30, app.Today())\n    DealDialog.Caption = \"New deal\"\n    If IsObject(deal) Then\n        cboDealCustomer.Value = deal(\"Customer\")\n        If Not IsEmpty(deal(\"_id\")) Then\n            dealNumber = deal(\"_id\")\n            DealDialog.Caption = \"Edit deal \" & dealNumber\n            txtDeal.Text = deal(\"Deal\")\n            cboStage.Value = deal(\"Stage\")\n            spnAmount.Value = deal(\"Amount\")\n            dtCloses.Value = deal(\"Closes\")\n        End If\n    End If\nEnd Sub\n\nSub btnDealDialogOK_Click()\n    If Trim(txtDeal.Text) = \"\" Then\n        lblDealError.Text = \"Say what the deal is about.\"\n        app.KeepOpen\n        Exit Sub\n    End If\n    If dealNumber = 0 Then\n        db.Exec \"INSERT INTO Deals (Deal, Customer, Stage, Amount, Closes) VALUES (?, ?, ?, ?, ?)\", Array(txtDeal.Text, cboDealCustomer.Value, cboStage.Value, spnAmount.Value, Format(dtCloses.Value, \"yyyy-mm-dd\"))\n    Else\n        db.Exec \"UPDATE Deals SET Deal = ?, Customer = ?, Stage = ?, Amount = ?, Closes = ? WHERE _id = ?\", Array(txtDeal.Text, cboDealCustomer.Value, cboStage.Value, spnAmount.Value, Format(dtCloses.Value, \"yyyy-mm-dd\"), dealNumber)\n    End If\nEnd Sub\n\nSub TaskDialog_Opened(ByVal customer)\n    txtSubject.Text = \"\": lblTaskError.Text = \"\"\n    If customer <> \"\" Then cboTaskCustomer.Value = customer\n    dtDue.Value = DateAdd(\"d\", 1, app.Today())\nEnd Sub\n\nSub btnTaskDialogOK_Click()\n    If Trim(txtSubject.Text) = \"\" Then\n        lblTaskError.Text = \"Type a subject.\"\n        app.KeepOpen\n        Exit Sub\n    End If\n    db.Exec \"INSERT INTO Tasks (Due, Customer, Kind, Subject, Done) VALUES (?, ?, ?, ?, 0)\", Array(Format(dtDue.Value, \"yyyy-mm-dd\"), cboTaskCustomer.Value, cboKind.Value, txtSubject.Text)\nEnd Sub\n"
+    }
+  ]
+}

@@ -313,7 +313,9 @@ void MainWindow::createActions()
     m_selectionActions << m_actCut << m_actCopy << m_actDuplicate << m_actDelete;
 
     QMenu *form = menuBar()->addMenu(tr("F&orm"));
-    QAction *aAddForm = iconed(form->addAction(tr("&Add form"), this, SLOT(addForm())), "addform");
+    QAction *aAddForm = iconed(form->addAction(tr("&Add form..."), this, SLOT(addForm())), "addform");
+    form->addAction(tr("Add pop-up &dialog..."), this, SLOT(addDialogForm()));
+    form->addAction(tr("Add &window..."), this, SLOT(addWindowForm()));
     form->addAction(tr("&Remove form"), this, SLOT(removeForm()));
     iconed(form->addAction(tr("Add &login screen (sign-in)"), this, SLOT(addLoginScreenAction())), "lock");
     form->addSeparator();
@@ -939,7 +941,7 @@ void MainWindow::updateObjectTree()
     m_objects->clear();
     DesignerCanvas *cur = currentCanvas();
     foreach (const FormModel &f, m_project.forms) {
-        QTreeWidgetItem *fi = new QTreeWidgetItem(m_objects, QStringList() << f.name << tr("Form"));
+        QTreeWidgetItem *fi = new QTreeWidgetItem(m_objects, QStringList() << f.name << (f.isPage() ? tr("Form") : f.opensAs == QLatin1String("dialog") ? tr("Dialog") : tr("Window")));
         fi->setData(0, Qt::UserRole, f.name);
         fi->setIcon(0, Icons::get(QStringLiteral("form")));
         QFont fnt = fi->font(0);
@@ -1202,6 +1204,10 @@ void MainWindow::onWidgetPropertyChanged(const QString &key, const QVariant &val
         // keep the default caption in sync when it was the old name
         if (it->props.value(QStringLiteral("text")).toString() == old) it->props.insert(QStringLiteral("text"), n);
         it->name = n;
+        if (FormModel *own = c->form()) {
+            if (own->acceptButton.compare(old, Qt::CaseInsensitive) == 0) own->acceptButton = n;
+            if (own->cancelButton.compare(old, Qt::CaseInsensitive) == 0) own->cancelButton = n;
+        }
         // widgets referring to the old name (search box target grid, QR scanner target)
         foreach (const FormModel &f, m_project.forms) Q_UNUSED(f);
         for (int fi = 0; fi < m_project.forms.size(); ++fi)
@@ -1229,7 +1235,7 @@ void MainWindow::onWidgetPropertyChanged(const QString &key, const QVariant &val
         c->refreshItem(it->id);
     }
     pushUndo();
-    if (key == QLatin1String("bindTable")) QTimer::singleShot(0, m_props, SLOT(refresh()));
+    if (key == QLatin1String("bindTable") || key == QLatin1String("action")) QTimer::singleShot(0, m_props, SLOT(refresh()));
 }
 
 void MainWindow::onFormPropertyChanged(const QString &key, const QVariant &value)
@@ -1249,6 +1255,13 @@ void MainWindow::onFormPropertyChanged(const QString &key, const QVariant &value
         f->name = n;
         if (m_project.startForm == old) m_project.startForm = n;
         if (m_project.loginForm == old) m_project.loginForm = n;
+        // buttons that show the form
+        for (int fi = 0; fi < m_project.forms.size(); ++fi)
+            for (int wi = 0; wi < m_project.forms[fi].widgets.size(); ++wi) {
+                QVariantMap &props = m_project.forms[fi].widgets[wi].props;
+                if (props.value(QStringLiteral("action")).toString() == QLatin1String("showForm") &&
+                    props.value(QStringLiteral("actionArg")).toString().compare(old, Qt::CaseInsensitive) == 0) props.insert(QStringLiteral("actionArg"), n);
+            }
         c->setFormName(n);
         m_formTabs->setTabText(m_formTabs->currentIndex(), n);
         renameInCode(old, n);
@@ -1257,6 +1270,17 @@ void MainWindow::onFormPropertyChanged(const QString &key, const QVariant &value
     else if (key == QLatin1String("width")) f->width = qMax(100, value.toInt());
     else if (key == QLatin1String("height")) f->height = qMax(100, value.toInt());
     else if (key == QLatin1String("background")) f->background = value.toString();
+    else if (key == QLatin1String("opensAs")) {
+        f->opensAs = FormModel::openMode(value.toString());
+        if (!f->isPage() && m_project.firstPage() == f->name)
+            appendOutput(tr("%1 is the only page or the start form, so it still opens in the main window.").arg(f->name), false);
+        QTimer::singleShot(0, m_props, SLOT(refresh()));       // the window properties come and go
+    } else if (key == QLatin1String("resizable")) f->resizable = value.toBool();
+    else if (key == QLatin1String("acceptButton")) f->acceptButton = value.toString();
+    else if (key == QLatin1String("cancelButton")) f->cancelButton = value.toString();
+    else if (key == QLatin1String("icon")) f->icon = value.toString();
+    else if (key == QLatin1String("menuGroup")) f->menuGroup = value.toString().trimmed();
+    else if (key == QLatin1String("inMenu")) f->inMenu = value.toString() == QLatin1String("auto") ? QString() : value.toString();
     else if (key == QLatin1String("roles")) {
         QStringList r;
         foreach (const QString &x, value.toString().split(QLatin1Char(','))) if (!x.trimmed().isEmpty()) r << x.trimmed().toLower();
@@ -1267,18 +1291,69 @@ void MainWindow::onFormPropertyChanged(const QString &key, const QVariant &value
     updateObjectTree();
 }
 
-void MainWindow::addForm()
+void MainWindow::addFormOfKind(const QString &opensAs)
 {
-    bool ok = false;
-    QString name = QInputDialog::getText(this, tr("Add form"), tr("Form name:"), QLineEdit::Normal, m_project.uniqueFormName(), &ok).trimmed();
-    if (!ok || name.isEmpty()) return;
+    QDialog d(this);
+    d.setWindowTitle(tr("Add form"));
+    QFormLayout *l = new QFormLayout(&d);
+    QLineEdit *edit = new QLineEdit(&d);
+    edit->setObjectName(QStringLiteral("formName"));
+    QComboBox *kind = new QComboBox(&d);
+    kind->setObjectName(QStringLiteral("formKind"));
+    kind->addItem(tr("Page: shown in the main window"), QStringLiteral("page"));
+    kind->addItem(tr("Pop-up dialog: with OK and Cancel, the app waits for it"), QStringLiteral("dialog"));
+    kind->addItem(tr("Window: stays open next to the main window"), QStringLiteral("window"));
+    kind->setCurrentIndex(qMax(0, kind->findData(opensAs)));
+    auto suggest = [this](const QString &k) {
+        return m_project.uniqueFormName(k == QLatin1String("dialog") ? QStringLiteral("Dialog") : k == QLatin1String("window") ? QStringLiteral("Window") : QStringLiteral("Form"));
+    };
+    edit->setText(suggest(kind->currentData().toString()));
+    edit->selectAll();
+    connect(kind, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), &d, [edit, kind, suggest](int) {
+        if (!edit->isModified()) edit->setText(suggest(kind->currentData().toString()));
+    });
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
+    connect(bb, SIGNAL(accepted()), &d, SLOT(accept()));
+    connect(bb, SIGNAL(rejected()), &d, SLOT(reject()));
+    l->addRow(tr("Form name"), edit);
+    l->addRow(tr("Opens as"), kind);
+    l->addRow(bb);
+    if (d.exec() != QDialog::Accepted) return;
+    const QString name = edit->text().trimmed();
+    if (name.isEmpty()) return;
     bool clash = !QRegExp(QStringLiteral("[A-Za-z_][A-Za-z0-9_]*")).exactMatch(name);
     foreach (const FormModel &o, m_project.forms) if (o.name.compare(name, Qt::CaseInsensitive) == 0) clash = true;
+    foreach (const QString &w, m_project.widgetNames()) if (w.compare(name, Qt::CaseInsensitive) == 0) clash = true;
     if (clash) { QMessageBox::warning(this, tr("Add form"), tr("\"%1\" is not a valid, unused name.").arg(name)); return; }
     FormModel f;
     f.name = name;
     f.title = name;
-    if (!m_project.forms.isEmpty()) { f.width = m_project.forms.first().width; f.height = m_project.forms.first().height; }
+    f.opensAs = kind->currentData().toString();
+    if (f.isPage()) {
+        if (!m_project.forms.isEmpty()) { f.width = m_project.forms.first().width; f.height = m_project.forms.first().height; }
+    } else {
+        f.width = f.opensAs == QLatin1String("dialog") ? 440 : 640;
+        f.height = f.opensAs == QLatin1String("dialog") ? 280 : 420;
+    }
+    if (f.opensAs == QLatin1String("dialog")) {
+        // ready to use: OK (Enter) returns "ok" to app.openDialog, Cancel (Esc) returns nothing
+        const QStringList used = m_project.widgetNames();
+        const char *def[][3] = { { "OK", "primary", "ok" }, { "Cancel", "outline", "" } };
+        for (int i = 0; i < 2; ++i) {
+            WidgetItem w;
+            w.id = Project::newId();
+            w.type = QStringLiteral("Button");
+            w.name = QStringLiteral("btn") + name + QString::fromLatin1(def[i][0]);
+            for (int n = 2; used.contains(w.name, Qt::CaseInsensitive); ++n) w.name = QStringLiteral("btn%1%2%3").arg(name, QString::fromLatin1(def[i][0])).arg(n);
+            w.geometry = QRect(f.width - 112 * (2 - i) - 12, f.height - 48, 104, 32);
+            w.props.insert(QStringLiteral("text"), i ? tr("Cancel") : tr("OK"));
+            w.props.insert(QStringLiteral("variant"), QString::fromLatin1(def[i][1]));
+            w.props.insert(QStringLiteral("action"), QStringLiteral("closeForm"));
+            w.props.insert(QStringLiteral("actionArg"), QString::fromLatin1(def[i][2]));
+            (i ? f.cancelButton : f.acceptButton) = w.name;
+            f.widgets << w;
+        }
+    }
     m_project.forms << f;
     rebuildFormTabs();
     m_formTabs->setCurrentIndex(m_formTabs->count() - 1);
@@ -1312,8 +1387,18 @@ void MainWindow::projectSettings()
     QComboBox *start = new QComboBox(&d);
     foreach (const FormModel &fm, m_project.forms) start->addItem(fm.name);
     start->setCurrentIndex(qMax(0, start->findText(m_project.startForm)));
-    QCheckBox *tabs = new QCheckBox(tr("Show a tab per form at run time"), &d);
-    tabs->setChecked(m_project.showFormTabs);
+    QComboBox *nav = new QComboBox(&d);
+    nav->setObjectName(QStringLiteral("navigation"));
+    nav->addItem(tr("Tabs"), QStringLiteral("tabs"));
+    nav->addItem(tr("Sidebar at the left"), QStringLiteral("sidebar"));
+    nav->addItem(tr("Menu at the top, with drop-down menus"), QStringLiteral("menu"));
+    nav->addItem(tr("None (only the app's own buttons and code)"), QStringLiteral("none"));
+    nav->setCurrentIndex(qMax(0, nav->findData(m_project.navigation)));
+    nav->setToolTip(tr("Shared by every page. The icon, the group and the place of a page are in the form's properties."));
+    QCheckBox *history = new QCheckBox(tr("Back and Forward buttons, like a web browser"), &d);
+    history->setChecked(m_project.historyButtons);
+    QLineEdit *navColor = new QLineEdit(m_project.navigationColor, &d);
+    navColor->setPlaceholderText(tr("#2563EB; empty = the colour of the theme"));
     QCheckBox *stretchForms = new QCheckBox(tr("Stretch the forms to fill larger windows"), &d);
     stretchForms->setChecked(m_project.stretchForms);
     QCheckBox *console = new QCheckBox(tr("Show the output console at run time"), &d);
@@ -1357,7 +1442,9 @@ void MainWindow::projectSettings()
     f->addRow(tr("Version"), version);
     f->addRow(tr("Author"), author);
     f->addRow(tr("Start form"), start);
-    f->addRow(QString(), tabs);
+    f->addRow(tr("Navigation"), nav);
+    f->addRow(QString(), history);
+    f->addRow(tr("Navigation colour"), navColor);
     f->addRow(QString(), stretchForms);
     f->addRow(QString(), console);
     f->addRow(QString(), ai);
@@ -1373,7 +1460,9 @@ void MainWindow::projectSettings()
     m_project.version = version->text().trimmed();
     m_project.author = author->text().trimmed();
     m_project.startForm = start->currentText();
-    m_project.showFormTabs = tabs->isChecked();
+    m_project.navigation = nav->currentData().toString();
+    m_project.historyButtons = history->isChecked();
+    m_project.navigationColor = QColor(navColor->text().trimmed()).isValid() ? navColor->text().trimmed() : QString();
     m_project.stretchForms = stretchForms->isChecked();
     m_project.showConsole = console->isChecked();
     m_project.aiAssistant = ai->isChecked();
@@ -1735,6 +1824,12 @@ void MainWindow::showQuickStart()
         "Use <i>Check</i> to find script errors, and the <i>Immediate</i> window to try code.</li>"
         "<li><b>Export</b> the app as an executable (Ctrl+E). It contains the forms, scripts and data and works offline.</li>"
         "</ol>"
+        "<h2>Pop-up dialogs and several windows</h2><ol>"
+        "<li><b>Form &gt; Add pop-up dialog</b> makes a form with OK and Cancel. Drag the fields onto it.</li>"
+        "<li>On the page, add a button and set <code>action</code> to <i>showForm</i> and <code>actionArg</code> to the dialog. No code is needed.</li>"
+        "<li>To use what was typed, open it from code in any language: <code>if (app.openDialog('Dialog1') == 'ok') { ... txtName.text ... }</code></li>"
+        "</ol><p>Set a form's <code>opensAs</code> to <i>window</i> for a second window that stays open. "
+        "<b>Project settings &gt; Navigation</b> gives the app a sidebar or a menu at the top, with Back and Forward, like a website.</p>"
         "<h2>Everything works offline</h2><p>No internet connection is used: Excel files are read and written by the builder itself "
         "(no Excel installation needed), data lives in a local SQLite file, Python modules use the local Python 3.</p>"
         "<h2>Keyboard</h2><table><tr><td>F5</td><td>Run app</td></tr><tr><td>Ctrl+Shift+B</td><td>Check scripts</td></tr>"
@@ -1754,7 +1849,15 @@ void MainWindow::showReference()
         "<code>cboRegion_changed(value)</code>, <code>grid1_selected(row)</code>, <code>MainForm_load</code>, <code>app_start</code>. "
         "VB / .NET style names such as <code>btnSave_Click</code> work too.</p>"
         "<h2>app</h2><table><tr><td><code>print(...)</code>, <code>app.message(text)</code>, <code>app.confirm(text)</code>, <code>app.input(prompt, default)</code></td></tr>"
-        "<tr><td><code>app.openFile(filter)</code>, <code>app.saveFile(filter, name)</code>, <code>app.showForm(name)</code>, <code>app.setStatus(text)</code>, <code>app.refresh()</code>, <code>app.quit()</code></td></tr></table>"
+        "<tr><td><code>app.openFile(filter)</code>, <code>app.saveFile(filter, name)</code>, <code>app.showForm(name, data)</code>, <code>app.setStatus(text)</code>, <code>app.refresh()</code>, <code>app.quit()</code></td></tr></table>"
+        "<h2>Pages, windows and dialogs</h2><p>The property <code>opensAs</code> of a form decides: <i>page</i> (in the main window), <i>window</i> (stays open next to it) or "
+        "<i>dialog</i> (a pop-up; the app waits). All seven languages use the same calls.</p>"
+        "<table><tr><td><code>app.openDialog(name, data)</code> opens a pop-up, waits and returns its result (nothing when cancelled); <code>app.openWindow(name, data)</code> opens a window and goes on</td></tr>"
+        "<tr><td><code>app.closeForm(result)</code> closes the dialog or window whose code runs; <code>app.keepOpen()</code> stops it from closing</td></tr>"
+        "<tr><td><code>CustomerDialog.show(data)</code>, <code>CustomerDialog.close(result)</code>, <code>CustomerDialog.title</code>: every form is an object too</td></tr>"
+        "<tr><td>Events: <code>CustomerDialog_opened(data)</code>, <code>CustomerDialog_closing()</code>, <code>CustomerDialog_closed(result)</code></td></tr>"
+        "<tr><td><code>app.goBack()</code>, <code>app.goForward()</code>, <code>app.canGoBack()</code>, <code>app.isOpen(name)</code>, <code>app.openForms()</code></td></tr></table>"
+        "<p>Without code: a button's <code>action</code> can be <code>showForm</code>, <code>closeForm</code>, <code>back</code> or <code>forward</code>.</p>"
         "<h2>db (SQLite)</h2><table><tr><td><code>db.query(sql, [params])</code> rows as objects; <code>db.rows(sql)</code> rows as arrays; <code>db.scalar(sql)</code></td></tr>"
         "<tr><td><code>db.exec(sql, [params])</code>, <code>db.insert(table, {..})</code>, <code>db.update(table, {..}, where, [params])</code>, <code>db.remove(table, where, [params])</code></td></tr>"
         "<tr><td><code>db.tables()</code>, <code>db.columns(t)</code>, <code>db.count(t)</code>, <code>db.createTable(t, {col: type})</code>, <code>db.begin()/commit()/rollback()</code>, <code>db.current(t)</code></td></tr></table>"
@@ -1971,6 +2074,15 @@ bool MainWindow::applyAiDesign(const AppSpec::Compiled &design, const QString &l
         if (m_project.startForm == old.name) m_project.startForm = f.name;
         f.guidesX = old.guidesX;
         f.guidesY = old.guidesY;
+        // the way the form opens and its place in the menu stay
+        f.opensAs = old.opensAs;
+        f.resizable = old.resizable;
+        f.icon = old.icon;
+        f.menuGroup = old.menuGroup;
+        f.inMenu = old.inMenu;
+        f.roles = old.roles;
+        if (f.findByName(old.acceptButton)) f.acceptButton = old.acceptButton;
+        if (f.findByName(old.cancelButton)) f.cancelButton = old.cancelButton;
         m_project.forms[at] = f;
     } else {
         m_project.forms << f;

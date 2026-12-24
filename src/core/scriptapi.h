@@ -22,7 +22,18 @@ public:
     Q_INVOKABLE QObject *widget(const QVariant &name);
     Q_INVOKABLE QVariant widgets();
     Q_INVOKABLE QVariant forms();
-    Q_INVOKABLE void showForm(const QVariant &name);
+    Q_INVOKABLE void showForm(const QVariant &name, const QVariant &data = QVariant());
+    // windows, dialogs and the page history (AppRuntime has the details)
+    Q_INVOKABLE QVariant openDialog(const QVariant &name, const QVariant &data = QVariant());
+    Q_INVOKABLE bool openWindow(const QVariant &name, const QVariant &data = QVariant());
+    Q_INVOKABLE bool closeForm(const QVariant &result = QVariant(), const QVariant &name = QVariant());
+    Q_INVOKABLE void keepOpen();
+    Q_INVOKABLE bool isOpen(const QVariant &name);
+    Q_INVOKABLE QVariant openForms();
+    Q_INVOKABLE bool goBack();
+    Q_INVOKABLE bool goForward();
+    Q_INVOKABLE bool canGoBack();
+    Q_INVOKABLE bool canGoForward();
     Q_INVOKABLE QVariant currentForm();
     Q_INVOKABLE QVariant openFile(const QVariant &filter = QVariant(), const QVariant &title = QVariant());
     Q_INVOKABLE QVariant saveFile(const QVariant &filter = QVariant(), const QVariant &defaultName = QVariant());
@@ -58,6 +69,38 @@ public:
     Q_INVOKABLE void Logout() { logout(); }
 private:
     AppRuntime *m_rt;
+};
+
+// A form as an object, in every language: CustomerDialog.show(), CustomerDialog.close(result).
+// VBA and .NET habits work too: CustomerDialog.Show, CustomerDialog.ShowDialog(), CustomerDialog.Hide.
+class FormProxy : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString name READ name)
+    Q_PROPERTY(QString type READ type)
+    Q_PROPERTY(QVariant title READ getTitle WRITE setTitle)
+    Q_PROPERTY(QVariant caption READ getTitle WRITE setTitle)
+    Q_PROPERTY(QVariant text READ getTitle WRITE setTitle)
+    Q_PROPERTY(QVariant visible READ isOpen)
+public:
+    FormProxy(AppRuntime *rt, const QString &name, QObject *parent = 0) : QObject(parent), m_rt(rt), m_name(name) {}
+    QString name() const { return m_name; }
+    QString type() const { return QStringLiteral("Form"); }
+    Q_INVOKABLE QVariant show(const QVariant &data = QVariant());         // as the form's opensAs says; a dialog returns its result
+    Q_INVOKABLE QVariant showDialog(const QVariant &data = QVariant());
+    Q_INVOKABLE bool close(const QVariant &result = QVariant());
+    Q_INVOKABLE bool hide() { return close(); }
+    Q_INVOKABLE QVariant isOpen();
+    Q_INVOKABLE QVariant getTitle();
+    Q_INVOKABLE void setTitle(const QVariant &title);
+    Q_INVOKABLE QVariant get(const QVariant &property);
+    Q_INVOKABLE void set(const QVariant &property, const QVariant &value);
+    Q_INVOKABLE QVariant Show(const QVariant &data = QVariant()) { return show(data); }
+    Q_INVOKABLE QVariant ShowDialog(const QVariant &data = QVariant()) { return showDialog(data); }
+    Q_INVOKABLE bool Close(const QVariant &result = QVariant()) { return close(result); }
+    Q_INVOKABLE bool Hide() { return close(); }
+private:
+    AppRuntime *m_rt;
+    QString m_name;
 };
 
 // Sign-in and user accounts of the running app (global "auth" in every language).

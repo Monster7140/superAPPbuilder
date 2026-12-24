@@ -1631,6 +1631,10 @@ QString handlerKey(const QString &functionName)
         alias.insert("initialize", "load");
         alias.insert("open", "load");
         alias.insert("shown", "load");
+        alias.insert("formclosing", "closing");
+        alias.insert("queryclose", "closing");
+        alias.insert("formclosed", "closed");
+        alias.insert("terminate", "closed");
         alias.insert("tick", "timeout");
         alias.insert("timer", "timeout");
         alias.insert("enter", "entered");

@@ -56,6 +56,7 @@ set(CORE_SOURCES
   src/core/pythonbridge.cpp
   src/core/report.cpp
   src/core/runtime.cpp
+  src/core/navbar.cpp
   src/core/payload.cpp
   src/core/formcode.cpp
   src/core/extrawidgets.cpp
@@ -189,6 +190,12 @@ if(SGAB_BUILD_TESTS)
                                                      SGAB_FACE_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/src/resources/face/face.sgm")
   add_test(NAME sgab_auth_tests COMMAND sgab_auth_tests)
   set_tests_properties(sgab_auth_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(sgab_windows_tests tests/test_windows.cpp)
+  target_link_libraries(sgab_windows_tests PRIVATE sgab_core Qt5::Test)
+  target_compile_definitions(sgab_windows_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
+                                                     SGAB_FACE_MODEL="${CMAKE_CURRENT_SOURCE_DIR}/src/resources/face/face.sgm")
+  add_test(NAME sgab_windows_tests COMMAND sgab_windows_tests)
+  set_tests_properties(sgab_windows_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(sgab_table_tests tests/test_tables.cpp)
   target_link_libraries(sgab_table_tests PRIVATE sgab_core Qt5::Test)
   target_compile_definitions(sgab_table_tests PRIVATE SGAB_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")

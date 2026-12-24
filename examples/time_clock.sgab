@@ -6,7 +6,9 @@
   "author": "Super GUI App Builder",
   "database": "time_clock.db",
   "startForm": "Clock",
-  "showFormTabs": true,
+  "navigation": "menu",
+  "historyButtons": false,
+  "navigationColor": "#C2410C",
   "showConsole": false,
   "aiAssistant": true,
   "forms": [
@@ -18,7 +20,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0153",
+          "id": "w0209",
           "type": "Icon",
           "name": "icoBrand",
           "x": 506,
@@ -32,7 +34,7 @@
           }
         },
         {
-          "id": "w0154",
+          "id": "w0210",
           "type": "Label",
           "name": "lblBrand",
           "x": 552,
@@ -47,7 +49,7 @@
           }
         },
         {
-          "id": "w0155",
+          "id": "w0211",
           "type": "LoginPanel",
           "name": "loginPanel",
           "x": 400,
@@ -67,7 +69,7 @@
           }
         },
         {
-          "id": "w0156",
+          "id": "w0212",
           "type": "Label",
           "name": "lblDemo",
           "x": 330,
@@ -82,7 +84,7 @@
           }
         },
         {
-          "id": "w0157",
+          "id": "w0213",
           "type": "Label",
           "name": "lblHint",
           "x": 330,
@@ -106,7 +108,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0158",
+          "id": "w0214",
           "type": "AppBar",
           "name": "barClock",
           "x": 0,
@@ -122,7 +124,7 @@
           }
         },
         {
-          "id": "w0159",
+          "id": "w0215",
           "type": "UserMenu",
           "name": "userMenu",
           "x": 886,
@@ -134,7 +136,7 @@
           }
         },
         {
-          "id": "w0160",
+          "id": "w0216",
           "type": "Card",
           "name": "cardNow",
           "x": 24,
@@ -149,7 +151,7 @@
           }
         },
         {
-          "id": "w0161",
+          "id": "w0217",
           "type": "Label",
           "name": "lblTime",
           "x": 44,
@@ -165,7 +167,7 @@
           }
         },
         {
-          "id": "w0162",
+          "id": "w0218",
           "type": "Label",
           "name": "lblState",
           "x": 44,
@@ -179,7 +181,7 @@
           }
         },
         {
-          "id": "w0163",
+          "id": "w0219",
           "type": "LineEdit",
           "name": "txtNote",
           "x": 44,
@@ -191,7 +193,7 @@
           }
         },
         {
-          "id": "w0164",
+          "id": "w0220",
           "type": "Button",
           "name": "btnClock",
           "x": 44,
@@ -206,7 +208,7 @@
           }
         },
         {
-          "id": "w0165",
+          "id": "w0221",
           "type": "Label",
           "name": "lblSignIn",
           "x": 44,
@@ -220,7 +222,7 @@
           }
         },
         {
-          "id": "w0166",
+          "id": "w0222",
           "type": "KpiCard",
           "name": "kpiToday",
           "x": 412,
@@ -235,7 +237,7 @@
           }
         },
         {
-          "id": "w0167",
+          "id": "w0223",
           "type": "KpiCard",
           "name": "kpiWeek",
           "x": 666,
@@ -250,7 +252,7 @@
           }
         },
         {
-          "id": "w0168",
+          "id": "w0224",
           "type": "KpiCard",
           "name": "kpiMonth",
           "x": 920,
@@ -265,7 +267,7 @@
           }
         },
         {
-          "id": "w0169",
+          "id": "w0225",
           "type": "Chart",
           "name": "chartMine",
           "x": 412,
@@ -278,7 +280,7 @@
           }
         },
         {
-          "id": "w0170",
+          "id": "w0226",
           "type": "DataGrid",
           "name": "gridMine",
           "x": 24,
@@ -293,7 +295,7 @@
           }
         },
         {
-          "id": "w0171",
+          "id": "w0227",
           "type": "Timer",
           "name": "tmrClock",
           "x": 1100,
@@ -305,7 +307,8 @@
             "running": true
           }
         }
-      ]
+      ],
+      "icon": "clock"
     },
     {
       "name": "Team",
@@ -315,7 +318,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0172",
+          "id": "w0228",
           "type": "AppBar",
           "name": "barTeam",
           "x": 0,
@@ -327,13 +330,14 @@
             "subtitle": "Who is in, who worked how long",
             "icon": "users",
             "actions": [
+              "Correct a time|pencil",
               "Time sheet to Excel|download"
             ],
             "accent": "#C2410C"
           }
         },
         {
-          "id": "w0173",
+          "id": "w0229",
           "type": "Card",
           "name": "cardIn",
           "x": 24,
@@ -348,7 +352,7 @@
           }
         },
         {
-          "id": "w0174",
+          "id": "w0230",
           "type": "CardList",
           "name": "listIn",
           "x": 36,
@@ -362,7 +366,7 @@
           }
         },
         {
-          "id": "w0175",
+          "id": "w0231",
           "type": "Chart",
           "name": "chartTeam",
           "x": 364,
@@ -376,7 +380,7 @@
           }
         },
         {
-          "id": "w0176",
+          "id": "w0232",
           "type": "SearchBox",
           "name": "txtFindPunch",
           "x": 364,
@@ -389,7 +393,7 @@
           }
         },
         {
-          "id": "w0177",
+          "id": "w0233",
           "type": "Label",
           "name": "lblFix",
           "x": 684,
@@ -397,12 +401,12 @@
           "w": 472,
           "h": 34,
           "props": {
-            "text": "Forgotten to clock out? Double-click a time to correct it.",
+            "text": "Forgotten to clock out? Select the row and press Correct a time.",
             "textColor": "#64748B"
           }
         },
         {
-          "id": "w0178",
+          "id": "w0234",
           "type": "DataGrid",
           "name": "gridAll",
           "x": 364,
@@ -419,7 +423,8 @@
           }
         }
       ],
-      "roles": "admin, manager"
+      "roles": "admin, manager",
+      "icon": "users"
     },
     {
       "name": "Users",
@@ -429,7 +434,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0179",
+          "id": "w0235",
           "type": "AppBar",
           "name": "barUsers",
           "x": 0,
@@ -445,7 +450,7 @@
           }
         },
         {
-          "id": "w0180",
+          "id": "w0236",
           "type": "UserManager",
           "name": "userManager",
           "x": 24,
@@ -463,14 +468,162 @@
           }
         }
       ],
-      "roles": "admin"
+      "roles": "admin",
+      "icon": "shield"
+    },
+    {
+      "name": "PunchDialog",
+      "title": "Correct a time",
+      "width": 380,
+      "height": 268,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0237",
+          "type": "Label",
+          "name": "lblPunch",
+          "x": 24,
+          "y": 16,
+          "w": 332,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#0F172A",
+            "bold": true
+          }
+        },
+        {
+          "id": "w0238",
+          "type": "Label",
+          "name": "lblStart",
+          "x": 24,
+          "y": 52,
+          "w": 80,
+          "h": 32,
+          "props": {
+            "text": "Came",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0239",
+          "type": "LineEdit",
+          "name": "txtStart",
+          "x": 104,
+          "y": 52,
+          "w": 252,
+          "h": 32,
+          "props": {
+            "placeholder": "08:30"
+          }
+        },
+        {
+          "id": "w0240",
+          "type": "Label",
+          "name": "lblEnd",
+          "x": 24,
+          "y": 94,
+          "w": 80,
+          "h": 32,
+          "props": {
+            "text": "Left",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0241",
+          "type": "LineEdit",
+          "name": "txtEnd",
+          "x": 104,
+          "y": 94,
+          "w": 252,
+          "h": 32,
+          "props": {
+            "placeholder": "17:15, empty = still here"
+          }
+        },
+        {
+          "id": "w0242",
+          "type": "Label",
+          "name": "lblPunchNote",
+          "x": 24,
+          "y": 136,
+          "w": 80,
+          "h": 32,
+          "props": {
+            "text": "Note",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0243",
+          "type": "LineEdit",
+          "name": "txtPunchNote",
+          "x": 104,
+          "y": 136,
+          "w": 252,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0244",
+          "type": "Label",
+          "name": "lblPunchError",
+          "x": 24,
+          "y": 180,
+          "w": 332,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0245",
+          "type": "Button",
+          "name": "btnPunchDialogOK",
+          "x": 104,
+          "y": 212,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "Save",
+            "variant": "primary",
+            "icon": "save",
+            "accent": "#C2410C",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0246",
+          "type": "Button",
+          "name": "btnPunchDialogCancel",
+          "x": 246,
+          "y": 212,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#C2410C",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnPunchDialogOK",
+      "cancelButton": "btnPunchDialogCancel",
+      "roles": "admin, manager"
     }
   ],
   "scripts": [
     {
       "name": "Main",
       "language": "javascript",
-      "code": "// Time Clock: everyone sees their own hours after signing in; managers see the team.\nvar WORKED = \"((CAST(strftime('%s', '2000-01-01 ' || IFNULL(End, strftime('%H:%M', 'now', 'localtime'))) AS INTEGER) - CAST(strftime('%s', '2000-01-01 ' || Start) AS INTEGER) + 86400) % 86400) / 3600.0\";\n\n// First start: the sample weeks move by whole weeks (so weekends stay weekends) and end yesterday.\nfunction app_start() {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = 7 * Math.ceil(Number(db.scalar(\"SELECT julianday('now', 'localtime', 'start of day') - julianday(?)\", [base])) / 7);\n    db.begin();\n    db.exec(\"UPDATE Punches SET Date = date(Date, ?)\", [days + \" days\"]);\n    db.exec(\"DELETE FROM Punches WHERE Date >= date('now', 'localtime')\");\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\nfunction app_login(user, role) {\n    app.showForm(\"Clock\");\n    showMine();\n}\n\nfunction openPunch() {\n    return db.query(\"SELECT * FROM Punches WHERE User = ? AND End IS NULL ORDER BY _id DESC LIMIT 1\", [auth.user])[0];\n}\nfunction hours(where) {\n    return db.scalar(\"SELECT IFNULL(SUM(\" + WORKED + \"), 0) FROM Punches WHERE User = ? AND \" + where, [auth.user]);\n}\n\nfunction showMine() {\n    if (!auth.signedIn) return;\n    var open = openPunch(), me = \"'\" + String(auth.user).replace(/'/g, \"''\") + \"'\";\n    cardNow.title = auth.fullName || auth.user;\n    cardNow.set(\"subtitle\", open ? \"Clocked in\" : \"Not clocked in\");\n    btnClock.text = open ? \"Clock out\" : \"Clock in\";\n    btnClock.set(\"variant\", open ? \"danger\" : \"success\");\n    btnClock.set(\"icon\", open ? \"log-out\" : \"play\");\n    lblSignIn.text = auth.hasFace() || auth.hasFingerprint() ? \"\" : \"Tip: Account > Face and fingerprint signs you in faster\";\n    chartMine.set(\"bindQuery\", \"SELECT substr(Date, 6), ROUND(SUM(\" + WORKED + \"), 1) FROM Punches WHERE User = \" + me + \" AND Date > date('now', 'localtime', '-14 days') GROUP BY Date ORDER BY Date\");\n    gridMine.set(\"bindQuery\", \"SELECT Date, Start, IFNULL(End, '') AS End, ROUND(\" + WORKED + \", 2) AS Hours, Note FROM Punches WHERE User = \" + me + \" ORDER BY Date DESC, Start DESC\");\n    showTime();\n}\n\nfunction showTime() {\n    lblTime.text = db.scalar(\"SELECT strftime('%H:%M', 'now', 'localtime')\");\n    if (!auth.signedIn) return;\n    var open = openPunch();\n    lblState.text = open ? \"In since \" + open.Start + (open.Date < app.today() ? \" (\" + open.Date + \")\" : \"\") : \"Have a good day\";\n    kpiToday.value = hours(\"Date = date('now', 'localtime')\");\n    kpiWeek.value = hours(\"Date >= date('now', 'localtime', 'weekday 0', '-6 days')\");\n    kpiMonth.value = hours(\"Date > date('now', 'localtime', '-30 days')\");\n}\nfunction tmrClock_timeout() { showTime(); }\n\nfunction btnClock_clicked() {\n    var open = openPunch(), now = db.scalar(\"SELECT strftime('%H:%M', 'now', 'localtime')\");\n    if (open) db.update(\"Punches\", { End: now, Note: txtNote.text || open.Note }, \"_id = ?\", [open._id]);\n    else db.insert(\"Punches\", { User: auth.user, Person: auth.fullName || auth.user, Date: app.today(), Start: now, Note: txtNote.text });\n    txtNote.text = \"\";\n    app.setStatus(open ? \"Clocked out at \" + now : \"Clocked in at \" + now);\n    showMine();\n}\n\nfunction barTeam_action() {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"time_sheet.xlsx\");\n    if (path && excel.writeSheets(path, [\n        [\"Per day\", db.table(\"SELECT Person, Date, ROUND(SUM(\" + WORKED + \"), 2) AS Hours FROM Punches GROUP BY 1, 2 ORDER BY 1, 2\")],\n        [\"Entries\", db.table(\"SELECT Person, Date, Start, End, Note FROM Punches ORDER BY Date, Person, Start\")]])) app.setStatus(\"Saved \" + path);\n}\n"
+      "code": "// Time Clock: everyone sees their own hours after signing in; managers see the team.\nvar WORKED = \"((CAST(strftime('%s', '2000-01-01 ' || IFNULL(End, strftime('%H:%M', 'now', 'localtime'))) AS INTEGER) - CAST(strftime('%s', '2000-01-01 ' || Start) AS INTEGER) + 86400) % 86400) / 3600.0\";\n\n// First start: the sample weeks move by whole weeks (so weekends stay weekends) and end yesterday.\nfunction app_start() {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = 7 * Math.ceil(Number(db.scalar(\"SELECT julianday('now', 'localtime', 'start of day') - julianday(?)\", [base])) / 7);\n    db.begin();\n    db.exec(\"UPDATE Punches SET Date = date(Date, ?)\", [days + \" days\"]);\n    db.exec(\"DELETE FROM Punches WHERE Date >= date('now', 'localtime')\");\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\nfunction app_login(user, role) {\n    app.showForm(\"Clock\");\n    showMine();\n}\n\nfunction openPunch() {\n    return db.query(\"SELECT * FROM Punches WHERE User = ? AND End IS NULL ORDER BY _id DESC LIMIT 1\", [auth.user])[0];\n}\nfunction hours(where) {\n    return db.scalar(\"SELECT IFNULL(SUM(\" + WORKED + \"), 0) FROM Punches WHERE User = ? AND \" + where, [auth.user]);\n}\n\nfunction showMine() {\n    if (!auth.signedIn) return;\n    var open = openPunch(), me = \"'\" + String(auth.user).replace(/'/g, \"''\") + \"'\";\n    cardNow.title = auth.fullName || auth.user;\n    cardNow.set(\"subtitle\", open ? \"Clocked in\" : \"Not clocked in\");\n    btnClock.text = open ? \"Clock out\" : \"Clock in\";\n    btnClock.set(\"variant\", open ? \"danger\" : \"success\");\n    btnClock.set(\"icon\", open ? \"log-out\" : \"play\");\n    lblSignIn.text = auth.hasFace() || auth.hasFingerprint() ? \"\" : \"Tip: Account > Face and fingerprint signs you in faster\";\n    chartMine.set(\"bindQuery\", \"SELECT substr(Date, 6), ROUND(SUM(\" + WORKED + \"), 1) FROM Punches WHERE User = \" + me + \" AND Date > date('now', 'localtime', '-14 days') GROUP BY Date ORDER BY Date\");\n    gridMine.set(\"bindQuery\", \"SELECT Date, Start, IFNULL(End, '') AS End, ROUND(\" + WORKED + \", 2) AS Hours, Note FROM Punches WHERE User = \" + me + \" ORDER BY Date DESC, Start DESC\");\n    showTime();\n}\n\nfunction showTime() {\n    lblTime.text = db.scalar(\"SELECT strftime('%H:%M', 'now', 'localtime')\");\n    if (!auth.signedIn) return;\n    var open = openPunch();\n    lblState.text = open ? \"In since \" + open.Start + (open.Date < app.today() ? \" (\" + open.Date + \")\" : \"\") : \"Have a good day\";\n    kpiToday.value = hours(\"Date = date('now', 'localtime')\");\n    kpiWeek.value = hours(\"Date >= date('now', 'localtime', 'weekday 0', '-6 days')\");\n    kpiMonth.value = hours(\"Date > date('now', 'localtime', '-30 days')\");\n}\nfunction tmrClock_timeout() { showTime(); }\n\nfunction btnClock_clicked() {\n    var open = openPunch(), now = db.scalar(\"SELECT strftime('%H:%M', 'now', 'localtime')\");\n    if (open) db.update(\"Punches\", { End: now, Note: txtNote.text || open.Note }, \"_id = ?\", [open._id]);\n    else db.insert(\"Punches\", { User: auth.user, Person: auth.fullName || auth.user, Date: app.today(), Start: now, Note: txtNote.text });\n    txtNote.text = \"\";\n    app.setStatus(open ? \"Clocked out at \" + now : \"Clocked in at \" + now);\n    showMine();\n}\n\n// A dialog, opened with the row that is selected in the grid\nvar punchId = 0;\nfunction PunchDialog_opened(row) {\n    punchId = row._id;\n    lblPunch.text = row.Person + \", \" + row.Date;\n    txtStart.text = row.Start || \"\";\n    txtEnd.text = row.End || \"\";\n    txtPunchNote.text = row.Note || \"\";\n    lblPunchError.text = \"\";\n}\nfunction btnPunchDialogOK_clicked() {\n    var time = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;\n    if (!time.test(txtStart.text) || (txtEnd.text && !time.test(txtEnd.text))) { lblPunchError.text = \"Type times like 08:30.\"; app.keepOpen(); return; }\n    db.update(\"Punches\", { Start: txtStart.text, End: txtEnd.text || null, Note: txtPunchNote.text }, \"_id = ?\", [punchId]);\n}\n\nfunction barTeam_action(name) {\n    if (name == \"Correct a time\") {\n        var row = db.current(\"Punches\");\n        if (!row || !row._id) { app.message(\"Select a row first.\"); return; }\n        if (app.openDialog(\"PunchDialog\", row) === \"ok\") app.setStatus(\"Corrected\");\n        return;\n    }\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"time_sheet.xlsx\");\n    if (path && excel.writeSheets(path, [\n        [\"Per day\", db.table(\"SELECT Person, Date, ROUND(SUM(\" + WORKED + \"), 2) AS Hours FROM Punches GROUP BY 1, 2 ORDER BY 1, 2\")],\n        [\"Entries\", db.table(\"SELECT Person, Date, Start, End, Note FROM Punches ORDER BY Date, Person, Start\")]])) app.setStatus(\"Saved \" + path);\n}\n"
     }
   ],
   "login": {

@@ -14,6 +14,7 @@ class ReportApi;
 class AuthApi;
 class QrApi;
 class WidgetProxy;
+class FormProxy;
 class PythonBridge;
 
 // Hosts all script modules of a project:
@@ -45,6 +46,12 @@ public:
     void registerWidget(const QString &name);     // a widget created by code becomes a global
     void unregisterWidget(const QString &name);
     QObject *apiObject(const QString &target);
+    FormProxy *formProxy(const QString &name);
+    // While a handler written in Python waits for a dialog, Python may run other handlers.
+    // suspendPython() is true when it did something; then call resumePython() afterwards.
+    bool suspendPython();
+    void resumePython();
+    bool isPythonCalling() const;                  // Python code waits for an answer of the app right now
     QStringList handlerNames() const;
     QString translatedSource(const QString &moduleName) const { return m_translated.value(moduleName); }
     bool waitForPython(int timeoutMs = 30000);
@@ -69,6 +76,7 @@ private:
     QrApi *m_qr;
     PythonBridge *m_python = 0;
     QHash<QString, WidgetProxy *> m_proxies;      // lower-case name
+    QHash<QString, FormProxy *> m_formProxies;    // lower-case name
     QHash<QString, QString> m_jsHandlers;         // handler key -> function name
     QHash<QString, QString> m_pyHandlers;         // handler key -> function name
     QHash<QString, QString> m_translated;         // module -> JS

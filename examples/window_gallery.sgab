@@ -1,0 +1,563 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Window Gallery",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "window_gallery.db",
+  "startForm": "Start",
+  "navigation": "sidebar",
+  "historyButtons": true,
+  "navigationColor": "#4F46E5",
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Start",
+      "title": "Start",
+      "width": 1000,
+      "height": 632,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0008",
+          "type": "AppBar",
+          "name": "barStart",
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 64,
+          "props": {
+            "title": "Window Gallery",
+            "subtitle": "Pages, windows and pop-up dialogs, from code and without code",
+            "icon": "app-window",
+            "actions": [],
+            "accent": "#4F46E5"
+          }
+        },
+        {
+          "id": "w0009",
+          "type": "Card",
+          "name": "cardCode",
+          "x": 24,
+          "y": 84,
+          "w": 460,
+          "h": 300,
+          "props": {
+            "title": "The same dialog from seven languages",
+            "subtitle": "Each button has its handler in its own module",
+            "icon": "languages",
+            "accent": "#4F46E5"
+          }
+        },
+        {
+          "id": "w0001",
+          "type": "Button",
+          "name": "btnJs",
+          "x": 44,
+          "y": 176,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from JavaScript",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module Js_Code"
+          }
+        },
+        {
+          "id": "w0002",
+          "type": "Button",
+          "name": "btnPython",
+          "x": 254,
+          "y": 176,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from Python",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module Python_Code"
+          }
+        },
+        {
+          "id": "w0003",
+          "type": "Button",
+          "name": "btnVba",
+          "x": 44,
+          "y": 224,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from VBA",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module Vba_Code"
+          }
+        },
+        {
+          "id": "w0004",
+          "type": "Button",
+          "name": "btnCs",
+          "x": 254,
+          "y": 224,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from C#",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module Cs_Code"
+          }
+        },
+        {
+          "id": "w0005",
+          "type": "Button",
+          "name": "btnJava",
+          "x": 44,
+          "y": 272,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from Java",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module Java_Code"
+          }
+        },
+        {
+          "id": "w0006",
+          "type": "Button",
+          "name": "btnCpp",
+          "x": 254,
+          "y": 272,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from C++",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module Cpp_Code"
+          }
+        },
+        {
+          "id": "w0007",
+          "type": "Button",
+          "name": "btnR",
+          "x": 44,
+          "y": 320,
+          "w": 200,
+          "h": 38,
+          "props": {
+            "text": "Open from R",
+            "variant": "secondary",
+            "accent": "#4F46E5",
+            "toolTip": "Code: module R_Code"
+          }
+        },
+        {
+          "id": "w0010",
+          "type": "Card",
+          "name": "cardNoCode",
+          "x": 508,
+          "y": 84,
+          "w": 468,
+          "h": 300,
+          "props": {
+            "title": "Without any code",
+            "subtitle": "Only the properties action and actionArg of the button",
+            "icon": "square-check",
+            "accent": "#059669"
+          }
+        },
+        {
+          "id": "w0011",
+          "type": "Button",
+          "name": "btnShowDialog",
+          "x": 528,
+          "y": 176,
+          "w": 206,
+          "h": 38,
+          "props": {
+            "text": "Pop-up dialog",
+            "variant": "secondary",
+            "accent": "#059669",
+            "action": "showForm",
+            "actionArg": "NameDialog",
+            "icon": "message-square"
+          }
+        },
+        {
+          "id": "w0012",
+          "type": "Button",
+          "name": "btnShowWindow",
+          "x": 746,
+          "y": 176,
+          "w": 206,
+          "h": 38,
+          "props": {
+            "text": "Second window",
+            "variant": "secondary",
+            "accent": "#059669",
+            "action": "showForm",
+            "actionArg": "NotesWindow",
+            "icon": "app-window"
+          }
+        },
+        {
+          "id": "w0013",
+          "type": "Button",
+          "name": "btnShowPage",
+          "x": 528,
+          "y": 224,
+          "w": 206,
+          "h": 38,
+          "props": {
+            "text": "Another page",
+            "variant": "secondary",
+            "accent": "#059669",
+            "action": "showForm",
+            "actionArg": "SecondPage",
+            "icon": "file"
+          }
+        },
+        {
+          "id": "w0014",
+          "type": "Button",
+          "name": "btnGoBack",
+          "x": 746,
+          "y": 224,
+          "w": 206,
+          "h": 38,
+          "props": {
+            "text": "Back",
+            "variant": "secondary",
+            "accent": "#059669",
+            "action": "back",
+            "icon": "arrow-left"
+          }
+        },
+        {
+          "id": "w0015",
+          "type": "Label",
+          "name": "lblNoCode",
+          "x": 528,
+          "y": 280,
+          "w": 424,
+          "h": 90,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#64748B",
+            "text": "showForm opens the form the way its opensAs property says: page, window or dialog. closeForm closes a dialog, back and forward turn the pages."
+          }
+        },
+        {
+          "id": "w0016",
+          "type": "Card",
+          "name": "cardResult",
+          "x": 24,
+          "y": 404,
+          "w": 952,
+          "h": 116,
+          "props": {
+            "title": "No answer yet",
+            "subtitle": "Open the dialog, type a name and press Enter, or press Esc",
+            "icon": "message-square",
+            "accent": "#4F46E5"
+          }
+        },
+        {
+          "id": "w0017",
+          "type": "Alert",
+          "name": "alertHow",
+          "x": 24,
+          "y": 540,
+          "w": 952,
+          "h": 72,
+          "props": {
+            "title": "How it works",
+            "variant": "info",
+            "text": "app.openDialog(name, data) opens a dialog, waits, and returns what its button gave: \"ok\", or nothing after Cancel, Esc and the X."
+          }
+        }
+      ],
+      "icon": "house"
+    },
+    {
+      "name": "SecondPage",
+      "title": "Second page",
+      "width": 1000,
+      "height": 632,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0018",
+          "type": "AppBar",
+          "name": "barSecond",
+          "x": 0,
+          "y": 0,
+          "w": 1000,
+          "h": 64,
+          "props": {
+            "title": "Second page",
+            "subtitle": "A page replaces the one before it, like on a website",
+            "icon": "file",
+            "actions": [],
+            "accent": "#4F46E5"
+          }
+        },
+        {
+          "id": "w0019",
+          "type": "Label",
+          "name": "lblVisits",
+          "x": 24,
+          "y": 90,
+          "w": 952,
+          "h": 40,
+          "props": {
+            "text": "",
+            "fontSize": 14,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0020",
+          "type": "Button",
+          "name": "btnBackHere",
+          "x": 24,
+          "y": 150,
+          "w": 200,
+          "h": 40,
+          "props": {
+            "text": "Back",
+            "variant": "primary",
+            "accent": "#4F46E5",
+            "action": "back",
+            "icon": "arrow-left"
+          }
+        }
+      ],
+      "icon": "file"
+    },
+    {
+      "name": "NameDialog",
+      "title": "Who is there?",
+      "width": 400,
+      "height": 200,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0021",
+          "type": "Label",
+          "name": "lblAsk",
+          "x": 24,
+          "y": 20,
+          "w": 352,
+          "h": 24,
+          "props": {
+            "text": "What is your name?",
+            "textColor": "#0F172A",
+            "bold": true
+          }
+        },
+        {
+          "id": "w0022",
+          "type": "LineEdit",
+          "name": "txtName",
+          "x": 24,
+          "y": 52,
+          "w": 352,
+          "h": 34,
+          "props": {
+            "placeholder": "Your name"
+          }
+        },
+        {
+          "id": "w0023",
+          "type": "Label",
+          "name": "lblProblem",
+          "x": 24,
+          "y": 92,
+          "w": 352,
+          "h": 24,
+          "props": {
+            "text": "",
+            "textColor": "#DC2626"
+          }
+        },
+        {
+          "id": "w0024",
+          "type": "Button",
+          "name": "btnMore",
+          "x": 24,
+          "y": 144,
+          "w": 100,
+          "h": 36,
+          "props": {
+            "text": "Help",
+            "variant": "text",
+            "accent": "#4F46E5",
+            "action": "showForm",
+            "actionArg": "HelpDialog"
+          }
+        },
+        {
+          "id": "w0025",
+          "type": "Button",
+          "name": "btnNameDialogOK",
+          "x": 124,
+          "y": 144,
+          "w": 130,
+          "h": 36,
+          "props": {
+            "text": "OK",
+            "variant": "primary",
+            "icon": "check",
+            "accent": "#4F46E5",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "Button",
+          "name": "btnNameDialogCancel",
+          "x": 266,
+          "y": 144,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Cancel",
+            "variant": "outline",
+            "accent": "#4F46E5",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnNameDialogOK",
+      "cancelButton": "btnNameDialogCancel"
+    },
+    {
+      "name": "HelpDialog",
+      "title": "Help",
+      "width": 340,
+      "height": 152,
+      "background": "#FFFFFF",
+      "widgets": [
+        {
+          "id": "w0027",
+          "type": "Label",
+          "name": "lblHelp",
+          "x": 24,
+          "y": 20,
+          "w": 292,
+          "h": 70,
+          "props": {
+            "wordWrap": true,
+            "textColor": "#0F172A",
+            "text": "A dialog may open another dialog on top of it. Close this one first."
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "Button",
+          "name": "btnHelpOK",
+          "x": 206,
+          "y": 100,
+          "w": 110,
+          "h": 36,
+          "props": {
+            "text": "Understood",
+            "variant": "primary",
+            "accent": "#4F46E5",
+            "action": "closeForm",
+            "actionArg": "ok"
+          }
+        }
+      ],
+      "opensAs": "dialog",
+      "resizable": false,
+      "acceptButton": "btnHelpOK"
+    },
+    {
+      "name": "NotesWindow",
+      "title": "Notes",
+      "width": 420,
+      "height": 308,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0029",
+          "type": "TextEdit",
+          "name": "memoNotes",
+          "x": 12,
+          "y": 12,
+          "w": 396,
+          "h": 240,
+          "props": {
+            "text": "This window stays open while you work in the main window.\n\nType something and close it: it asks first, because its closing event calls app.keepOpen()."
+          }
+        },
+        {
+          "id": "w0030",
+          "type": "Button",
+          "name": "btnNotesClose",
+          "x": 298,
+          "y": 262,
+          "w": 110,
+          "h": 34,
+          "props": {
+            "text": "Close",
+            "variant": "outline",
+            "accent": "#4F46E5",
+            "action": "closeForm",
+            "actionArg": ""
+          }
+        }
+      ],
+      "opensAs": "window",
+      "icon": "notebook-pen",
+      "inMenu": "yes"
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Js_Code",
+      "language": "javascript",
+      "code": "// The dialog itself: its events, once for all languages\nfunction NameDialog_opened(name) { txtName.text = name || \"\"; lblProblem.text = \"\"; }\nfunction btnNameDialogOK_clicked() {\n    if (txtName.text.trim()) return;\n    lblProblem.text = \"Please type a name.\";\n    app.keepOpen();\n}\nfunction NameDialog_closed(result) { if (result !== \"ok\") answer(\"Cancelled\", \"The dialog returned nothing\"); else answer(\"Hello \" + txtName.text, \"The dialog returned \\\"ok\\\"\"); }\nfunction answer(title, text) { cardResult.title = title; cardResult.set(\"subtitle\", text); }\n\n// The window: ask before it closes, when something was typed\nvar notesBefore = \"\";\nfunction NotesWindow_opened() { notesBefore = memoNotes.text; }\nfunction NotesWindow_closing() {\n    if (memoNotes.text != notesBefore && !app.confirm(\"Close the notes? They are not saved in this example.\")) app.keepOpen();\n}\n\n// The page\nvar visits = 0;\nfunction SecondPage_opened() { visits++; lblVisits.text = \"You have opened this page \" + visits + (visits == 1 ? \" time.\" : \" times.\") + \" Use Back, or Alt+Left.\"; }\n\n// Open the dialog from JavaScript\nfunction btnJs_clicked() {\n    if (app.openDialog(\"NameDialog\", \"Jo from JavaScript\") === \"ok\") answer(\"Hello \" + txtName.text, \"Opened from JavaScript\");\n}\n"
+    },
+    {
+      "name": "Python_Code",
+      "language": "python",
+      "code": "# Open the dialog from Python\ndef btnPython_clicked():\n    if app.openDialog(\"NameDialog\", \"Jo from Python\") == \"ok\":\n        cardResult.title = \"Hello \" + txtName.text\n        cardResult.set(\"subtitle\", \"Opened from Python\")\n"
+    },
+    {
+      "name": "Vba_Code",
+      "language": "vba",
+      "code": "' Open the dialog from VBA\nSub btnVba_Click()\n    If app.OpenDialog(\"NameDialog\", \"Jo from VBA\") = \"ok\" Then\n        cardResult.Title = \"Hello \" & txtName.Text\n        cardResult.Set \"subtitle\", \"Opened from VBA\"\n    End If\nEnd Sub\n"
+    },
+    {
+      "name": "Cs_Code",
+      "language": "csharp",
+      "code": "// Open the dialog from C#\nvoid btnCs_Click()\n{\n    if (app.OpenDialog(\"NameDialog\", \"Jo from C#\") == \"ok\")\n    {\n        cardResult.Title = \"Hello \" + txtName.Text;\n        cardResult.Set(\"subtitle\", \"Opened from C#\");\n    }\n}\n"
+    },
+    {
+      "name": "Java_Code",
+      "language": "java",
+      "code": "// Open the dialog from Java\nvoid btnJava_clicked() {\n    if (\"ok\".equals(app.openDialog(\"NameDialog\", \"Jo from Java\"))) {\n        cardResult.setTitle(\"Hello \" + txtName.getText());\n        cardResult.set(\"subtitle\", \"Opened from Java\");\n    }\n}\n"
+    },
+    {
+      "name": "Cpp_Code",
+      "language": "cpp",
+      "code": "// Open the dialog from C++\nvoid btnCpp_clicked() {\n    if (app.openDialog(\"NameDialog\", \"Jo from C++\") == \"ok\") {\n        cardResult.title = \"Hello \" + txtName.text;\n        cardResult.set(\"subtitle\", \"Opened from C++\");\n    }\n}\n"
+    },
+    {
+      "name": "R_Code",
+      "language": "r",
+      "code": "# Open the dialog from R\nbtnR_clicked <- function() {\n    if (identical(app$openDialog(\"NameDialog\", \"Jo from R\"), \"ok\")) {\n        cardResult$title <- paste(\"Hello\", txtName$text)\n        cardResult$set(\"subtitle\", \"Opened from R\")\n    }\n}\n"
+    }
+  ]
+}

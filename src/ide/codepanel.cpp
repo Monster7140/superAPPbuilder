@@ -444,7 +444,10 @@ void CodePanel::buildHandlerMenu()
     foreach (const FormModel &f, m_project->forms) {
         QMenu *fm = menu->addMenu(f.name);
         QString fname = f.name;
-        connect(fm->addAction(fname + QStringLiteral("_load")), &QAction::triggered, this, [this, fname]() { insertHandler(fname, QStringLiteral("load")); });
+        QStringList formEvents = QStringList() << QStringLiteral("load") << QStringLiteral("opened");
+        if (!f.isPage()) formEvents << QStringLiteral("closing") << QStringLiteral("closed");
+        foreach (const QString &ev, formEvents)
+            connect(fm->addAction(fname + '_' + ev), &QAction::triggered, this, [this, fname, ev]() { insertHandler(fname, ev); });
         foreach (const WidgetItem &w, f.widgets) {
             const WidgetType *t = WidgetRegistry::instance().type(w.type);
             if (!t || t->events.isEmpty()) continue;

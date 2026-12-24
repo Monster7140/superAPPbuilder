@@ -27,6 +27,7 @@ QString objectDoc(const QString &object);
 // an empty object). Names follow the language's naming style.
 QList<Member> members(const QString &object, const QString &language);
 QList<Member> widgetMembers(const QString &widgetType, const QString &language);
+QList<Member> formMembers(const QString &language);        // CustomerDialog.show(), .close(result) ...
 // Global helper functions of the language (print, MsgBox, Worksheets, ...).
 QList<Member> globals(const QString &language);
 // Finds one member (case-insensitive); returns false if unknown.

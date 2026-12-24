@@ -21,6 +21,8 @@ class QTabBar;
 class QMenu;
 class QAction;
 class QTimer;
+class FormWindow;
+class NavBar;
 
 // Runs a user-built app: opens its database, creates the real widgets of every form, wires
 // data binding and script events, and offers the services used by scripts (dialogs, Excel
@@ -44,7 +46,34 @@ public:
     QWidget *form(const QString &name) const;
     QStringList formNames() const;
     QString currentForm() const { return m_currentForm; }
-    void showForm(const QString &name);
+    // Turns to a page, or opens a window / dialog. The form's opened(data) event runs each time.
+    void showForm(const QString &name, const QVariant &data = QVariant());
+    // The pages seen so far, like the history of a web browser. steps: -1 = back, 1 = forward
+    bool go(int steps);
+    bool canGo(int steps) const { return historyIndex(steps) >= 0; }
+    QString historyTitle(int steps) const;         // title of the page go(steps) would show
+
+    // ---- Several windows (FormModel::opensAs). A page belongs to the main window. A "window" form opens in
+    // a window of its own that stays open next to the others; a "dialog" form pops up and blocks the
+    // rest of the app until it is closed. Events of such a form: opened(data), closing(), closed(result).
+    bool isPage(const QString &name) const { return m_project.isPage(name); }
+    // Opens the form as a dialog and waits. Returns what closeForm() was given, or an invalid
+    // value when the person closed it with Esc, the X or a Cancel button. Headless: the next queued answer.
+    QVariant openDialog(const QString &name, const QVariant &data = QVariant());
+    // Opens the form next to the other windows, or brings it to the front; does not wait.
+    bool openWindow(const QString &name, const QVariant &data = QVariant());
+    // Closes a window or dialog; without a name the one whose code is running (else the top dialog).
+    bool closeForm(const QVariant &result = QVariant(), const QString &name = QString());
+    void keepOpen() { m_keepOpen = true; }       // in a closing handler (or the click of a closeForm button): do not close
+    bool isFormOpen(const QString &name) const;
+    QStringList openForms() const;               // names of the open windows and dialogs, in the order they were opened
+    bool setFormTitle(const QString &name, const QString &title);
+    QString formTitle(const QString &name) const;
+    // Closes every window and dialog. ask = run the closing handlers; false when one of them wants to stay.
+    bool closeWindows(bool ask = false);
+    QWidget *formWindow(const QString &name) const;                // the window of an open window or dialog
+    // Code or a dialog of the app is running: stop() must wait (quit() does that).
+    bool isBusy() const;
     // Fits a form into a window larger than it was designed: columns widen, tables, charts and lists also
     // get taller; forms without any of those (a sign-in box...) are centred. Scripts keep seeing the designed
     // positions and sizes.
@@ -66,7 +95,7 @@ public:
     bool isHeadless() const { return m_headless; }
     void queueAnswer(const QVariant &answer) { m_answers.enqueue(answer); }
     void setDialogParent(QWidget *w) { m_dialogParent = w; }
-    QWidget *dialogParent() const { return m_dialogParent.data(); }
+    QWidget *dialogParent() const;        // the top dialog, the window in use, or the main window
 
     void print(const QString &text);
     void reportError(const QString &text);
@@ -130,6 +159,8 @@ signals:
     void statusMessage(const QString &text);
     void formChanged(const QString &name);
     void quitRequested();
+    void historyChanged();
+    void pageTitleChanged(const QString &form);
     void reportShown(const QString &html);
 
 private:
@@ -143,6 +174,14 @@ private:
     bool enter(const Auth::LoginResult &r, QString *error);
     void updateSecurityWidgets();
     QString homeForm() const;
+    friend class FormWindow;
+    FormWindow *windowOf(const QString &name) const;               // made when the form is opened for the first time
+    FormWindow *prepareWindow(const QString &name, const char *what);
+    void askToClose(FormWindow *w);                                // Esc, the X, a Cancel button
+    void finishWindow(FormWindow *w, const QVariant &result);
+    QString formOfWidget(const QString &widget) const;
+    void tryQuit();
+    void closeByButton(QWidget *button, const QString &name);
 
     Project m_project;
     Database *m_db;
@@ -164,6 +203,17 @@ private:
     QString m_loginForm;
     FaceAsker m_faceAsker;
     bool m_askingKey = false;
+    QHash<QString, QPointer<FormWindow> > m_windows;   // lower-case form name -> its window
+    QStringList m_openForms;                           // open windows and dialogs, the newest last
+    QStringList m_eventForms;                          // forms whose handlers are running, the newest last
+    QString m_lastEventForm;
+    bool m_keepOpen = false;
+    struct Visit { QString form; QVariant data; };
+    QList<Visit> m_history;
+    int m_historyAt = -1;
+    int historyIndex(int steps) const;
+    bool m_quitting = false;
+    int m_busy = 0;                                    // handlers and dialogs that are running
 };
 
 // Main window of a running user app (IDE preview and exported executable).
@@ -192,6 +242,9 @@ protected:
 
 private:
     void rebuildTabs();
+    NavBar *m_nav = 0;                   // sidebar, menu bar, or only Back and Forward
+    void updateHistory();
+    QStringList m_pages;                 // form of each page of m_stack
     AppRuntime *m_runtime;
     QStringList m_tabForms;              // form of each tab
     QList<QAction *> m_dataActions;      // need a signed-in user when the app requires sign-in
@@ -206,4 +259,7 @@ private:
 public:
     // The AI assistant panel (created on first use); 0 when the app does not offer it.
     AiPanel *aiPanel(bool create = false);
+    NavBar *navigation() const { return m_nav; }
+    // A picture of the main window with the app's open windows and dialogs in front of it (screenshots, checks).
+    QImage picture();
 };

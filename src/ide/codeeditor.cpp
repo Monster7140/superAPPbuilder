@@ -977,6 +977,8 @@ void CodeEditor::fillCompletions(const Context &ctx, bool snippetsOnly)
             list = ApiCatalog::widgetMembers(ctx.widgetType, m_lang);
             const WidgetType *t = WidgetRegistry::instance().type(ctx.widgetType);
             owner = ctx.object + QStringLiteral(" (") + (t ? t->displayName : ctx.widgetType) + ')';
+        } else if (m_forms.contains(ctx.object, Qt::CaseInsensitive)) {
+            list = ApiCatalog::formMembers(m_lang);
         } else {
             // Console.WriteLine, Debug.Print, System.out.println ...
             foreach (const ApiCatalog::Member &g, ApiCatalog::globals(m_lang)) {
@@ -1010,7 +1012,9 @@ void CodeEditor::fillCompletions(const Context &ctx, bool snippetsOnly)
         foreach (const ApiCatalog::Member &g, ApiCatalog::globals(m_lang))
             add(g.name, ApiCatalog::Function, g.signature.mid(g.name.size()), memberDoc(QStringLiteral("returns"), g), g.name, g.signature);
         foreach (const QString &k, Snippets::keywords(m_lang)) add(k, ApiCatalog::Keyword, QStringLiteral("keyword"), QString(), k, QString());
-        foreach (const QString &f, m_forms) add(f, ApiCatalog::Form, QStringLiteral("form"), QString(), f, QString());
+        foreach (const QString &f, m_forms)
+            add(f, ApiCatalog::Form, QStringLiteral("form"),
+                QStringLiteral("<b>%1</b><p style='margin:6px 0 0 0'>A form of the app. %1.show() turns to the page or opens the window or dialog.</p>").arg(esc(f)), f, QString());
         foreach (const QString &t, m_tables) add(t, ApiCatalog::Table, QStringLiteral("table"), QStringLiteral("Database table <b>%1</b>").arg(esc(t)), t, QString());
         QSet<QString> labels;
         foreach (const Item &it, items) labels.insert(it.label);
@@ -1212,6 +1216,7 @@ void CodeEditor::updateParameterHint()
         if (object.isEmpty()) ok = ApiCatalog::find(QString(), member, m_lang, &m);
         else if (ApiCatalog::objects().contains(object.toLower())) ok = ApiCatalog::find(object, member, m_lang, &m);
         else if (!widgetTypeOf(object).isEmpty()) ok = ApiCatalog::find(QStringLiteral("widget"), member, m_lang, &m, widgetTypeOf(object));
+        else if (m_forms.contains(object, Qt::CaseInsensitive)) ok = ApiCatalog::find(QStringLiteral("form"), member, m_lang, &m);
         else ok = ApiCatalog::find(QString(), object + '.' + member, m_lang, &m);
     }
     if (!ok || !m.signature.contains('(')) { m_paramHint->hide(); return; }

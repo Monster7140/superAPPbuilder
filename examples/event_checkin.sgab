@@ -6,7 +6,9 @@
   "author": "Super GUI App Builder",
   "database": "event_checkin.db",
   "startForm": "CheckIn",
-  "showFormTabs": true,
+  "navigation": "tabs",
+  "historyButtons": false,
+  "navigationColor": "",
   "showConsole": false,
   "aiAssistant": true,
   "forms": [
@@ -29,7 +31,9 @@
             "title": "Event Check-in",
             "subtitle": "Scan a ticket or a name badge to let a guest in",
             "icon": "ticket",
-            "actions": [],
+            "actions": [
+              "Welcome screen|monitor"
+            ],
             "accent": "#6D28D9"
           }
         },
@@ -388,7 +392,7 @@
       "background": "#F4F6FA",
       "widgets": [
         {
-          "id": "w0025",
+          "id": "w0029",
           "type": "AppBar",
           "name": "barMaker",
           "x": 0,
@@ -404,7 +408,7 @@
           }
         },
         {
-          "id": "w0026",
+          "id": "w0030",
           "type": "Card",
           "name": "cardMaker",
           "x": 24,
@@ -419,7 +423,7 @@
           }
         },
         {
-          "id": "w0027",
+          "id": "w0031",
           "type": "TextEdit",
           "name": "memoText",
           "x": 44,
@@ -431,7 +435,7 @@
           }
         },
         {
-          "id": "w0028",
+          "id": "w0032",
           "type": "Label",
           "name": "lblcboMode",
           "x": 44,
@@ -444,7 +448,7 @@
           }
         },
         {
-          "id": "w0029",
+          "id": "w0033",
           "type": "ComboBox",
           "name": "cboMode",
           "x": 164,
@@ -460,7 +464,7 @@
           }
         },
         {
-          "id": "w0030",
+          "id": "w0034",
           "type": "Label",
           "name": "lblcboShape",
           "x": 44,
@@ -473,7 +477,7 @@
           }
         },
         {
-          "id": "w0031",
+          "id": "w0035",
           "type": "ComboBox",
           "name": "cboShape",
           "x": 164,
@@ -489,7 +493,7 @@
           }
         },
         {
-          "id": "w0032",
+          "id": "w0036",
           "type": "Label",
           "name": "lblclrCode",
           "x": 44,
@@ -502,7 +506,7 @@
           }
         },
         {
-          "id": "w0033",
+          "id": "w0037",
           "type": "ColorPicker",
           "name": "clrCode",
           "x": 164,
@@ -514,7 +518,7 @@
           }
         },
         {
-          "id": "w0034",
+          "id": "w0038",
           "type": "Label",
           "name": "lblclrFade",
           "x": 44,
@@ -527,7 +531,7 @@
           }
         },
         {
-          "id": "w0035",
+          "id": "w0039",
           "type": "ColorPicker",
           "name": "clrFade",
           "x": 164,
@@ -539,7 +543,7 @@
           }
         },
         {
-          "id": "w0036",
+          "id": "w0040",
           "type": "Label",
           "name": "lblclrEyes",
           "x": 44,
@@ -552,7 +556,7 @@
           }
         },
         {
-          "id": "w0037",
+          "id": "w0041",
           "type": "ColorPicker",
           "name": "clrEyes",
           "x": 164,
@@ -564,7 +568,7 @@
           }
         },
         {
-          "id": "w0038",
+          "id": "w0042",
           "type": "Label",
           "name": "lblclrBack",
           "x": 44,
@@ -577,7 +581,7 @@
           }
         },
         {
-          "id": "w0039",
+          "id": "w0043",
           "type": "ColorPicker",
           "name": "clrBack",
           "x": 164,
@@ -589,7 +593,7 @@
           }
         },
         {
-          "id": "w0040",
+          "id": "w0044",
           "type": "Label",
           "name": "lblfileLogo",
           "x": 44,
@@ -602,7 +606,7 @@
           }
         },
         {
-          "id": "w0041",
+          "id": "w0045",
           "type": "FilePicker",
           "name": "fileLogo",
           "x": 164,
@@ -615,7 +619,7 @@
           }
         },
         {
-          "id": "w0042",
+          "id": "w0046",
           "type": "Button",
           "name": "btnSaveCode",
           "x": 44,
@@ -631,7 +635,7 @@
           }
         },
         {
-          "id": "w0043",
+          "id": "w0047",
           "type": "QrCode",
           "name": "qrPreview",
           "x": 504,
@@ -643,7 +647,7 @@
           }
         },
         {
-          "id": "w0044",
+          "id": "w0048",
           "type": "Alert",
           "name": "alertPreview",
           "x": 504,
@@ -657,7 +661,7 @@
           }
         },
         {
-          "id": "w0045",
+          "id": "w0049",
           "type": "Button",
           "name": "btnReadBack",
           "x": 504,
@@ -672,7 +676,7 @@
           }
         },
         {
-          "id": "w0046",
+          "id": "w0050",
           "type": "Label",
           "name": "lblReadBack",
           "x": 720,
@@ -686,13 +690,83 @@
           }
         }
       ]
+    },
+    {
+      "name": "WelcomeScreen",
+      "title": "Welcome",
+      "width": 800,
+      "height": 450,
+      "background": "#4C1D95",
+      "widgets": [
+        {
+          "id": "w0025",
+          "type": "Avatar",
+          "name": "avWelcome",
+          "x": 330,
+          "y": 60,
+          "w": 140,
+          "h": 140,
+          "props": {
+            "text": "Welcome",
+            "accent": "#A78BFA"
+          }
+        },
+        {
+          "id": "w0026",
+          "type": "Label",
+          "name": "lblWelcome",
+          "x": 40,
+          "y": 224,
+          "w": 720,
+          "h": 64,
+          "props": {
+            "text": "Welcome!",
+            "fontSize": 34,
+            "bold": true,
+            "alignment": "center",
+            "textColor": "#FFFFFF"
+          }
+        },
+        {
+          "id": "w0027",
+          "type": "Label",
+          "name": "lblSeat",
+          "x": 40,
+          "y": 296,
+          "w": 720,
+          "h": 40,
+          "props": {
+            "text": "Please hold your ticket in front of the camera",
+            "fontSize": 16,
+            "alignment": "center",
+            "textColor": "#DDD6FE"
+          }
+        },
+        {
+          "id": "w0028",
+          "type": "Label",
+          "name": "lblSessions",
+          "x": 40,
+          "y": 344,
+          "w": 720,
+          "h": 60,
+          "props": {
+            "text": "",
+            "fontSize": 12,
+            "alignment": "center",
+            "wordWrap": true,
+            "textColor": "#C4B5FD"
+          }
+        }
+      ],
+      "opensAs": "window"
     }
   ],
   "scripts": [
     {
       "name": "Main",
       "language": "javascript",
-      "code": "// Event Check-in: scanning, tickets and badges. The Code maker form is in the C# module Maker.\nvar tries = 0;\n\nfunction app_start() {\n    showBadge();\n    cboMode.value = \"Color\";\n}\n\n// ---------------------------------------------------------------- the check-in desk\n// A ticket holds only its code; a three-layer badge holds everything about the guest.\nfunction scanTicket_scanned(text) { checkIn(text); }\nfunction scanTicket_failed(message) { show(\"Nothing scanned\", message, \"warning\"); }\n\nfunction btnCheckIn_clicked() {\n    if (txtCode.text.trim() != \"\") checkIn(txtCode.text.trim());\n    txtCode.text = \"\";\n}\nfunction txtCode_entered() { btnCheckIn_clicked(); }\n\nfunction checkIn(text) {\n    var code = text;\n    if (text.charAt(0) == \"{\") {\n        try { code = JSON.parse(text).ticket; } catch (e) { code = \"\"; }\n    }\n    var found = db.query(\"SELECT * FROM Guests WHERE Ticket = ?\", [code]);\n    if (!found.length) { show(\"Not a ticket of this event\", text.substring(0, 80), \"danger\"); return; }\n    var g = found[0];\n    if (g.Arrived) { show(g.Name + \" is already here\", \"Checked in at \" + g.Arrived + \". Is this ticket used twice?\", \"warning\"); return; }\n    var now = new Date();\n    db.exec(\"UPDATE Guests SET Arrived = ? WHERE Ticket = ?\", [(\"0\" + now.getHours()).slice(-2) + \":\" + (\"0\" + now.getMinutes()).slice(-2), code]);\n    show(\"Welcome, \" + g.Name, g.Type + \", \" + g.Company + \". \" + g.Seat + \". Sessions: \" + g.Sessions, \"success\");\n}\n\nfunction show(title, text, variant) {\n    alertGuest.title = title;\n    alertGuest.text = text;\n    alertGuest.variant = variant;\n}\n\n// Makes a picture of the next guest's code, first a ticket, then a badge, and scans it like a camera picture\nfunction btnTry_clicked() {\n    var next = db.query(\"SELECT * FROM Guests WHERE Arrived IS NULL ORDER BY _id LIMIT 1\");\n    if (!next.length) { show(\"Everybody is here\", \"All guests are checked in.\", \"info\"); return; }\n    var kinds = [[next[0].Ticket, \"blackWhite\"], [badgeText(next[0]), \"layers\"], [next[0].Ticket, ticketColors(next[0].Type)]];\n    var k = kinds[tries++ % 3], path = app.tempDir() + \"/event_checkin_sample.png\";\n    if (qr.save(k[0], path, k[1])) scanTicket.load(path);\n}\n\n// ---------------------------------------------------------------- tickets and badges\nfunction gridGuests_selected(row) { showBadge(); }\nfunction gridGuests_edited() { showBadge(); }\n\nfunction badgeText(g) {\n    return JSON.stringify({ ticket: g.Ticket, name: g.Name, company: g.Company, type: g.Type, seat: g.Seat, sessions: g.Sessions });\n}\n\nfunction showBadge() {\n    var g = db.current(\"Guests\");\n    if (!g || !g.Ticket) { qrBadge.text = \"\"; lblBadge.text = \"\"; return; }\n    var text = badgeText(g);\n    qrBadge.text = text;\n    lblBadge.text = \"Holds the whole guest: name, company, seat and sessions, \" + text.length + \" characters. The check-in desk reads it without looking anything up. Phones cannot read this kind.\";\n    paintTicket(g.Type);\n}\n\n// Every ticket type has its own colors\nfunction ticketColors(type) {\n    if (type == \"VIP\") return { colorMode: \"color\", codeColor: \"#92400E\", codeColor2: \"#B45309\", eyeColor: \"#0F172A\", backColor: \"#FFFBEB\", shape: \"rounded\" };\n    if (type == \"Speaker\") return { colorMode: \"color\", codeColor: \"#0F766E\", codeColor2: \"#1D4ED8\", eyeColor: \"#0F172A\", backColor: \"#FFFFFF\", shape: \"dots\" };\n    return { colorMode: \"color\", codeColor: \"#6D28D9\", codeColor2: \"#BE185D\", eyeColor: \"#4C1D95\", backColor: \"#FFFFFF\", shape: \"rounded\" };\n}\n\nfunction tabLook_changed(look) { showBadge(); }\n\nfunction paintTicket(type) {\n    var style = tabLook.value == \"Color\" ? ticketColors(type) : { colorMode: \"blackWhite\", shape: \"square\" };\n    for (var name in style) if (qrTicket.get(name) != style[name]) qrTicket.set(name, style[name]);\n}\n\nfunction btnSaveTicket_clicked() { saveCode(qrTicket, \"ticket\"); }\nfunction btnSaveBadge_clicked() { saveCode(qrBadge, \"badge\"); }\n\nfunction saveCode(code, kind) {\n    var g = db.current(\"Guests\");\n    var path = app.saveFile(\"PNG picture (*.png);;PDF (*.pdf)\", kind + \" \" + g.Name + \".png\");\n    if (path && code.save(path)) app.setStatus(\"Saved \" + path);\n}\n\nfunction barTickets_action() {\n    var path = app.saveFile(\"PNG pictures (*.png)\", \"ticket.png\");\n    if (!path) return;\n    var guests = db.query(\"SELECT * FROM Guests ORDER BY _id\"), base = path.replace(/\\.png$/i, \"\");\n    for (var i = 0; i < guests.length; i++)\n        qr.save(guests[i].Ticket, base + \" \" + guests[i].Ticket + \".png\", tabLook.value == \"Color\" ? ticketColors(guests[i].Type) : \"blackWhite\");\n    app.message(guests.length + \" tickets saved as \" + base + \" ...\");\n}\n\nfunction btnFindQr_clicked() {\n    var text = qr.scan(\"Find a guest\");\n    if (!text) return;\n    if (text.charAt(0) == \"{\") text = JSON.parse(text).ticket;\n    if (gridGuests.find(text)) showBadge(); else app.message(\"No guest has the ticket \" + text);\n}\n"
+      "code": "// Event Check-in: scanning, tickets and badges. The Code maker form is in the C# module Maker.\nvar tries = 0;\n\nfunction app_start() {\n    showBadge();\n    cboMode.value = \"Color\";\n}\n\n// ---------------------------------------------------------------- the check-in desk\n// A ticket holds only its code; a three-layer badge holds everything about the guest.\nfunction scanTicket_scanned(text) { checkIn(text); }\nfunction scanTicket_failed(message) { show(\"Nothing scanned\", message, \"warning\"); }\n\nfunction btnCheckIn_clicked() {\n    if (txtCode.text.trim() != \"\") checkIn(txtCode.text.trim());\n    txtCode.text = \"\";\n}\nfunction txtCode_entered() { btnCheckIn_clicked(); }\n\nfunction checkIn(text) {\n    var code = text;\n    if (text.charAt(0) == \"{\") {\n        try { code = JSON.parse(text).ticket; } catch (e) { code = \"\"; }\n    }\n    var found = db.query(\"SELECT * FROM Guests WHERE Ticket = ?\", [code]);\n    if (!found.length) { show(\"Not a ticket of this event\", text.substring(0, 80), \"danger\"); return; }\n    var g = found[0];\n    if (g.Arrived) { show(g.Name + \" is already here\", \"Checked in at \" + g.Arrived + \". Is this ticket used twice?\", \"warning\"); return; }\n    var now = new Date();\n    db.exec(\"UPDATE Guests SET Arrived = ? WHERE Ticket = ?\", [(\"0\" + now.getHours()).slice(-2) + \":\" + (\"0\" + now.getMinutes()).slice(-2), code]);\n    show(\"Welcome, \" + g.Name, g.Type + \", \" + g.Company + \". \" + g.Seat + \". Sessions: \" + g.Sessions, \"success\");\n    greet(g);\n}\n\n// The second screen: works whether its window is open or not\nfunction barDesk_action() { app.openWindow(\"WelcomeScreen\"); }\nfunction greet(g) {\n    avWelcome.text = g.Name;\n    lblWelcome.text = \"Welcome, \" + g.Name.split(\" \")[0] + \"!\";\n    lblSeat.text = g.Seat + (g.Type == \"Standard\" ? \"\" : \", \" + g.Type);\n    lblSessions.text = \"Your sessions: \" + g.Sessions;\n}\n\nfunction show(title, text, variant) {\n    alertGuest.title = title;\n    alertGuest.text = text;\n    alertGuest.variant = variant;\n}\n\n// Makes a picture of the next guest's code, first a ticket, then a badge, and scans it like a camera picture\nfunction btnTry_clicked() {\n    var next = db.query(\"SELECT * FROM Guests WHERE Arrived IS NULL ORDER BY _id LIMIT 1\");\n    if (!next.length) { show(\"Everybody is here\", \"All guests are checked in.\", \"info\"); return; }\n    var kinds = [[next[0].Ticket, \"blackWhite\"], [badgeText(next[0]), \"layers\"], [next[0].Ticket, ticketColors(next[0].Type)]];\n    var k = kinds[tries++ % 3], path = app.tempDir() + \"/event_checkin_sample.png\";\n    if (qr.save(k[0], path, k[1])) scanTicket.load(path);\n}\n\n// ---------------------------------------------------------------- tickets and badges\nfunction gridGuests_selected(row) { showBadge(); }\nfunction gridGuests_edited() { showBadge(); }\n\nfunction badgeText(g) {\n    return JSON.stringify({ ticket: g.Ticket, name: g.Name, company: g.Company, type: g.Type, seat: g.Seat, sessions: g.Sessions });\n}\n\nfunction showBadge() {\n    var g = db.current(\"Guests\");\n    if (!g || !g.Ticket) { qrBadge.text = \"\"; lblBadge.text = \"\"; return; }\n    var text = badgeText(g);\n    qrBadge.text = text;\n    lblBadge.text = \"Holds the whole guest: name, company, seat and sessions, \" + text.length + \" characters. The check-in desk reads it without looking anything up. Phones cannot read this kind.\";\n    paintTicket(g.Type);\n}\n\n// Every ticket type has its own colors\nfunction ticketColors(type) {\n    if (type == \"VIP\") return { colorMode: \"color\", codeColor: \"#92400E\", codeColor2: \"#B45309\", eyeColor: \"#0F172A\", backColor: \"#FFFBEB\", shape: \"rounded\" };\n    if (type == \"Speaker\") return { colorMode: \"color\", codeColor: \"#0F766E\", codeColor2: \"#1D4ED8\", eyeColor: \"#0F172A\", backColor: \"#FFFFFF\", shape: \"dots\" };\n    return { colorMode: \"color\", codeColor: \"#6D28D9\", codeColor2: \"#BE185D\", eyeColor: \"#4C1D95\", backColor: \"#FFFFFF\", shape: \"rounded\" };\n}\n\nfunction tabLook_changed(look) { showBadge(); }\n\nfunction paintTicket(type) {\n    var style = tabLook.value == \"Color\" ? ticketColors(type) : { colorMode: \"blackWhite\", shape: \"square\" };\n    for (var name in style) if (qrTicket.get(name) != style[name]) qrTicket.set(name, style[name]);\n}\n\nfunction btnSaveTicket_clicked() { saveCode(qrTicket, \"ticket\"); }\nfunction btnSaveBadge_clicked() { saveCode(qrBadge, \"badge\"); }\n\nfunction saveCode(code, kind) {\n    var g = db.current(\"Guests\");\n    var path = app.saveFile(\"PNG picture (*.png);;PDF (*.pdf)\", kind + \" \" + g.Name + \".png\");\n    if (path && code.save(path)) app.setStatus(\"Saved \" + path);\n}\n\nfunction barTickets_action() {\n    var path = app.saveFile(\"PNG pictures (*.png)\", \"ticket.png\");\n    if (!path) return;\n    var guests = db.query(\"SELECT * FROM Guests ORDER BY _id\"), base = path.replace(/\\.png$/i, \"\");\n    for (var i = 0; i < guests.length; i++)\n        qr.save(guests[i].Ticket, base + \" \" + guests[i].Ticket + \".png\", tabLook.value == \"Color\" ? ticketColors(guests[i].Type) : \"blackWhite\");\n    app.message(guests.length + \" tickets saved as \" + base + \" ...\");\n}\n\nfunction btnFindQr_clicked() {\n    var text = qr.scan(\"Find a guest\");\n    if (!text) return;\n    if (text.charAt(0) == \"{\") text = JSON.parse(text).ticket;\n    if (gridGuests.find(text)) showBadge(); else app.message(\"No guest has the ticket \" + text);\n}\n"
     },
     {
       "name": "Maker",

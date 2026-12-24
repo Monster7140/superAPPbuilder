@@ -2,6 +2,7 @@
 #include "runtime.h"
 #include "compat.h"
 #include "aipanel.h"
+#include "navbar.h"
 #include "extrawidgets.h"
 #include "datagrid.h"
 #include "tablemanager.h"
@@ -36,6 +37,9 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QDialog>
+#include <QDesktopWidget>
+#include <QKeyEvent>
+#include <QPainter>
 #include <QComboBox>
 #include <QDateEdit>
 #include <QDockWidget>
@@ -77,7 +81,144 @@ protected:
 private:
     std::function<void()> m_cb;
 };
+
+// Shows a form and tells the runtime how much room it has
+class FormArea : public QScrollArea {
+public:
+    FormArea(AppRuntime *rt, const QString &form, QWidget *parent) : QScrollArea(parent), m_rt(rt), m_form(form)
+    {
+        setWidget(rt->form(form));
+        setWidgetResizable(false);
+        setFrameShape(QFrame::NoFrame);
+        setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    }
+protected:
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QScrollArea::resizeEvent(e);
+        if (m_rt) m_rt->fitForm(m_form, maximumViewportSize());
+    }
+private:
+    QPointer<AppRuntime> m_rt;
+    QString m_form;
+};
+
+// Counts running handlers and dialogs, also when the runtime goes away meanwhile
+class Busy {
+public:
+    Busy(AppRuntime *rt, int *counter) : m_rt(rt), m_counter(counter) { ++*m_counter; }
+    ~Busy() { if (m_rt) --*m_counter; }
+private:
+    QPointer<AppRuntime> m_rt;
+    int *m_counter;
+};
 }
+
+// The window of a form that opens as a window or a dialog. It is kept (hidden) between two openings.
+class FormWindow : public QDialog {
+public:
+    FormWindow(AppRuntime *rt, const FormModel &form, QWidget *parent)
+        : QDialog(parent), formName(form.name), dialog(false), open(false), asking(false), m_rt(rt), m_form(form), m_placed(false)
+    {
+        setObjectName(form.name + QStringLiteral("Window"));
+        setWindowTitle(form.title.isEmpty() ? form.name : form.title);
+        QVBoxLayout *l = new QVBoxLayout(this);
+        l->setContentsMargins(0, 0, 0, 0);
+        m_area = new FormArea(rt, form.name, this);
+        m_area->setFocusPolicy(Qt::NoFocus);
+        l->addWidget(m_area);
+    }
+
+    const QString formName;
+    bool dialog;            // opened with openDialog: the app waits for it
+    bool open;
+    bool asking;            // a closing handler is running
+    QVariant result;
+
+    void prepare(bool asDialog, QWidget *over)
+    {
+        dialog = asDialog;
+        result = QVariant();
+        // A dialog stays in front of the window it was opened from. A window is independent: it can go
+        // behind the main window and has its own button in the task bar.
+        Qt::WindowFlags flags = asDialog ? Qt::Dialog | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowCloseButtonHint
+                                         : Qt::Window | Qt::WindowTitleHint | Qt::WindowSystemMenuHint | Qt::WindowMinimizeButtonHint | Qt::WindowCloseButtonHint;
+        if (m_form.resizable && !asDialog) flags |= Qt::WindowMaximizeButtonHint;
+        QWidget *owner = asDialog ? over : 0;
+        if (owner != parentWidget() || windowFlags() != flags) setParent(owner, flags);
+        if (over) setWindowIcon(over->windowIcon());
+        setWindowModality(asDialog ? Qt::ApplicationModal : Qt::NonModal);
+        const QRect screen = QApplication::desktop()->availableGeometry(over ? over : this);
+        if (!m_placed) {
+            const QSize size = QSize(m_form.width, m_form.height).boundedTo(screen.size() - QSize(40, 60));
+            if (m_form.resizable) {
+                setMinimumSize(QSize(200, 120).boundedTo(size));
+                resize(size);
+            } else setFixedSize(size);
+        }
+        if (!m_placed || asDialog) {
+            QPoint at = (over ? over->frameGeometry() : screen).center() - rect().center();
+            if (!asDialog) at += QPoint(28, 28) * (1 + m_rt->openForms().size() % 6);
+            at.setX(qBound(screen.left() + 8, at.x(), qMax(screen.left() + 8, screen.right() - width() - 8)));
+            at.setY(qBound(screen.top() + 30, at.y(), qMax(screen.top() + 30, screen.bottom() - height() - 8)));
+            move(at);
+        }
+        m_placed = true;
+    }
+
+    void focusFirstField()
+    {
+        QWidget *form = m_area->widget();
+        if (!form || (focusWidget() && focusWidget()->isVisibleTo(this) && form->isAncestorOf(focusWidget()))) return;
+        for (QWidget *w = form->nextInFocusChain(); w && w != form; w = w->nextInFocusChain())
+            if (form->isAncestorOf(w) && (w->focusPolicy() & Qt::TabFocus) && w->isEnabled() && w->isVisibleTo(this) && !qobject_cast<QAbstractButton *>(w)) {
+                w->setFocus(Qt::TabFocusReason);
+                return;
+            }
+    }
+
+    void finish(const QVariant &value)
+    {
+        result = value;
+        open = false;
+        QDialog::done(QDialog::Accepted);       // hides the window and ends exec()
+    }
+
+    void reject() override { if (m_rt) m_rt->askToClose(this); }
+
+protected:
+    void closeEvent(QCloseEvent *e) override
+    {
+        if (!open) { e->accept(); return; }
+        e->ignore();
+        if (m_rt) m_rt->askToClose(this);
+    }
+
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        const bool enter = e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
+        if ((enter && !(e->modifiers() & ~Qt::KeypadModifier)) || e->key() == Qt::Key_Escape) {
+            QAbstractButton *b = m_rt ? qobject_cast<QAbstractButton *>(m_rt->widget(enter ? m_form.acceptButton : m_form.cancelButton)) : 0;
+            if (b && b->window() == this) { if (b->isEnabled() && !b->isHidden()) b->click(); }
+            else if (!enter && dialog) reject();
+            e->accept();
+            return;
+        }
+        QWidget::keyPressEvent(e);
+    }
+
+    bool event(QEvent *e) override
+    {
+        if (e->type() == QEvent::WindowActivate && m_rt && open && !dialog) m_rt->m_lastEventForm = formName;
+        return QDialog::event(e);
+    }
+
+private:
+    QPointer<AppRuntime> m_rt;
+    FormModel m_form;
+    FormArea *m_area;
+    bool m_placed;
+};
 
 AppRuntime::AppRuntime(const Project &project, QObject *parent)
     : QObject(parent), m_project(project), m_db(new Database(this))
@@ -123,13 +264,14 @@ bool AppRuntime::start(QString *error, const QString &databasePath, bool runScri
     connect(m_binder, &DataBinder::gridEdited, this, [this](QWidget *grid) { dispatch(grid->objectName(), QStringLiteral("edited")); });
     connect(m_binder, &DataBinder::navigated, this, [this](QWidget *nav, int row) { dispatch(nav->objectName(), QStringLiteral("moved"), QVariantList() << row); });
 
-    m_currentForm = m_project.startForm.isEmpty() && !m_project.forms.isEmpty() ? m_project.forms.first().name : m_project.startForm;
+    m_currentForm = m_project.firstPage();
     if (isLocked() || !canOpenForm(m_currentForm)) m_currentForm = homeForm();
     m_started = true;
     updateSecurityWidgets();
     if (runScripts) {
         dispatch(QStringLiteral("app"), QStringLiteral("start"));
         foreach (const FormModel &f, m_project.forms) dispatch(f.name, QStringLiteral("load"));
+        if (m_history.isEmpty() && form(m_currentForm) && !isLocked()) showForm(m_currentForm);      // unless a handler has turned to a page already
     }
     return true;
 }
@@ -138,10 +280,14 @@ void AppRuntime::stop()
 {
     if (!m_started) return;
     m_started = false;
+    foreach (const QPointer<FormWindow> &w, m_windows) if (w && w->open) w->finish(QVariant());
+    m_openForms.clear();
     if (m_scripts) { delete m_scripts; m_scripts = 0; }
     if (m_binder) { m_binder->unbindAll(); delete m_binder; m_binder = 0; }
     for (int i = 0; i < m_forms.size(); ++i) if (m_forms[i].second) delete m_forms[i].second.data();
     m_forms.clear();
+    foreach (const QPointer<FormWindow> &w, m_windows) if (w) { w->hide(); w->deleteLater(); }
+    m_windows.clear();
     m_widgets.clear();
     m_user = Auth::User();
     m_db->close();
@@ -552,6 +698,10 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
     }
     if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
         connect(b, &QPushButton::clicked, this, [this, w, item]() {
+            if (item.type == QLatin1String("Button") && widgetProperty(item.name, QStringLiteral("action")).toString() == QLatin1String("closeForm")) {
+                closeByButton(w, item.name);
+                return;
+            }
             runBuiltinAction(w, item);
             if (item.type == QLatin1String("Button") || item.type == QLatin1String("ReportButton")) dispatch(item.name, QStringLiteral("clicked"));
         });
@@ -706,7 +856,25 @@ void AppRuntime::connectModernEvents(QWidget *w, const QString &name)
 
 void AppRuntime::dispatch(const QString &widget, const QString &event, const QVariantList &args)
 {
-    if (m_scripts) m_scripts->dispatch(widget, event, args);
+    if (!m_scripts || !m_scripts->hasHandler(widget, event)) return;
+    const QPointer<AppRuntime> self(this);
+    const Busy busy(this, &m_busy);
+    const QString form = formOfWidget(widget);
+    m_eventForms << form;
+    if (!form.isEmpty()) m_lastEventForm = form;
+    m_scripts->dispatch(widget, event, args);
+    if (self) m_eventForms.removeLast();
+}
+
+QString AppRuntime::formOfWidget(const QString &widget) const
+{
+    if (QWidget *f = form(widget)) return f->objectName();
+    const QWidget *w = this->widget(widget);
+    while (w) {
+        for (int i = 0; i < m_forms.size(); ++i) if (m_forms.at(i).second.data() == w) return m_forms.at(i).first;
+        w = w->parentWidget();
+    }
+    return QString();
 }
 
 void AppRuntime::runBuiltinAction(QWidget *w, const WidgetItem &item)
@@ -722,6 +890,8 @@ void AppRuntime::runBuiltinAction(QWidget *w, const WidgetItem &item)
             rb.fullAnalysis();
             showReport(rb);
         } else if (action == QLatin1String("showForm")) showForm(item.prop("actionArg").toString());
+        else if (action == QLatin1String("back")) go(-1);
+        else if (action == QLatin1String("forward")) go(1);
         else if (action == QLatin1String("quit")) quit();
         else if (action == QLatin1String("signOut")) logout();
         else if (action == QLatin1String("changePassword")) promptChangePassword(false);
@@ -790,11 +960,17 @@ QStringList AppRuntime::formNames() const
     return n;
 }
 
-void AppRuntime::showForm(const QString &nameIn)
+void AppRuntime::showForm(const QString &nameIn, const QVariant &data)
 {
     QWidget *f = form(nameIn);
     if (!f) { reportError(QStringLiteral("No form named '%1'").arg(nameIn)); return; }
     const QString name = f->objectName();
+    if (!isPage(name)) {
+        const FormModel *fm = m_project.form(name);
+        if (fm && fm->opensAs == QLatin1String("dialog")) openDialog(name, data);
+        else openWindow(name, data);
+        return;
+    }
     QString why;
     if (!canOpenForm(name, &why)) {
         setStatus(why);
@@ -805,8 +981,280 @@ void AppRuntime::showForm(const QString &nameIn)
         }
         return;
     }
+    if (name != m_loginForm) {
+        Visit v;
+        v.form = name;
+        v.data = data;
+        if (m_historyAt >= 0 && m_history.at(m_historyAt).form == name) m_history[m_historyAt] = v;      // the page again: no new step
+        else {
+            while (m_history.size() > m_historyAt + 1) m_history.removeLast();
+            m_history << v;
+            if (m_history.size() > 100) m_history.removeFirst();
+            m_historyAt = m_history.size() - 1;
+        }
+    }
     m_currentForm = name;
     emit formChanged(name);
+    emit historyChanged();
+    dispatch(name, QStringLiteral("opened"), QVariantList() << data);
+}
+
+int AppRuntime::historyIndex(int steps) const
+{
+    // steps over pages that the person who is signed in now may not open
+    int at = m_historyAt;
+    const int by = steps < 0 ? -1 : 1;
+    for (int left = qAbs(steps); left > 0;) {
+        at += by;
+        if (at < 0 || at >= m_history.size()) return -1;
+        if (canOpenForm(m_history.at(at).form)) --left;
+    }
+    return at;
+}
+
+QString AppRuntime::historyTitle(int steps) const
+{
+    const int i = historyIndex(steps);
+    return i < 0 ? QString() : formTitle(m_history.at(i).form);
+}
+
+bool AppRuntime::go(int steps)
+{
+    const int i = historyIndex(steps);
+    if (i < 0 || steps == 0) return false;
+    m_historyAt = i;
+    const Visit v = m_history.at(i);
+    m_currentForm = v.form;
+    emit formChanged(v.form);
+    emit historyChanged();
+    dispatch(v.form, QStringLiteral("opened"), QVariantList() << v.data);
+    return true;
+}
+
+// ================================================================ windows and dialogs
+QWidget *AppRuntime::dialogParent() const
+{
+    // the top dialog: everything else is blocked by it
+    for (int i = m_openForms.size() - 1; i >= 0; --i) {
+        FormWindow *w = windowOf(m_openForms.at(i));
+        if (w && w->dialog && w->isVisible()) return w;
+    }
+    FormWindow *active = windowOf(m_eventForms.isEmpty() ? QString() : m_eventForms.last());
+    if (active && active->isVisible()) return active;
+    foreach (const QString &n, m_openForms) {
+        FormWindow *w = windowOf(n);
+        if (w && w->isActiveWindow()) return w;
+    }
+    return m_dialogParent.data();
+}
+
+FormWindow *AppRuntime::windowOf(const QString &name) const
+{
+    return m_windows.value(name.toLower()).data();
+}
+
+QWidget *AppRuntime::formWindow(const QString &name) const
+{
+    return isFormOpen(name) ? windowOf(name) : 0;
+}
+
+bool AppRuntime::isFormOpen(const QString &name) const
+{
+    return m_openForms.contains(name, Qt::CaseInsensitive);
+}
+
+QStringList AppRuntime::openForms() const { return m_openForms; }
+
+bool AppRuntime::isBusy() const
+{
+    return m_busy > 0 || (m_scripts && m_scripts->isPythonCalling());
+}
+
+// The window of a form that may be opened now; 0 after saying why not.
+FormWindow *AppRuntime::prepareWindow(const QString &nameIn, const char *what)
+{
+    QWidget *f = form(nameIn);
+    if (!f) { reportError(QStringLiteral("%1: no form named '%2'").arg(QLatin1String(what), nameIn)); return 0; }
+    const QString name = f->objectName();
+    if (isPage(name)) {
+        reportError(QStringLiteral("%1: '%2' is a page of the main window. Set its property opensAs to dialog or window (designer, click the empty form), or use app.showForm.")
+                        .arg(QLatin1String(what), name));
+        return 0;
+    }
+    QString why;
+    if (!canOpenForm(name, &why)) { setStatus(why); print(why); return 0; }
+    FormWindow *w = windowOf(name);
+    if (!w) {
+        w = new FormWindow(this, *m_project.form(name), 0);
+        m_windows.insert(name.toLower(), w);
+    }
+    return w;
+}
+
+QVariant AppRuntime::openDialog(const QString &name, const QVariant &data)
+{
+    if (m_quitting) return QVariant();
+    FormWindow *w = prepareWindow(name, "openDialog");
+    if (!w) return QVariant();
+    if (w->open) {
+        reportError(QStringLiteral("openDialog: '%1' is already open.").arg(w->formName));
+        w->raise();
+        w->activateWindow();
+        return QVariant();
+    }
+    const QPointer<AppRuntime> self(this);
+    const QPointer<FormWindow> window(w);
+    const Busy busy(this, &m_busy);
+    const QString form = w->formName;
+    w->prepare(true, dialogParent());
+    w->open = true;
+    m_openForms << form;
+    // a Python handler that waits for this call: let Python run the handlers of the dialog meanwhile
+    const QPointer<ScriptHost> scripts(m_scripts);
+    const bool python = m_scripts && m_scripts->suspendPython();
+    dispatch(form, QStringLiteral("opened"), QVariantList() << data);
+    if (self && window && window->open) {          // the opened handler may have closed it again
+        if (m_headless) {
+            if (m_scripts) m_scripts->waitForPython();
+            if (window->open) finishWindow(window, m_answers.isEmpty() ? QVariant() : m_answers.dequeue());
+        } else {
+            window->focusFirstField();
+            window->exec();
+        }
+    }
+    if (python && scripts) scripts->resumePython();
+    if (!self || !window) return QVariant();
+    m_openForms.removeAll(form);
+    const QVariant result = window->result;
+    dispatch(form, QStringLiteral("closed"), QVariantList() << result);
+    return result;
+}
+
+bool AppRuntime::openWindow(const QString &name, const QVariant &data)
+{
+    if (m_quitting) return false;
+    FormWindow *w = prepareWindow(name, "openWindow");
+    if (!w) return false;
+    if (w->open && w->dialog) { reportError(QStringLiteral("openWindow: '%1' is already open as a dialog.").arg(w->formName)); return false; }
+    const QPointer<FormWindow> window(w);
+    const QString form = w->formName;
+    const bool first = !w->open;
+    if (first) {
+        w->prepare(false, dialogParent());
+        w->open = true;
+        m_openForms << form;
+    }
+    dispatch(form, QStringLiteral("opened"), QVariantList() << data);
+    if (!window || !window->open) return false;
+    if (m_headless) return true;
+    if (first) window->focusFirstField();
+    if (window->isMinimized()) window->showNormal();
+    else window->show();
+    window->raise();
+    window->activateWindow();
+    return true;
+}
+
+void AppRuntime::finishWindow(FormWindow *w, const QVariant &result)
+{
+    if (!w || !w->open) return;
+    const QString form = w->formName;
+    const bool dialog = w->dialog;
+    w->finish(result);
+    if (dialog) return;                            // openDialog() goes on and tells the scripts
+    m_openForms.removeAll(form);
+    dispatch(form, QStringLiteral("closed"), QVariantList() << result);
+}
+
+bool AppRuntime::closeForm(const QVariant &result, const QString &nameIn)
+{
+    FormWindow *w = 0;
+    if (!nameIn.trimmed().isEmpty()) {
+        QWidget *f = form(nameIn);
+        if (!f) { reportError(QStringLiteral("closeForm: no form named '%1'").arg(nameIn)); return false; }
+        if (isPage(f->objectName())) { reportError(QStringLiteral("closeForm: '%1' is a page of the main window and stays there.").arg(f->objectName())); return false; }
+        w = windowOf(f->objectName());
+        if (!w || !w->open) return false;
+    } else {
+        for (int i = m_openForms.size() - 1; i >= 0 && !w; --i) {
+            FormWindow *d = windowOf(m_openForms.at(i));
+            if (d && d->open && d->dialog) w = d;
+        }
+        const QString from = m_eventForms.isEmpty() ? m_lastEventForm : m_eventForms.last();
+        if (!w) w = windowOf(from);
+        if (!w || !w->open) { reportError(QStringLiteral("closeForm: no window or dialog is open here.")); return false; }
+    }
+    finishWindow(w, result);
+    return true;
+}
+
+// The person wants to close it (Esc, the X, a Cancel button): the closing handler may object with app.keepOpen()
+void AppRuntime::askToClose(FormWindow *w)
+{
+    if (!w || !w->open || w->asking) return;
+    const QPointer<AppRuntime> self(this);
+    const QPointer<FormWindow> window(w);
+    w->asking = true;
+    m_keepOpen = false;
+    dispatch(w->formName, QStringLiteral("closing"));
+    if (self && m_scripts) m_scripts->waitForPython(24 * 3600 * 1000);       // it may ask the person something
+    if (!window) return;
+    window->asking = false;
+    if (!self) return;
+    const bool stay = m_keepOpen;
+    m_keepOpen = false;
+    if (!stay) finishWindow(window, QVariant());
+}
+
+// A button with the action closeForm: its click handler runs first and may object with app.keepOpen()
+void AppRuntime::closeByButton(QWidget *button, const QString &name)
+{
+    const QPointer<AppRuntime> self(this);
+    m_keepOpen = false;
+    dispatch(name, QStringLiteral("clicked"));
+    if (self && m_scripts) m_scripts->waitForPython(24 * 3600 * 1000);
+    if (!self) return;
+    const bool stay = m_keepOpen;
+    m_keepOpen = false;
+    if (stay || !button) return;
+    const QString form = formOfWidget(name);
+    if (isPage(form)) { reportError(QStringLiteral("%1: the action closeForm works on forms that open as a dialog or a window.").arg(name)); return; }
+    const QString result = widgetProperty(name, QStringLiteral("actionArg")).toString();
+    if (result.isEmpty()) askToClose(windowOf(form));
+    else finishWindow(windowOf(form), result);
+}
+
+bool AppRuntime::closeWindows(bool ask)
+{
+    const QStringList names = m_openForms;
+    for (int i = names.size() - 1; i >= 0; --i) {
+        FormWindow *w = windowOf(names.at(i));
+        if (!w || !w->open) continue;
+        if (ask) {
+            const QPointer<AppRuntime> self(this);
+            askToClose(w);
+            if (!self || isFormOpen(names.at(i))) return false;
+        } else finishWindow(w, QVariant());
+    }
+    return true;
+}
+
+bool AppRuntime::setFormTitle(const QString &name, const QString &title)
+{
+    QWidget *f = form(name);
+    if (!f) return false;
+    f->setWindowTitle(title);
+    FormWindow *w = windowOf(name);
+    if (w) w->setWindowTitle(title);
+    else if (!isPage(name)) { if (FormModel *fm = m_project.form(f->objectName())) fm->title = title; }
+    else emit pageTitleChanged(f->objectName());
+    return true;
+}
+
+QString AppRuntime::formTitle(const QString &name) const
+{
+    QWidget *f = form(name);
+    return f ? f->windowTitle() : QString();
 }
 
 // ================================================================ sign-in
@@ -903,11 +1351,9 @@ QStringList AppRuntime::openableForms() const
 QString AppRuntime::homeForm() const
 {
     if (isLocked()) return m_loginForm;
-    QString start = m_project.startForm;
-    if (start.isEmpty() && !m_project.forms.isEmpty()) start = m_project.forms.first().name;
+    const QString start = m_project.firstPage();
     if (form(start) && canOpenForm(start) && !(start == m_loginForm && m_user.isValid())) return start;
-    QStringList ok = openableForms();
-    if (!ok.isEmpty()) return ok.first();
+    foreach (const QString &n, openableForms()) if (isPage(n)) return n;
     return m_loginForm.isEmpty() ? start : m_loginForm;
 }
 
@@ -995,7 +1441,7 @@ bool AppRuntime::promptChangePassword(bool forced)
 {
     if (!m_user.isValid()) { message(QStringLiteral("Sign in first.")); return false; }
     if (m_headless) return false;
-    ChangePasswordDialog d(m_dialogParent, m_user.name, forced);
+    ChangePasswordDialog d(dialogParent(), m_user.name, forced);
     while (d.exec() == QDialog::Accepted) {
         QString err;
         if (changePassword(d.current(), d.newPassword(), d.confirmation(), &err)) {
@@ -1015,6 +1461,10 @@ void AppRuntime::logout(const QString &reason)
     dispatch(QStringLiteral("app"), QStringLiteral("logout"), QVariantList() << was.name);
     Auth::UserStore(m_db).log(was.name, QStringLiteral("signed out"));
     m_user = Auth::User();
+    closeWindows();                 // nothing of the person's data stays on the screen
+    m_history.clear();
+    m_historyAt = -1;
+    emit historyChanged();
     print(QStringLiteral("Signed out %1").arg(was.name));
     setStatus(reason.isEmpty() ? QStringLiteral("Signed out") : reason);
     updateSecurityWidgets();
@@ -1158,8 +1608,8 @@ bool AppRuntime::loginWithKey(Auth::KeyKind kind, QString *error)
             err = QStringLiteral("Face sign-in is paused for a few minutes after too many unknown faces. Use your password.");
         } else {
             const Face::Session session(Face::Session::SignIn, people);
-            const Face::State s = m_faceAsker ? m_faceAsker(session, m_project.name, m_dialogParent)
-                                              : m_headless ? session.state() : askCamera(session, m_project.name, m_dialogParent);
+            const Face::State s = m_faceAsker ? m_faceAsker(session, m_project.name, dialogParent())
+                                              : m_headless ? session.state() : askCamera(session, m_project.name, dialogParent());
             if (s.step == Face::State::Done) user = s.user;
             else err = s.step == Face::State::Failed ? s.instruction : QStringLiteral("Cancelled.");
             if (s.stranger) store.strangerSeen();
@@ -1171,7 +1621,7 @@ bool AppRuntime::loginWithKey(Auth::KeyKind kind, QString *error)
         QByteArray used;
         if (keys.isEmpty())
             err = QStringLiteral("No fingerprint is set up on this PC yet. Sign in with your password, then open Face and fingerprint in the Account menu.");
-        else if (Hello::verify(m_dialogParent, keys, &used, &err))
+        else if (Hello::verify(dialogParent(), keys, &used, &err))
             for (int i = 0; i < keys.size(); ++i) if (keys.at(i).id == used) user = users.at(i);
     }
     m_askingKey = false;
@@ -1198,7 +1648,7 @@ bool AppRuntime::setUpKey(Auth::KeyKind kind, QWidget *parent, QString *error)
         m_askingKey = true;
         Auth::UserStore store(m_db);
         const QString user = m_user.name;
-        QWidget *over = parent ? parent : m_dialogParent.data();
+        QWidget *over = parent ? parent : dialogParent();
         QByteArray data;
         if (kind == Auth::FaceKey) {
             const Face::Session session(Face::Session::SetUp, knownFaces(store, user));
@@ -1248,7 +1698,7 @@ void AppRuntime::promptSignInKeys(bool passwordKnown)
     h.problem = [this](Auth::KeyKind k) { return keyProblem(k); };
     h.setUp = [this](Auth::KeyKind k, QWidget *parent, QString *error) { return setUpKey(k, parent, error); };
     h.remove = [this](Auth::KeyKind k) { removeKey(k); };
-    SignInKeysDialog d(m_dialogParent, m_user.fullName.isEmpty() ? m_user.name : m_user.fullName, offered, h);
+    SignInKeysDialog d(dialogParent(), m_user.fullName.isEmpty() ? m_user.name : m_user.fullName, offered, h);
     connect(this, &AppRuntime::authChanged, &d, &QDialog::reject);       // signed out meanwhile
     d.exec();
 }
@@ -1301,13 +1751,13 @@ void AppRuntime::message(const QString &text, const QString &title)
 {
     m_log << QStringLiteral("[message] ") + text;
     if (m_headless) { if (!m_answers.isEmpty()) m_answers.dequeue(); return; }
-    QMessageBox::information(m_dialogParent, title.isEmpty() ? m_project.name : title, text);
+    QMessageBox::information(dialogParent(), title.isEmpty() ? m_project.name : title, text);
 }
 
 bool AppRuntime::confirm(const QString &text, const QString &title)
 {
     if (m_headless) return m_answers.isEmpty() ? true : m_answers.dequeue().toBool();
-    return QMessageBox::question(m_dialogParent, title.isEmpty() ? m_project.name : title, text, QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes;
+    return QMessageBox::question(dialogParent(), title.isEmpty() ? m_project.name : title, text, QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes;
 }
 
 QString AppRuntime::input(const QString &prompt, const QString &def, const QString &title, bool *ok)
@@ -1317,7 +1767,7 @@ QString AppRuntime::input(const QString &prompt, const QString &def, const QStri
         return m_answers.isEmpty() ? def : m_answers.dequeue().toString();
     }
     bool accepted = false;
-    QString r = QInputDialog::getText(m_dialogParent, title.isEmpty() ? m_project.name : title, prompt, QLineEdit::Normal, def, &accepted);
+    QString r = QInputDialog::getText(dialogParent(), title.isEmpty() ? m_project.name : title, prompt, QLineEdit::Normal, def, &accepted);
     if (ok) *ok = accepted;
     return r;
 }
@@ -1325,19 +1775,19 @@ QString AppRuntime::input(const QString &prompt, const QString &def, const QStri
 QString AppRuntime::openFile(const QString &filter, const QString &title)
 {
     if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
-    return QFileDialog::getOpenFileName(m_dialogParent, title.isEmpty() ? QStringLiteral("Open") : title, QString(), filter);
+    return QFileDialog::getOpenFileName(dialogParent(), title.isEmpty() ? QStringLiteral("Open") : title, QString(), filter);
 }
 
 QString AppRuntime::saveFile(const QString &filter, const QString &defaultName)
 {
     if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
-    return QFileDialog::getSaveFileName(m_dialogParent, QStringLiteral("Save"), defaultName, filter);
+    return QFileDialog::getSaveFileName(dialogParent(), QStringLiteral("Save"), defaultName, filter);
 }
 
 QString AppRuntime::scanQr(const QString &title)
 {
     if (m_headless) return m_answers.isEmpty() ? QString() : m_answers.dequeue().toString();
-    QrScanDialog d(title, m_dialogParent);
+    QrScanDialog d(title, dialogParent());
     return d.exec() == QDialog::Accepted ? d.text() : QString();
 }
 
@@ -1348,6 +1798,18 @@ void AppRuntime::setStatus(const QString &text)
 
 void AppRuntime::quit()
 {
+    if (m_headless || !isBusy()) { emit quitRequested(); return; }
+    // Asked for by a handler, perhaps with dialogs open: close them, let the code come to its end, then quit
+    if (m_quitting) return;
+    m_quitting = true;
+    closeWindows();
+    QTimer::singleShot(0, this, [this]() { tryQuit(); });
+}
+
+void AppRuntime::tryQuit()
+{
+    if (isBusy()) { QTimer::singleShot(20, this, [this]() { tryQuit(); }); return; }
+    m_quitting = false;
     emit quitRequested();
 }
 
@@ -1401,28 +1863,11 @@ void AppRuntime::showReport(const ReportBuilder &report)
     m_lastReportHtml = report.toHtml(true);
     emit reportShown(m_lastReportHtml);
     if (m_headless) return;
-    ReportWindow *w = new ReportWindow(report, m_dialogParent);
+    ReportWindow *w = new ReportWindow(report, dialogParent());
     w->show();
 }
 
 // ================================================================ RuntimeWindow
-namespace {
-// Shows a form and tells the runtime how much room it has
-class FormArea : public QScrollArea {
-public:
-    FormArea(AppRuntime *rt, const QString &form, QWidget *parent) : QScrollArea(parent), m_rt(rt), m_form(form) {}
-protected:
-    void resizeEvent(QResizeEvent *e) override
-    {
-        QScrollArea::resizeEvent(e);
-        if (m_rt) m_rt->fitForm(m_form, maximumViewportSize());
-    }
-private:
-    QPointer<AppRuntime> m_rt;
-    QString m_form;
-};
-}
-
 RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow(parent), m_runtime(runtime)
 {
     runtime->setParent(this);
@@ -1434,24 +1879,52 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     QVBoxLayout *l = new QVBoxLayout(central);
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(0);
+    const Project &project = runtime->project();
+    const bool sidebar = project.navigation == QLatin1String("sidebar"), menu = project.navigation == QLatin1String("menu");
+    if (sidebar || menu || project.historyButtons) {
+        m_nav = new NavBar(sidebar ? NavBar::Sidebar : menu ? NavBar::TopMenu : NavBar::HistoryOnly, project.name, project.navigationColor, project.historyButtons, central);
+        connect(m_nav, &NavBar::requested, this, [this](const QString &form) { m_runtime->showForm(form); });
+        connect(m_nav, &NavBar::backRequested, this, [this]() { m_runtime->go(-1); });
+        connect(m_nav, &NavBar::forwardRequested, this, [this]() { m_runtime->go(1); });
+    }
+    for (int by = -1; by <= 1; by += 2) {
+        QAction *a = new QAction(this);
+        a->setShortcuts(QList<QKeySequence>() << QKeySequence(by < 0 ? Qt::ALT + Qt::Key_Left : Qt::ALT + Qt::Key_Right) << QKeySequence(by < 0 ? Qt::Key_Back : Qt::Key_Forward));
+        connect(a, &QAction::triggered, this, [this, by]() { m_runtime->go(by); });
+        addAction(a);
+    }
     m_tabs = new QTabBar(central);
     m_tabs->setDocumentMode(true);
     m_stack = new QStackedWidget(central);
     int maxW = 400, maxH = 300;
     foreach (const QString &name, runtime->formNames()) {
         QWidget *f = runtime->form(name);
-        if (!f) continue;
-        QScrollArea *sa = new FormArea(runtime, name, m_stack);
-        sa->setWidget(f);
-        sa->setWidgetResizable(false);
-        sa->setFrameShape(QFrame::NoFrame);
-        sa->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        m_stack->addWidget(sa);
+        if (!f || !runtime->isPage(name)) continue;      // windows and dialogs open on their own
+        m_pages << name;
+        m_stack->addWidget(new FormArea(runtime, name, m_stack));
         maxW = qMax(maxW, f->width());
         maxH = qMax(maxH, f->height());
     }
-    l->addWidget(m_tabs);
-    l->addWidget(m_stack, 1);
+    if (sidebar) {
+        QHBoxLayout *h = new QHBoxLayout;
+        h->setSpacing(0);
+        h->addWidget(m_nav);
+        h->addWidget(m_stack, 1);
+        l->addLayout(h, 1);
+        maxW += m_nav->width();
+    } else if (menu) {
+        l->addWidget(m_nav);
+        maxH += 40;
+        l->addWidget(m_stack, 1);
+    } else {
+        QHBoxLayout *h = new QHBoxLayout;
+        h->setSpacing(0);
+        if (m_nav) h->addWidget(m_nav);
+        h->addWidget(m_tabs, 1);
+        if (m_nav) h->addStretch(0);
+        l->addLayout(h);
+        l->addWidget(m_stack, 1);
+    }
     setCentralWidget(central);
     connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) {
         if (i >= 0 && i < m_tabForms.size() && m_runtime->currentForm() != m_tabForms.at(i)) m_runtime->showForm(m_tabForms.at(i));
@@ -1525,11 +1998,29 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
         qApp->installEventFilter(this);
         m_idle->start();
     }
+    bool hasWindows = false;
+    foreach (const FormModel &f, runtime->project().forms) if (f.opensAs == QLatin1String("window") && !runtime->isPage(f.name)) hasWindows = true;
+    if (hasWindows) {
+        QMenu *windows = menuBar()->addMenu(QStringLiteral("&Window"));
+        connect(windows, &QMenu::aboutToShow, this, [this, windows]() {
+            windows->clear();
+            const QStringList open = m_runtime->openForms();
+            foreach (const QString &n, open)
+                windows->addAction(m_runtime->formWindow(n)->windowTitle(), this, [this, n]() {
+                    if (QWidget *w = m_runtime->formWindow(n)) { w->showNormal(); w->raise(); w->activateWindow(); }
+                });
+            if (open.isEmpty()) windows->addAction(QStringLiteral("No other window is open"))->setEnabled(false);
+            windows->addSeparator();
+            windows->addAction(QStringLiteral("Close all windows"), this, [this]() { m_runtime->closeWindows(true); })->setEnabled(!open.isEmpty());
+        });
+    }
     QMenu *help = menuBar()->addMenu(QStringLiteral("&Help"));
     help->addAction(QStringLiteral("About"), this, SLOT(about()));
 
     connect(runtime, SIGNAL(output(QString,bool)), this, SLOT(onOutput(QString,bool)));
     connect(runtime, SIGNAL(formChanged(QString)), this, SLOT(onFormChanged(QString)));
+    connect(runtime, &AppRuntime::historyChanged, this, &RuntimeWindow::updateHistory);
+    connect(runtime, &AppRuntime::pageTitleChanged, this, [this](const QString &name) { rebuildTabs(); if (name == m_runtime->currentForm()) onFormChanged(name); });
     connect(runtime, SIGNAL(statusMessage(QString)), statusBar(), SLOT(showMessage(QString)));
     connect(runtime, SIGNAL(quitRequested()), this, SLOT(close()));
     connect(runtime, SIGNAL(authChanged()), this, SLOT(onAuthChanged()));
@@ -1539,10 +2030,14 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     onFormChanged(runtime->currentForm());
     resize(qMin(maxW + 40, 1600), qMin(maxH + 90 + (m_consoleDock->isVisible() ? 150 : 0), 1000));
     statusBar()->showMessage(QStringLiteral("Ready"));
+    if (m_nav) m_stack->setFocus();          // the first page, not the first button of the navigation
 }
 
 void RuntimeWindow::closeEvent(QCloseEvent *e)
 {
+    // code of the app is still running, or a window wants to stay open (unsaved work)
+    if (m_runtime->isBusy()) { e->ignore(); m_runtime->quit(); return; }
+    if (!m_runtime->closeWindows(true)) { e->ignore(); return; }
     m_runtime->stop();
     QMainWindow::closeEvent(e);
 }
@@ -1562,7 +2057,9 @@ void RuntimeWindow::rebuildTabs()
 {
     const bool block = m_tabs->blockSignals(true);
     while (m_tabs->count() > 0) m_tabs->removeTab(0);
-    m_tabForms = m_runtime->isLocked() ? QStringList() : m_runtime->openableForms();
+    m_tabForms.clear();
+    if (!m_runtime->isLocked())
+        foreach (const QString &name, m_runtime->openableForms()) if (m_pages.contains(name)) m_tabForms << name;
     foreach (const QString &name, m_tabForms) {
         QWidget *f = m_runtime->form(name);
         m_tabs->addTab(f && !f->windowTitle().isEmpty() ? f->windowTitle() : name);
@@ -1570,7 +2067,18 @@ void RuntimeWindow::rebuildTabs()
     int cur = m_tabForms.indexOf(m_runtime->currentForm());
     if (cur >= 0) m_tabs->setCurrentIndex(cur);
     m_tabs->blockSignals(block);
-    m_tabs->setVisible(m_runtime->project().showFormTabs && m_tabForms.size() > 1);
+    m_tabs->setVisible(m_runtime->project().navigation == QLatin1String("tabs") && m_tabForms.size() > 1);
+    if (m_nav) {
+        QList<NavBar::Item> items;
+        if (!m_runtime->isLocked())
+            foreach (const QString &name, m_runtime->openableForms())
+                foreach (const FormModel &f, m_runtime->project().forms)
+                    if (f.name == name && f.isInMenu()) items << NavBar::Item(f.name, m_runtime->formTitle(f.name).isEmpty() ? f.name : m_runtime->formTitle(f.name), f.icon, f.menuGroup);
+        m_nav->setItems(items);
+        m_nav->setVisible(!m_runtime->isLocked());
+        m_nav->setCurrent(m_runtime->currentForm());
+        updateHistory();
+    }
     foreach (QAction *a, m_dataActions) a->setEnabled(!m_runtime->isLocked());
     if (m_aiDock && m_runtime->isLocked()) m_aiDock->hide();
 }
@@ -1615,12 +2123,18 @@ bool RuntimeWindow::eventFilter(QObject *o, QEvent *e)
     return QMainWindow::eventFilter(o, e);
 }
 
+void RuntimeWindow::updateHistory()
+{
+    if (m_nav) m_nav->setHistory(m_runtime->historyTitle(-1), m_runtime->historyTitle(1));
+}
+
 void RuntimeWindow::onFormChanged(const QString &name)
 {
-    QStringList names = m_runtime->formNames();
+    const QStringList names = m_pages;
     int i = names.indexOf(name);
     if (i < 0) return;
     m_stack->setCurrentIndex(i);
+    if (m_nav) m_nav->setCurrent(name);
     const int ti = m_tabForms.indexOf(name);
     if (ti >= 0 && m_tabs->currentIndex() != ti) m_tabs->setCurrentIndex(ti);
     QWidget *f = m_runtime->form(name);
@@ -1686,4 +2200,44 @@ AiPanel *RuntimeWindow::aiPanel(bool create)
         resizeDocks(QList<QDockWidget *>() << m_aiDock, QList<int>() << qMax(480, width() * 2 / 5), Qt::Horizontal);
     }
     return qobject_cast<AiPanel *>(m_aiDock->widget());
+}
+
+QImage RuntimeWindow::picture()
+{
+    QList<QWidget *> windows;
+    foreach (const QString &n, m_runtime->openForms()) if (QWidget *w = m_runtime->formWindow(n)) if (w->isVisible()) windows << w;
+    const QImage main = grab().toImage();
+    const qreal dpr = main.devicePixelRatio();
+    const int bar = 32;
+    QRect all = rect();
+    QList<QRect> places;
+    foreach (QWidget *w, windows) {
+        // where it is on the screen, moved so that all of it is seen
+        QRect g(w->mapToGlobal(QPoint(0, 0)) - mapToGlobal(QPoint(0, 0)), w->size());
+        g.adjust(0, -bar, 0, 0);
+        g.moveLeft(qMax(12, g.left()));
+        g.moveTop(qMax(12, g.top()));
+        places << g;
+        all |= g.adjusted(0, 0, 24, 24);
+    }
+    QImage out(all.size() * dpr, QImage::Format_ARGB32_Premultiplied);
+    out.setDevicePixelRatio(dpr);
+    out.fill(palette().color(QPalette::Mid));
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.drawImage(0, 0, main);
+    for (int i = 0; i < windows.size(); ++i) {
+        const QRect g = places.at(i);
+        if (static_cast<QDialog *>(windows.at(i))->isModal()) p.fillRect(rect(), QColor(15, 23, 42, 60));     // the main window waits
+        p.setPen(Qt::NoPen);
+        for (int k = 10; k > 0; --k) { p.setBrush(QColor(0, 0, 0, 7)); p.drawRoundedRect(g.adjusted(-k, -k + 4, k, k + 4), 8 + k, 8 + k); }
+        p.setBrush(palette().color(QPalette::Window));
+        p.setPen(palette().color(QPalette::Mid));
+        p.drawRoundedRect(g.adjusted(-1, -1, 0, 0), 8, 8);
+        p.setPen(palette().color(QPalette::WindowText));
+        p.drawText(QRect(g.left() + 12, g.top(), g.width() - 60, bar), Qt::AlignVCenter | Qt::AlignLeft, windows.at(i)->windowTitle());
+        p.drawText(QRect(g.right() - 36, g.top(), 28, bar), Qt::AlignCenter, QString(QChar(0x2715)));
+        p.drawImage(g.left(), g.top() + bar, windows.at(i)->grab().toImage());
+    }
+    return out;
 }

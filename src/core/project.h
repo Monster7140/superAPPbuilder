@@ -25,6 +25,12 @@ struct FormModel {
     // Sign-in: comma-separated roles that may open this form ("admin, manager"); empty = every
     // signed-in user (or everybody when the app does not require sign-in). Admins open every form.
     QString roles;
+    // How the form opens: "page" (a page of the main window), "window" (a window of its own that stays
+    // open next to the others) or "dialog" (a pop-up window that must be answered first).
+    QString opensAs = QStringLiteral("page");
+    bool resizable = true;         // windows and dialogs: the user may change the size
+    QString acceptButton;          // windows and dialogs: the button that Enter presses
+    QString cancelButton;          // windows and dialogs: the button that Esc presses; empty = Esc closes a dialog
     // Guide lines of the designer (pixels from the left / top edge); not shown in the running app.
     QList<int> guidesX, guidesY;
     QList<WidgetItem> widgets;     // z-order = list order (last is on top)
@@ -33,6 +39,14 @@ struct FormModel {
     WidgetItem *findByName(const QString &name);   // case-insensitive
     QJsonObject toJson() const;
     static FormModel fromJson(const QJsonObject &o);
+    bool isPage() const { return opensAs != QLatin1String("window") && opensAs != QLatin1String("dialog"); }
+    static QStringList openModes();                        // page, window, dialog
+    static QString openMode(const QString &text);          // any spelling -> one of openModes()
+    // The entry of the form in the sidebar / menu of the app
+    QString icon;
+    QString menuGroup;             // heading in the sidebar, drop-down menu in the menu; empty = top level
+    QString inMenu;                // "" = pages yes, windows and dialogs no; "yes"; "no"
+    bool isInMenu() const { return inMenu.isEmpty() ? isPage() : inMenu == QLatin1String("yes"); }
 };
 
 struct ScriptModule {
@@ -50,7 +64,11 @@ public:
     QString author;
     QString database;          // path of the SQLite file, relative to the project file when possible
     QString startForm;
-    bool showFormTabs = true;
+    // How people move between the pages: "tabs", "sidebar", "menu" (a bar at the top whose groups are
+    // drop-down menus) or "none" (only the app's own buttons and code).
+    QString navigation = QStringLiteral("tabs");
+    bool historyButtons = false;       // Back and Forward next to the navigation
+    QString navigationColor;           // accent of the sidebar / menu; empty = the theme's
     bool stretchForms = true;    // forms fill a window larger than their designed size
     bool showConsole = false;
     bool aiAssistant = true;     // offer the offline AI data assistant when the AI pack is available
@@ -80,6 +98,9 @@ public:
     void setDatabasePath(const QString &abs);  // stores relative when possible
 
     FormModel *form(const QString &name);
+    // The form opens in the main window: a page, the login form, or the start form when there is no page at all.
+    bool isPage(const QString &formName) const;
+    QString firstPage() const;                 // the start form, or the first page when the start form is not one
     const WidgetItem *findWidgetByName(const QString &name, QString *formName = 0) const;
     QStringList widgetNames() const;
     bool hasWidget(const QString &type) const;   // a widget of this type on any form
@@ -92,6 +113,7 @@ public:
     QString uniqueWidgetName(const QString &type) const;
     QString uniqueFormName(const QString &base = QStringLiteral("Form")) const;
     static QString newId();
+    static QStringList navigations();          // tabs, sidebar, menu, none
     static QStringList languages();            // ids
     static QString languageLabel(const QString &id);
 };
