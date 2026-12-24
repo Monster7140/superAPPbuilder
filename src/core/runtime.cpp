@@ -45,6 +45,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
+#include <QVector>
+#include <QSet>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -156,6 +158,96 @@ void AppRuntime::buildForms()
     }
 }
 
+void AppRuntime::fitForm(const QString &name, const QSize &available)
+{
+    m_formRoom.insert(name.toLower(), available);
+    placeForm(name);
+}
+
+void AppRuntime::placeForm(const QString &name)
+{
+    QWidget *f = form(name);
+    const FormModel *model = 0;
+    foreach (const FormModel &fm, m_project.forms) if (fm.name.compare(name, Qt::CaseInsensitive) == 0) model = &fm;
+    const QSize room = m_formRoom.value(name.toLower());
+    if (!f || !model || !room.isValid() || !m_project.stretchForms) return;
+    const QSize base(qMax(1, model->width), qMax(1, model->height));
+    const QSize size = base.expandedTo(room);
+
+    // Types that show more when they get more height, containers that may follow, and types that keep their size.
+    static const QSet<QString> tall = QSet<QString>() << "DataGrid" << "Spreadsheet" << "PivotTable" << "TreeView" << "Chart" << "TextEdit" << "ListBox"
+        << "CardList" << "Timeline" << "ReportView" << "Console" << "AiAssistant" << "UserManager" << "Accordion";
+    static const QSet<QString> container = QSet<QString>() << "Card" << "Panel" << "GroupBox";
+    static const QSet<QString> fixedWidth = QSet<QString>() << "Icon" << "Avatar" << "ToggleSwitch" << "CheckBox" << "RadioButton" << "Spinner" << "ColorPicker";
+
+    QList<QPair<QWidget *, WidgetItem> > items;
+    bool stretch = false;
+    for (QHash<QString, WidgetItem>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it) {
+        QWidget *w = m_widgets.value(it.key());
+        if (!w || w->parentWidget() != f) continue;
+        items << qMakePair(w, it.value());
+        if (tall.contains(it.value().type) || it.value().type == QLatin1String("AppBar")) stretch = true;
+    }
+    f->resize(size);
+    if (!stretch) {
+        const QPoint by((size.width() - base.width()) / 2, (size.height() - base.height()) / 2);
+        for (int i = 0; i < items.size(); ++i) items[i].first->setGeometry(items[i].second.geometry.translated(by));
+        return;
+    }
+
+    // Extra height goes to the horizontal bands that only hold tables, charts, lists and containers, so
+    // buttons and input fields keep their height and nothing starts to overlap.
+    const int extra = size.height() - base.height();
+    QVector<char> band;   // 1 = can grow, 2 = has something that cannot
+    int growing = 0;
+    // First choice: at least 40 pixels (less is mostly the gap between two rows of fields), and the space
+    // between a card's title and its first field stays as designed. Tight forms: settle for less.
+    for (int pass = 0; pass < 3 && !growing; ++pass) {
+        const int least = pass == 1 ? 16 : 40;
+        band = QVector<char>(base.height(), 0);
+        for (int i = 0; i < items.size(); ++i) {
+            const WidgetItem &it = items[i].second;
+            int from = it.geometry.top(), to = it.geometry.bottom();
+            char mark = tall.contains(it.type) ? 1 : 2;
+            if (container.contains(it.type)) {
+                if (pass == 2) continue;
+                int first = to + 1;
+                for (int k = 0; k < items.size(); ++k)
+                    if (k != i && it.geometry.contains(items[k].second.geometry)) first = qMin(first, items[k].second.geometry.top());
+                if (first > to) continue;
+                to = first - 1;
+                mark = 2;
+            }
+            for (int y = qMax(0, from); y <= qMin(base.height() - 1, to); ++y) band[y] = qMax(band[y], mark);
+        }
+        for (int y = 0; y < band.size();) {
+            int end = y;
+            while (end < band.size() && band[end] == band[y]) ++end;
+            const bool grows = band[y] == 1 && end - y >= least;
+            if (band[y] == 1 && !grows) for (int k = y; k < end; ++k) band[k] = 0;
+            if (grows) growing += end - y;
+            y = end;
+        }
+    }
+    QVector<int> top(base.height() + 1, 0);   // designed y -> y in the window
+    int grown = 0;
+    for (int y = 0; y < base.height(); ++y) {
+        top[y] = y + (growing ? int(qint64(extra) * grown / growing) : 0);
+        if (band[y] == 1) ++grown;
+    }
+    top[base.height()] = base.height() + (growing ? extra : 0);
+    const double sx = double(size.width()) / base.width();
+    for (int i = 0; i < items.size(); ++i) {
+        const WidgetItem &it = items[i].second;
+        const QRect g = it.geometry;
+        const int x1 = qRound(g.left() * sx), x2 = fixedWidth.contains(it.type) ? x1 + g.width() : qRound((g.left() + g.width()) * sx);
+        const int t = g.top(), b = g.top() + g.height();
+        const int y1 = t < 0 ? t : t > base.height() ? t + top[base.height()] - base.height() : top[t];
+        const int y2 = b < 0 ? b : b > base.height() ? b + top[base.height()] - base.height() : top[b];
+        items[i].first->setGeometry(x1, y1, qMax(1, x2 - x1), qMax(1, y2 - y1));
+    }
+}
+
 QWidget *AppRuntime::createWidget(const QString &type, const QString &nameIn, const QRect &geometry, const QVariantMap &props,
                                   const QString &formIn, QString *error)
 {
@@ -189,6 +281,7 @@ QWidget *AppRuntime::createWidget(const QString &type, const QString &nameIn, co
     if (m_binder) m_binder->bind(w, item);
     connectEvents(w, item);
     if (m_scripts) m_scripts->registerWidget(name);
+    placeForm(form);
     w->show();
     w->raise();
     return w;
@@ -251,6 +344,7 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
     if (l == QLatin1String("x") || l == QLatin1String("y") || l == QLatin1String("w") || l == QLatin1String("h") ||
         l == QLatin1String("width") || l == QLatin1String("height")) {
         w->setGeometry(item.geometry);
+        if (w->parentWidget()) placeForm(w->parentWidget()->objectName());
         return true;
     }
     const bool visible = w->isVisible() || !w->isHidden();
@@ -313,9 +407,8 @@ QVariant AppRuntime::widgetProperty(const QString &name, const QString &key) con
     const QString lname = name.toLower();
     if (!m_items.contains(lname)) return QVariant();
     const WidgetItem &item = m_items[lname];
-    QWidget *w = m_widgets.value(lname);
     const QString l = key.toLower();
-    QRect g = w ? w->geometry() : item.geometry;
+    const QRect g = item.geometry;   // as designed or set by code, not as stretched to the window
     if (l == QLatin1String("x")) return g.x();
     if (l == QLatin1String("y")) return g.y();
     if (l == QLatin1String("width") || l == QLatin1String("w")) return g.width();
@@ -990,6 +1083,23 @@ void AppRuntime::showReport(const ReportBuilder &report)
 }
 
 // ================================================================ RuntimeWindow
+namespace {
+// Shows a form and tells the runtime how much room it has
+class FormArea : public QScrollArea {
+public:
+    FormArea(AppRuntime *rt, const QString &form, QWidget *parent) : QScrollArea(parent), m_rt(rt), m_form(form) {}
+protected:
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QScrollArea::resizeEvent(e);
+        if (m_rt) m_rt->fitForm(m_form, maximumViewportSize());
+    }
+private:
+    QPointer<AppRuntime> m_rt;
+    QString m_form;
+};
+}
+
 RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow(parent), m_runtime(runtime)
 {
     runtime->setParent(this);
@@ -1008,7 +1118,7 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     foreach (const QString &name, runtime->formNames()) {
         QWidget *f = runtime->form(name);
         if (!f) continue;
-        QScrollArea *sa = new QScrollArea(m_stack);
+        QScrollArea *sa = new FormArea(runtime, name, m_stack);
         sa->setWidget(f);
         sa->setWidgetResizable(false);
         sa->setFrameShape(QFrame::NoFrame);

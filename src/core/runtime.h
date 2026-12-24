@@ -43,6 +43,10 @@ public:
     QStringList formNames() const;
     QString currentForm() const { return m_currentForm; }
     void showForm(const QString &name);
+    // Fits a form into a window larger than it was designed: columns widen, tables, charts and lists also
+    // get taller; forms without any of those (a sign-in box...) are centred. Scripts keep seeing the designed
+    // positions and sizes.
+    void fitForm(const QString &name, const QSize &available);
     QWidget *widget(const QString &name) const;
     const WidgetItem *item(const QString &name) const;
     QStringList widgetNames() const;
@@ -112,6 +116,7 @@ signals:
 
 private:
     void buildForms();
+    void placeForm(const QString &name);
     void connectEvents(QWidget *w, const WidgetItem &item);
     void connectModernEvents(QWidget *w, const QString &name);
     void dispatch(const QString &widget, const QString &event, const QVariantList &args = QVariantList());
@@ -127,6 +132,7 @@ private:
     QHash<QString, QPointer<QWidget> > m_widgets;     // lower-case name -> widget
     QHash<QString, WidgetItem> m_items;               // lower-case name -> item
     QList<QPair<QString, QPointer<QWidget> > > m_forms;
+    QHash<QString, QSize> m_formRoom;                 // lower-case form name -> size of the window area it is shown in
     QString m_currentForm;
     bool m_headless = false;
     QQueue<QVariant> m_answers;

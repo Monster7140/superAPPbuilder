@@ -86,12 +86,15 @@ RecordNavigator::RecordNavigator(QWidget *parent) : QWidget(parent)
     QHBoxLayout *l = new QHBoxLayout(this);
     l->setContentsMargins(0, 0, 0, 0);
     l->setSpacing(3);
-    struct B { const char *text; const char *tip; };
-    const B nav[] = {{"|<", "First record"}, {"<", "Previous record"}, {">", "Next record"}, {">|", "Last record"}};
+    struct B { const char *icon; const char *tip; };
+    const B nav[] = {{"chevron-first", "First record"}, {"chevron-left", "Previous record"}, {"chevron-right", "Next record"}, {"chevron-last", "Last record"}};
     QPushButton *buttons[4];
     for (int i = 0; i < 4; ++i) {
-        buttons[i] = new QPushButton(QLatin1String(nav[i].text), this);
+        buttons[i] = new QPushButton(this);
+        buttons[i]->setIcon(IconSet::icon(QLatin1String(nav[i].icon), QColor("#64748B")));
+        buttons[i]->setStyleSheet(QStringLiteral("padding: 4px 0;"));   // the theme's side padding leaves no room in 32 pixels
         buttons[i]->setToolTip(QLatin1String(nav[i].tip));
+        buttons[i]->setAccessibleName(QLatin1String(nav[i].tip));
         buttons[i]->setFixedWidth(32);
         l->addWidget(buttons[i]);
     }

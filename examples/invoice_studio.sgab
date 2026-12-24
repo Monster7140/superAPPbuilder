@@ -1,0 +1,781 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Invoice Studio",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "invoice_studio.db",
+  "startForm": "Home",
+  "showFormTabs": true,
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Home",
+      "title": "Home",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0049",
+          "type": "AppBar",
+          "name": "barHome",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Invoice Studio",
+            "subtitle": "Money in, money due",
+            "icon": "receipt",
+            "actions": [
+              "New invoice|plus",
+              "Export|download"
+            ],
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0050",
+          "type": "KpiCard",
+          "name": "kpiOpen",
+          "x": 24,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Waiting for payment",
+            "prefix": "$ ",
+            "accent": "#4338CA",
+            "bindQuery": "SELECT IFNULL(SUM(Total), 0) FROM Invoices WHERE Paid_On IS NULL"
+          }
+        },
+        {
+          "id": "w0051",
+          "type": "KpiCard",
+          "name": "kpiOverdue",
+          "x": 312,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Overdue",
+            "prefix": "$ ",
+            "accent": "#DC2626",
+            "bindQuery": "SELECT IFNULL(SUM(Total), 0) FROM Invoices WHERE Paid_On IS NULL AND Due < date('now', 'localtime')"
+          }
+        },
+        {
+          "id": "w0052",
+          "type": "KpiCard",
+          "name": "kpiPaid",
+          "x": 600,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Paid in the last 30 days",
+            "prefix": "$ ",
+            "accent": "#059669",
+            "bindQuery": "SELECT IFNULL(SUM(Total), 0) FROM Invoices WHERE Paid_On >= date('now', 'localtime', '-30 days')"
+          }
+        },
+        {
+          "id": "w0053",
+          "type": "KpiCard",
+          "name": "kpiAvg",
+          "x": 888,
+          "y": 88,
+          "w": 268,
+          "h": 92,
+          "props": {
+            "title": "Average invoice",
+            "prefix": "$ ",
+            "accent": "#7C3AED",
+            "bindQuery": "SELECT AVG(Total) FROM Invoices"
+          }
+        },
+        {
+          "id": "w0054",
+          "type": "Chart",
+          "name": "chartMonths",
+          "x": 24,
+          "y": 200,
+          "w": 744,
+          "h": 268,
+          "props": {
+            "chartType": "bar",
+            "title": "Invoiced per month",
+            "bindQuery": "SELECT substr(Issued, 1, 7), ROUND(SUM(Total)) FROM Invoices GROUP BY 1 ORDER BY 1"
+          }
+        },
+        {
+          "id": "w0055",
+          "type": "Card",
+          "name": "cardOverdue",
+          "x": 788,
+          "y": 200,
+          "w": 368,
+          "h": 536,
+          "props": {
+            "title": "Remind these customers",
+            "subtitle": "Oldest due date first - click to open",
+            "icon": "bell",
+            "accent": "#DC2626"
+          }
+        },
+        {
+          "id": "w0056",
+          "type": "CardList",
+          "name": "listOverdue",
+          "x": 800,
+          "y": 276,
+          "w": 344,
+          "h": 448,
+          "props": {
+            "leading": "avatar",
+            "rowHeight": 60,
+            "prefix": "$",
+            "accent": "#DC2626",
+            "bindQuery": "SELECT Customer, Number || ', due ' || Due, ROUND(Total) FROM Invoices WHERE Paid_On IS NULL AND Due < date('now', 'localtime') ORDER BY Due"
+          }
+        },
+        {
+          "id": "w0057",
+          "type": "Chart",
+          "name": "chartCustomers",
+          "x": 24,
+          "y": 484,
+          "w": 480,
+          "h": 252,
+          "props": {
+            "chartType": "hbar",
+            "title": "Best customers",
+            "bindQuery": "SELECT Customer, ROUND(SUM(Total)) FROM Invoices GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+          }
+        },
+        {
+          "id": "w0058",
+          "type": "Card",
+          "name": "cardRate",
+          "x": 524,
+          "y": 484,
+          "w": 244,
+          "h": 252,
+          "props": {
+            "title": "Paid so far",
+            "subtitle": "Share of all invoiced money",
+            "icon": "circle-check",
+            "accent": "#059669"
+          }
+        },
+        {
+          "id": "w0059",
+          "type": "ProgressRing",
+          "name": "ringPaid",
+          "x": 576,
+          "y": 566,
+          "w": 140,
+          "h": 140,
+          "props": {
+            "title": "paid",
+            "accent": "#059669",
+            "thickness": 12,
+            "bindQuery": "SELECT 100.0 * SUM(CASE WHEN Paid_On IS NOT NULL THEN Total ELSE 0 END) / SUM(Total) FROM Invoices"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Invoices",
+      "title": "Invoices",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0060",
+          "type": "AppBar",
+          "name": "barInvoices",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Invoices",
+            "subtitle": "Pick an invoice to see, print or settle it",
+            "icon": "files",
+            "actions": [
+              "New invoice|plus"
+            ],
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0061",
+          "type": "TabBar",
+          "name": "tabStatus",
+          "x": 24,
+          "y": 84,
+          "w": 330,
+          "h": 38,
+          "props": {
+            "items": [
+              "All",
+              "Open",
+              "Overdue",
+              "Paid"
+            ],
+            "tabStyle": "segmented",
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0062",
+          "type": "SearchBox",
+          "name": "txtFindInvoice",
+          "x": 370,
+          "y": 86,
+          "w": 250,
+          "h": 34,
+          "props": {
+            "placeholder": "Search customer, number...",
+            "targetGrid": "gridInvoices"
+          }
+        },
+        {
+          "id": "w0063",
+          "type": "DataGrid",
+          "name": "gridInvoices",
+          "x": 24,
+          "y": 134,
+          "w": 596,
+          "h": 602,
+          "props": {
+            "bindQuery": "SELECT Number, Customer, Issued, Due, Total, CASE WHEN Paid_On IS NOT NULL THEN 'Paid' WHEN Due < date('now', 'localtime') THEN 'Overdue' ELSE 'Open' END AS Status FROM Invoices ORDER BY Issued DESC, Number DESC",
+            "editable": false
+          }
+        },
+        {
+          "id": "w0064",
+          "type": "ReportView",
+          "name": "viewInvoice",
+          "x": 640,
+          "y": 134,
+          "w": 516,
+          "h": 546,
+          "props": {}
+        },
+        {
+          "id": "w0065",
+          "type": "Badge",
+          "name": "badgeStatus",
+          "x": 640,
+          "y": 90,
+          "w": 160,
+          "h": 28,
+          "props": {
+            "text": "",
+            "variant": "neutral"
+          }
+        },
+        {
+          "id": "w0066",
+          "type": "Button",
+          "name": "btnPaid",
+          "x": 640,
+          "y": 696,
+          "w": 160,
+          "h": 38,
+          "props": {
+            "text": "Mark as paid",
+            "variant": "success",
+            "icon": "check",
+            "toolTip": "Code: C# module Billing"
+          }
+        },
+        {
+          "id": "w0067",
+          "type": "Button",
+          "name": "btnPdf",
+          "x": 812,
+          "y": 696,
+          "w": 160,
+          "h": 38,
+          "props": {
+            "text": "Save as PDF",
+            "variant": "primary",
+            "icon": "download"
+          }
+        },
+        {
+          "id": "w0068",
+          "type": "Button",
+          "name": "btnDeleteInvoice",
+          "x": 984,
+          "y": 696,
+          "w": 172,
+          "h": 38,
+          "props": {
+            "text": "Delete",
+            "variant": "outline",
+            "icon": "trash",
+            "accent": "#DC2626"
+          }
+        }
+      ]
+    },
+    {
+      "name": "NewInvoice",
+      "title": "New invoice",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0069",
+          "type": "AppBar",
+          "name": "barNew",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "New invoice",
+            "subtitle": "Choose a customer, add the lines, save",
+            "icon": "file-plus",
+            "actions": [],
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0070",
+          "type": "Steps",
+          "name": "stepsNew",
+          "x": 24,
+          "y": 84,
+          "w": 1132,
+          "h": 60,
+          "props": {
+            "items": [
+              "Customer",
+              "Lines",
+              "Save"
+            ],
+            "current": 0,
+            "clickable": false,
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0071",
+          "type": "Card",
+          "name": "cardWho",
+          "x": 24,
+          "y": 160,
+          "w": 368,
+          "h": 330,
+          "props": {
+            "title": "Customer",
+            "subtitle": "",
+            "icon": "user",
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0072",
+          "type": "Label",
+          "name": "lblCustomer",
+          "x": 44,
+          "y": 232,
+          "w": 90,
+          "h": 32,
+          "props": {
+            "text": "Customer",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0073",
+          "type": "ComboBox",
+          "name": "cboCustomer",
+          "x": 140,
+          "y": 232,
+          "w": 232,
+          "h": 32,
+          "props": {
+            "itemsQuery": "SELECT '' UNION ALL SELECT * FROM (SELECT Customer FROM Customers ORDER BY 1)"
+          }
+        },
+        {
+          "id": "w0074",
+          "type": "Label",
+          "name": "lblIssued",
+          "x": 44,
+          "y": 274,
+          "w": 90,
+          "h": 32,
+          "props": {
+            "text": "Date",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0075",
+          "type": "DateEdit",
+          "name": "dtIssued",
+          "x": 140,
+          "y": 274,
+          "w": 232,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0076",
+          "type": "Label",
+          "name": "lblDue",
+          "x": 44,
+          "y": 316,
+          "w": 90,
+          "h": 32,
+          "props": {
+            "text": "Due",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0077",
+          "type": "DateEdit",
+          "name": "dtDue",
+          "x": 140,
+          "y": 316,
+          "w": 232,
+          "h": 32,
+          "props": {}
+        },
+        {
+          "id": "w0078",
+          "type": "Label",
+          "name": "lblTax",
+          "x": 44,
+          "y": 358,
+          "w": 90,
+          "h": 32,
+          "props": {
+            "text": "Tax",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0079",
+          "type": "DoubleSpinBox",
+          "name": "spnTax",
+          "x": 140,
+          "y": 358,
+          "w": 232,
+          "h": 32,
+          "props": {
+            "value": 20.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "decimals": 1,
+            "suffix": " %"
+          }
+        },
+        {
+          "id": "w0080",
+          "type": "Label",
+          "name": "lblAddress",
+          "x": 44,
+          "y": 408,
+          "w": 328,
+          "h": 64,
+          "props": {
+            "text": "",
+            "textColor": "#64748B",
+            "wordWrap": true
+          }
+        },
+        {
+          "id": "w0081",
+          "type": "Card",
+          "name": "cardLine",
+          "x": 24,
+          "y": 506,
+          "w": 368,
+          "h": 230,
+          "props": {
+            "title": "Add a line",
+            "subtitle": "",
+            "icon": "list-plus",
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0082",
+          "type": "ComboBox",
+          "name": "cboService",
+          "x": 44,
+          "y": 576,
+          "w": 328,
+          "h": 32,
+          "props": {
+            "editable": true,
+            "itemsTable": "Services",
+            "itemsColumn": "Service"
+          }
+        },
+        {
+          "id": "w0083",
+          "type": "SpinBox",
+          "name": "spnLineQty",
+          "x": 44,
+          "y": 620,
+          "w": 100,
+          "h": 32,
+          "props": {
+            "value": 1,
+            "minimum": 1,
+            "maximum": 9999
+          }
+        },
+        {
+          "id": "w0084",
+          "type": "DoubleSpinBox",
+          "name": "spnLinePrice",
+          "x": 156,
+          "y": 620,
+          "w": 216,
+          "h": 32,
+          "props": {
+            "prefix": "$ ",
+            "minimum": 0.0
+          }
+        },
+        {
+          "id": "w0085",
+          "type": "Button",
+          "name": "btnAddLine",
+          "x": 44,
+          "y": 676,
+          "w": 328,
+          "h": 38,
+          "props": {
+            "text": "Add line",
+            "variant": "secondary",
+            "icon": "plus",
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0086",
+          "type": "DataGrid",
+          "name": "gridDraft",
+          "x": 412,
+          "y": 160,
+          "w": 744,
+          "h": 420,
+          "props": {
+            "bindQuery": "SELECT _id, Service, Quantity, Price, ROUND(Quantity * Price, 2) AS Amount FROM Draft_Lines ORDER BY _id",
+            "editable": false
+          }
+        },
+        {
+          "id": "w0087",
+          "type": "Button",
+          "name": "btnRemoveLine",
+          "x": 412,
+          "y": 596,
+          "w": 180,
+          "h": 36,
+          "props": {
+            "text": "Remove line",
+            "variant": "outline",
+            "icon": "trash",
+            "accent": "#DC2626"
+          }
+        },
+        {
+          "id": "w0088",
+          "type": "Label",
+          "name": "lblTotals",
+          "x": 760,
+          "y": 592,
+          "w": 396,
+          "h": 84,
+          "props": {
+            "text": "",
+            "alignment": "right",
+            "fontSize": 11,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0089",
+          "type": "Button",
+          "name": "btnSaveInvoice",
+          "x": 916,
+          "y": 688,
+          "w": 240,
+          "h": 44,
+          "props": {
+            "text": "Save invoice",
+            "variant": "primary",
+            "icon": "save",
+            "accent": "#4338CA",
+            "toolTip": "Code: C# module Billing"
+          }
+        },
+        {
+          "id": "w0090",
+          "type": "Button",
+          "name": "btnClearDraft",
+          "x": 760,
+          "y": 688,
+          "w": 144,
+          "h": 44,
+          "props": {
+            "text": "Start again",
+            "variant": "text",
+            "accent": "#4338CA"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Customers",
+      "title": "Customers",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0091",
+          "type": "AppBar",
+          "name": "barCustomers",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Customers",
+            "subtitle": "Double-click a cell to change it",
+            "icon": "users",
+            "actions": [
+              "New customer|user-plus"
+            ],
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0092",
+          "type": "SearchBox",
+          "name": "txtFindCustomer",
+          "x": 24,
+          "y": 86,
+          "w": 300,
+          "h": 34,
+          "props": {
+            "placeholder": "Search customers...",
+            "targetGrid": "gridCustomers"
+          }
+        },
+        {
+          "id": "w0093",
+          "type": "DataGrid",
+          "name": "gridCustomers",
+          "x": 24,
+          "y": 134,
+          "w": 744,
+          "h": 602,
+          "props": {
+            "bindTable": "Customers",
+            "editable": true
+          }
+        },
+        {
+          "id": "w0094",
+          "type": "Card",
+          "name": "cardCustomer",
+          "x": 788,
+          "y": 86,
+          "w": 368,
+          "h": 200,
+          "props": {
+            "title": "",
+            "subtitle": "",
+            "icon": "user",
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0095",
+          "type": "Label",
+          "name": "lblCustomerInfo",
+          "x": 808,
+          "y": 160,
+          "w": 328,
+          "h": 110,
+          "props": {
+            "text": "",
+            "wordWrap": true,
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0096",
+          "type": "Chart",
+          "name": "chartCustomer",
+          "x": 788,
+          "y": 302,
+          "w": 368,
+          "h": 200,
+          "props": {
+            "chartType": "bar",
+            "title": "Invoiced per month"
+          }
+        },
+        {
+          "id": "w0097",
+          "type": "Card",
+          "name": "cardHistory",
+          "x": 788,
+          "y": 518,
+          "w": 368,
+          "h": 218,
+          "props": {
+            "title": "Latest invoices",
+            "subtitle": "",
+            "icon": "clock",
+            "accent": "#4338CA"
+          }
+        },
+        {
+          "id": "w0098",
+          "type": "Timeline",
+          "name": "tlCustomer",
+          "x": 808,
+          "y": 572,
+          "w": 332,
+          "h": 152,
+          "props": {
+            "accent": "#4338CA"
+          }
+        }
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "function moveDemoDates(columns) {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = Number(db.scalar(\"SELECT CAST(julianday('now', 'localtime', 'start of day') - julianday(?) AS INTEGER)\", [base]));\n    db.begin();\n    for (var i = 0; i < columns.length; i++) {\n        var t = columns[i][0], c = columns[i][1];\n        db.exec(\"UPDATE \" + t + \" SET \" + c + \" = date(\" + c + \", ?) WHERE \" + c + \" IS NOT NULL\", [days + \" days\"]);\n    }\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\n// Invoice Studio: lists, filters and the printable invoice. Totals, saving and payments are in the C# module Billing.\nvar STATUS = \"CASE WHEN Paid_On IS NOT NULL THEN 'Paid' WHEN Due < date('now', 'localtime') THEN 'Overdue' ELSE 'Open' END\";\nvar currentNumber = \"\";\n\nfunction app_start() {\n    moveDemoDates([[\"Invoices\", \"Issued\"], [\"Invoices\", \"Due\"], [\"Invoices\", \"Paid_On\"]]);\n}\nfunction Invoices_load() {\n    showInvoice(db.scalar(\"SELECT Number FROM Invoices ORDER BY Issued DESC, Number DESC LIMIT 1\"));\n}\nfunction NewInvoice_load() { dtDue.value = DateAdd(\"d\", 30, app.today()); cboService_changed(cboService.value); ShowTotals(); }\nfunction Customers_load() { showCustomer(); }\n\nfunction sqlText(s) { return \"'\" + String(s).replace(/'/g, \"''\") + \"'\"; }\nfunction money(x) { return \"$ \" + FormatNumber(x || 0, 2); }\n\nfunction barHome_action(name) {\n    if (name == \"New invoice\") { app.showForm(\"NewInvoice\"); return; }\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"invoices.xlsx\");\n    if (path && excel.writeSheets(path, {\n        \"Invoices\": db.table(\"SELECT Number, Customer, Issued, Due, Tax_Percent, Total, Paid_On, \" + STATUS + \" AS Status FROM Invoices ORDER BY Number\"),\n        \"Lines\": db.table(\"SELECT Number, Service, Quantity, Price, Quantity * Price AS Amount FROM Invoice_Lines\"),\n        \"Customers\": db.table(\"SELECT * FROM Customers\") })) app.setStatus(\"Saved \" + path);\n}\nfunction barInvoices_action() { app.showForm(\"NewInvoice\"); }\n\nfunction listOverdue_selected(customer, index, row) {\n    var number = String(row[1]).split(\",\")[0];\n    app.showForm(\"Invoices\");\n    tabStatus.value = \"All\";\n    gridInvoices.setFilter(\"\");\n    showInvoice(number);\n}\n\nfunction tabStatus_changed(status) {\n    gridInvoices.setFilter(status == \"All\" ? \"\" : \"Status = '\" + status + \"'\");\n}\nfunction gridInvoices_selected(row) { if (row && row.Number) showInvoice(row.Number); }\n\nfunction invoiceStatus(number) { return db.scalar(\"SELECT \" + STATUS + \" FROM Invoices WHERE Number = ?\", [number]); }\n\nfunction showInvoice(number) {\n    currentNumber = number || \"\";\n    var status = number ? invoiceStatus(number) : \"\";\n    badgeStatus.text = status || \"No invoice\";\n    badgeStatus.variant = status == \"Paid\" ? \"success\" : status == \"Overdue\" ? \"danger\" : status == \"Open\" ? \"info\" : \"neutral\";\n    btnPaid.enabled = status == \"Open\" || status == \"Overdue\";\n    btnPdf.enabled = btnDeleteInvoice.enabled = !!status;\n    if (!status) { viewInvoice.html = \"\"; return; }\n    buildInvoice(number);\n    report.showIn(\"viewInvoice\");\n}\n\nfunction buildInvoice(number) {\n    var inv = db.query(\"SELECT * FROM Invoices WHERE Number = ?\", [number])[0];\n    var who = db.query(\"SELECT * FROM Customers WHERE Customer = ?\", [inv.Customer])[0] || {};\n    var net = db.scalar(\"SELECT SUM(Quantity * Price) FROM Invoice_Lines WHERE Number = ?\", [number]) || 0;\n    var esc = function (s) { return String(s || \"\").replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\"); };\n    report.clear();\n    report.title(\"Invoice \" + number);\n    report.html(\"<table width='100%'><tr><td><b>Bill to</b><br>\" + esc(inv.Customer) + \"<br>\" + esc(who.Contact) + \"<br>\" + esc(who.Address) +\n                \"</td><td align='right'><b>Date</b> \" + inv.Issued + \"<br><b>Due</b> \" + inv.Due + (inv.Paid_On ? \"<br><b>Paid</b> \" + inv.Paid_On : \"\") + \"</td></tr></table>\");\n    report.table(db.query(\"SELECT Service, Quantity, printf('%.2f', Price) AS Price, printf('%.2f', Quantity * Price) AS Amount FROM Invoice_Lines WHERE Number = ? ORDER BY _id\", [number]), \"\");\n    report.html(\"<p align='right'>Net \" + money(net) + \"<br>Tax \" + inv.Tax_Percent + \"% \" + money(inv.Total - net) + \"<br><b style='font-size:large'>Total \" + money(inv.Total) + \"</b></p>\");\n}\n\nfunction btnPdf_clicked() {\n    var path = app.saveFile(\"PDF (*.pdf)\", currentNumber + \".pdf\");\n    if (!path) return;\n    buildInvoice(currentNumber);\n    if (report.savePdf(path)) app.setStatus(\"Saved \" + path);\n}\n\nfunction btnDeleteInvoice_clicked() {\n    if (!app.confirm(\"Delete invoice \" + currentNumber + \"?\")) return;\n    db.begin();\n    db.remove(\"Invoice_Lines\", \"Number = ?\", [currentNumber]);\n    db.remove(\"Invoices\", \"Number = ?\", [currentNumber]);\n    db.commit();\n    Invoices_load();\n}\n\n// ---- new invoice\nfunction cboCustomer_changed(name) {\n    var c = db.query(\"SELECT * FROM Customers WHERE Customer = ?\", [name])[0];\n    lblAddress.text = c ? c.Contact + \"\\n\" + c.Address + \"\\nPays within \" + c.Terms_Days + \" days\" : \"\";\n    if (c) dtDue.value = DateAdd(\"d\", Number(c.Terms_Days), dtIssued.value);\n    ShowTotals();\n}\nfunction dtIssued_changed() { cboCustomer_changed(cboCustomer.value); }\nfunction cboService_changed(name) {\n    var price = db.scalar(\"SELECT Price FROM Services WHERE Service = ?\", [name]);\n    if (price) spnLinePrice.value = price;\n}\nfunction spnTax_changed() { ShowTotals(); }\nfunction btnRemoveLine_clicked() {\n    var row = gridDraft.selectedRow();\n    if (!row || !row._id) { app.message(\"Select a line first.\"); return; }\n    db.remove(\"Draft_Lines\", \"_id = ?\", [row._id]);\n    ShowTotals();\n}\nfunction btnClearDraft_clicked() { clearDraft(); }\nfunction clearDraft() {\n    db.exec(\"DELETE FROM Draft_Lines\");\n    cboCustomer.value = \"\";\n    dtIssued.value = app.today();\n    ShowTotals();\n}\n\n// ---- customers\nfunction barCustomers_action() {\n    var name = app.input(\"Name of the new customer\", \"\");\n    if (!name) return;\n    if (db.scalar(\"SELECT COUNT(*) FROM Customers WHERE Customer = ?\", [name]) > 0) { app.message(name + \" is already in the list.\"); return; }\n    db.insert(\"Customers\", { Customer: name, Terms_Days: 30 });\n    db.setCurrent(\"Customers\", gridCustomers.count() - 1);\n    showCustomer();\n}\nfunction gridCustomers_selected() { showCustomer(); }\nfunction gridCustomers_edited() { showCustomer(); }\nfunction showCustomer() {\n    var c = db.current(\"Customers\");\n    if (!c || !c.Customer) return;\n    var sum = db.query(\"SELECT COUNT(*) AS n, IFNULL(SUM(Total), 0) AS total, IFNULL(SUM(CASE WHEN Paid_On IS NULL THEN Total END), 0) AS open FROM Invoices WHERE Customer = ?\", [c.Customer])[0];\n    cardCustomer.title = c.Customer;\n    cardCustomer.set(\"subtitle\", c.Contact || \"No contact yet\");\n    lblCustomerInfo.text = (c.Email || \"\") + \"\\n\" + (c.Address || \"\") + \"\\n\" + sum.n + \" invoices, \" + money(sum.total) + \"\\nStill open: \" + money(sum.open);\n    chartCustomer.set(\"bindQuery\", \"SELECT substr(Issued, 1, 7), ROUND(SUM(Total)) FROM Invoices WHERE Customer = \" + sqlText(c.Customer) + \" GROUP BY 1 ORDER BY 1\");\n    tlCustomer.set(\"bindQuery\", \"SELECT Number || '  $' || CAST(ROUND(Total) AS INTEGER), Issued, \" + STATUS + \" FROM Invoices WHERE Customer = \" + sqlText(c.Customer) + \" ORDER BY Issued DESC LIMIT 3\");\n}\n"
+    },
+    {
+      "name": "Billing",
+      "language": "csharp",
+      "code": "// Billing (C#): invoice lines, totals, numbering and payments.\nusing System;\nusing System.Collections.Generic;\n\npublic class Billing\n{\n    double Net()\n    {\n        return Convert.ToDouble(db.Scalar(\"SELECT IFNULL(SUM(Quantity * Price), 0) FROM Draft_Lines\"));\n    }\n\n    public void ShowTotals()\n    {\n        double net = Net();\n        double tax = net * spnTax.Value / 100;\n        lblTotals.Text = string.Format(\"Net  $ {0:N2}\\nTax  $ {1:N2}\\nTotal  $ {2:N2}\", net, tax, net + tax);\n        bool hasCustomer = !string.IsNullOrEmpty(cboCustomer.Text);\n        stepsNew.Value = !hasCustomer ? 0 : net <= 0 ? 1 : 2;\n        btnSaveInvoice.Enabled = hasCustomer && net > 0;\n    }\n\n    public void btnAddLine_Click(object sender, EventArgs e)\n    {\n        if (string.IsNullOrWhiteSpace(cboService.Text))\n        {\n            MessageBox.Show(\"Type or choose a service first.\");\n            return;\n        }\n        db.Exec(\"INSERT INTO Draft_Lines (Service, Quantity, Price) VALUES (?, ?, ?)\", new List<object> { cboService.Text, spnLineQty.Value, spnLinePrice.Value });\n        spnLineQty.Value = 1;\n        ShowTotals();\n    }\n\n    public void btnSaveInvoice_Click(object sender, EventArgs e)\n    {\n        double total = Math.Round(Net() * (1 + spnTax.Value / 100), 2);\n        int next = Convert.ToInt32(db.Scalar(\"SELECT IFNULL(MAX(CAST(SUBSTR(Number, 5) AS INTEGER)), 2040) + 1 FROM Invoices\"));\n        string number = \"INV-\" + next;\n        db.Begin();\n        db.Exec(\"INSERT INTO Invoices (Number, Customer, Issued, Due, Tax_Percent, Total) VALUES (?, ?, ?, ?, ?, ?)\",\n                new List<object> { number, cboCustomer.Text, dtIssued.Value, dtDue.Value, spnTax.Value, total });\n        db.Exec(\"INSERT INTO Invoice_Lines (Number, Service, Quantity, Price) SELECT ?, Service, Quantity, Price FROM Draft_Lines ORDER BY _id\", new List<object> { number });\n        db.Commit();\n        clearDraft();\n        app.ShowForm(\"Invoices\");\n        showInvoice(number);\n        app.SetStatus(number + \" saved\");\n    }\n\n    public void btnPaid_Click(object sender, EventArgs e)\n    {\n        db.Exec(\"UPDATE Invoices SET Paid_On = ? WHERE Number = ?\", new List<object> { app.Today(), currentNumber });\n        showInvoice(currentNumber);\n        app.SetStatus(currentNumber + \" is paid\");\n    }\n}\n"
+    }
+  ]
+}
