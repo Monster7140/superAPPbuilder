@@ -17,7 +17,9 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#include <wincrypt.h>
 #ifdef _MSC_VER
+#pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "bcrypt.lib")
 #endif
 #ifndef STATUS_SUCCESS
@@ -392,11 +394,20 @@ bool UserStore::removeUser(const QString &name, QString *error)
     if (u.isAdmin() && u.active && adminCount() <= 1) { if (error) *error = QObject::tr("%1 is the last administrator and cannot be removed.").arg(u.name); return false; }
     QueryResult r = m_db->query(QStringLiteral("DELETE FROM _sgab_users WHERE username = ?"), QVariantList() << u.name);
     if (!r.ok()) { if (error) *error = r.error; return false; }
+    removeKeys(u.name);
     log(u.name, QStringLiteral("account removed"));
     return true;
 }
 
 bool UserStore::setPassword(const QString &name, const QString &password, int minLength, QString *error, bool mustChange)
+{
+    if (!storePassword(name, password, minLength, error, mustChange)) return false;
+    // the administrator takes the account back: whoever set up a face or finger has to do it again
+    removeKeys(name);
+    return true;
+}
+
+bool UserStore::storePassword(const QString &name, const QString &password, int minLength, QString *error, bool mustChange)
 {
     User u = user(name);
     QString problem = u.isValid() ? passwordProblem(password, u.name, minLength) : QObject::tr("There is no user called %1.").arg(name);
@@ -422,7 +433,7 @@ bool UserStore::changePassword(const QString &name, const QString &current, cons
         return false;
     }
     if (current == password) { if (error) *error = QObject::tr("Choose a password that is different from the current one."); return false; }
-    return setPassword(name, password, minLength, error, false);
+    return storePassword(name, password, minLength, error, false);
 }
 
 bool UserStore::setRole(const QString &name, const QString &role, QString *error)
@@ -469,7 +480,19 @@ bool UserStore::unlock(const QString &name)
     return r.ok() && r.affected > 0;
 }
 
-LoginResult UserStore::login(const QString &nameIn, const QString &password, const QDateTime &nowIn)
+LoginResult UserStore::login(const QString &name, const QString &password, const QDateTime &nowUtc)
+{
+    LoginResult res = check(name, password, nowUtc);
+    if (!res.ok) return res;
+    const QDateTime now = nowUtc.isValid() ? nowUtc.toUTC() : QDateTime::currentDateTimeUtc();
+    m_db->query(QStringLiteral("UPDATE _sgab_users SET last_login = ? WHERE username = ?"), QVariantList() << nowIso(now) << res.user.name);
+    res.user.lastLogin = now;
+    log(res.user.name, QStringLiteral("signed in"));
+    return res;
+}
+
+// The password check of login: counts wrong ones, locks, and clears the count after a right one.
+LoginResult UserStore::check(const QString &nameIn, const QString &password, const QDateTime &nowIn)
 {
     LoginResult res;
     const QDateTime now = nowIn.isValid() ? nowIn.toUTC() : QDateTime::currentDateTimeUtc();
@@ -530,15 +553,160 @@ LoginResult UserStore::login(const QString &nameIn, const QString &password, con
         const QString h = hashPassword(password);
         if (!h.isEmpty()) m_db->query(QStringLiteral("UPDATE _sgab_users SET password_hash = ? WHERE username = ?"), QVariantList() << h << u.name);
     }
-    m_db->query(QStringLiteral("UPDATE _sgab_users SET failed = 0, locked_until = NULL, last_login = ? WHERE username = ?"),
-                QVariantList() << nowIso(now) << u.name);
+    m_db->query(QStringLiteral("UPDATE _sgab_users SET failed = 0, locked_until = NULL WHERE username = ?"), QVariantList() << u.name);
     u.failed = 0;
     u.lockedUntil = QDateTime();
-    u.lastLogin = now;
-    log(u.name, QStringLiteral("signed in"));
     res.ok = true;
     res.user = u;
     return res;
+}
+
+// ---------------------------------------------------------------- face and fingerprint
+QByteArray protect(const QByteArray &data)
+{
+#ifdef Q_OS_WIN
+    DATA_BLOB in, out;
+    in.cbData = DWORD(data.size());
+    in.pbData = reinterpret_cast<BYTE *>(const_cast<char *>(data.constData()));
+    out.cbData = 0;
+    out.pbData = 0;
+    if (!CryptProtectData(&in, L"Sign-in", 0, 0, 0, CRYPTPROTECT_UI_FORBIDDEN, &out)) return QByteArray();
+    const QByteArray r = "dpapi:" + QByteArray(reinterpret_cast<const char *>(out.pbData), int(out.cbData)).toBase64();
+    LocalFree(out.pbData);
+    return r;
+#else
+    return "plain:" + data.toBase64();
+#endif
+}
+
+QByteArray unprotect(const QByteArray &data)
+{
+#ifdef Q_OS_WIN
+    if (!data.startsWith("dpapi:")) return QByteArray();
+    QByteArray enc = QByteArray::fromBase64(data.mid(6));
+    DATA_BLOB in, out;
+    in.cbData = DWORD(enc.size());
+    in.pbData = reinterpret_cast<BYTE *>(enc.data());
+    out.cbData = 0;
+    out.pbData = 0;
+    if (!CryptUnprotectData(&in, 0, 0, 0, 0, CRYPTPROTECT_UI_FORBIDDEN, &out)) return QByteArray();
+    const QByteArray r(reinterpret_cast<const char *>(out.pbData), int(out.cbData));
+    SecureZeroMemory(out.pbData, out.cbData);
+    LocalFree(out.pbData);
+    return r;
+#else
+    return data.startsWith("plain:") ? QByteArray::fromBase64(data.mid(6)) : QByteArray();
+#endif
+}
+
+static QString kindName(KeyKind k) { return k == FaceKey ? QStringLiteral("face") : QStringLiteral("fingerprint"); }
+
+QList<SignInKey> UserStore::keys(KeyKind kind, const QString &user)
+{
+    QList<SignInKey> out;
+    if (!m_db || !m_db->isOpen()) return out;
+    // the user name and the kind are inside the encrypted part: a row moved to another account in the file is refused
+    QueryResult r = m_db->query(QStringLiteral("SELECT id, username, data FROM _sgab_signin_keys WHERE kind = ? ORDER BY id"), QVariantList() << kindName(kind));
+    foreach (const QVariantList &row, r.rows) {
+        SignInKey k;
+        k.id = row.value(0).toInt();
+        k.user = row.value(1).toString();
+        k.kind = kind;
+        if (!user.isEmpty() && k.user.compare(user.trimmed(), Qt::CaseInsensitive) != 0) continue;
+        const QByteArray open = unprotect(row.value(2).toString().toLatin1());
+        const QByteArray head = kindName(kind).toUtf8() + '\n' + k.user.toLower().toUtf8() + '\n';
+        if (!open.startsWith(head)) continue;
+        k.data = open.mid(head.size());
+        out << k;
+    }
+    return out;
+}
+
+bool UserStore::setKey(const QString &userIn, KeyKind kind, const QByteArray &data, QString *error)
+{
+    const User u = user(userIn);
+    if (!u.isValid()) { if (error) *error = QObject::tr("There is no user called %1.").arg(userIn); return false; }
+    m_db->query(QStringLiteral("CREATE TABLE IF NOT EXISTS _sgab_signin_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                               "username TEXT NOT NULL COLLATE NOCASE, kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT)"));
+    const QByteArray safe = protect(kindName(kind).toUtf8() + '\n' + u.name.toLower().toUtf8() + '\n' + data);
+    if (safe.isEmpty()) { if (error) *error = QObject::tr("Windows could not encrypt the sign-in data."); return false; }
+    const QList<SignInKey> old = keys(kind, u.name);
+    QueryResult r = m_db->query(QStringLiteral("INSERT INTO _sgab_signin_keys (username, kind, data, created_at) VALUES (?, ?, ?, ?)"),
+                                QVariantList() << u.name << kindName(kind) << QString::fromLatin1(safe) << nowIso(QDateTime::currentDateTimeUtc()));
+    if (!r.ok()) { if (error) *error = r.error; return false; }
+    foreach (const SignInKey &k, old) m_db->query(QStringLiteral("DELETE FROM _sgab_signin_keys WHERE id = ?"), QVariantList() << k.id);
+    log(u.name, kindName(kind) + QStringLiteral(" sign-in set up"));
+    return true;
+}
+
+bool UserStore::removeKeys(const QString &name)
+{
+    if (!m_db || !m_db->isOpen()) return false;
+    QueryResult r = m_db->query(QStringLiteral("DELETE FROM _sgab_signin_keys WHERE username = ?"), QVariantList() << name.trimmed());
+    if (r.ok() && r.affected > 0) log(name.trimmed(), QStringLiteral("face and fingerprint sign-in removed"));
+    return r.ok() && r.affected > 0;
+}
+
+bool UserStore::removeKeys(const QString &name, KeyKind kind)
+{
+    if (!m_db || !m_db->isOpen()) return false;
+    QueryResult r = m_db->query(QStringLiteral("DELETE FROM _sgab_signin_keys WHERE username = ? AND kind = ?"), QVariantList() << name.trimmed() << kindName(kind));
+    if (r.ok() && r.affected > 0) log(name.trimmed(), kindName(kind) + QStringLiteral(" sign-in removed"));
+    return r.ok() && r.affected > 0;
+}
+
+bool UserStore::checkPassword(const QString &name, const QString &password, QString *error)
+{
+    const LoginResult r = check(name, password, QDateTime());
+    if (!r.ok && error) *error = r.error;
+    return r.ok;
+}
+
+LoginResult UserStore::loginWithKey(const QString &name, KeyKind kind)
+{
+    LoginResult res;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    User u = user(name);
+    if (!u.isValid()) { res.error = QObject::tr("There is no user called %1.").arg(name); return res; }
+    if (!u.active) {
+        res.error = QObject::tr("This account is disabled. Ask an administrator.");
+        log(u.name, QStringLiteral("refused: disabled"));
+        return res;
+    }
+    if (u.lockedUntil.isValid() && u.lockedUntil > now) {
+        res.lockedSeconds = int(qMax<qint64>(1, now.secsTo(u.lockedUntil)));
+        res.error = QObject::tr("The account is locked because of repeated wrong passwords. Try again later.");
+        log(u.name, QStringLiteral("refused: locked"));
+        return res;
+    }
+    m_db->query(QStringLiteral("UPDATE _sgab_users SET last_login = ? WHERE username = ?"), QVariantList() << nowIso(now) << u.name);
+    u.lastLogin = now;
+    log(u.name, QStringLiteral("signed in with ") + kindName(kind));
+    res.ok = true;
+    res.user = u;
+    return res;
+}
+
+void UserStore::strangerSeen() { log(QString(), QStringLiteral("failed: unknown face")); }
+
+bool UserStore::faceBlocked()
+{
+    if (!m_db || !m_db->isOpen()) return false;
+    QueryResult r = m_db->query(QStringLiteral("SELECT COUNT(*) FROM _sgab_login_log WHERE event = 'failed: unknown face' AND at > ?"),
+                                QVariantList() << nowIso(QDateTime::currentDateTimeUtc().addSecs(-300)));
+    return r.ok() && !r.rows.isEmpty() && r.rows.first().value(0).toInt() >= 5;
+}
+
+bool UserStore::stripKeys(const QString &databaseFile)
+{
+    Database db;
+    if (!db.open(databaseFile)) return false;
+    QueryResult has = db.query(QStringLiteral("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '_sgab_signin_keys'"));
+    if (!has.ok() || has.rows.isEmpty()) return false;
+    if (has.rows.first().value(0).toInt() == 0) return true;
+    const bool ok = db.query(QStringLiteral("DROP TABLE _sgab_signin_keys")).ok();
+    // rewrite the file, so the deleted rows are not left in its free pages
+    return ok && db.query(QStringLiteral("VACUUM")).ok();
 }
 
 void UserStore::log(const QString &name, const QString &event)

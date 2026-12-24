@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Builds examples/sales_manager_secure.sgab (+ its .db) from the Sales Manager example:
-the same app behind a sign-in screen, with roles per form, a user menu and a Users form.
+the same app behind a sign-in screen with sign-up, face and fingerprint sign-in (LLM edition),
+roles per form, a user menu and a Users form.
 
     python3 tools/make_secure_example.py path/to/SuperGUIAppBuilder
 
@@ -43,8 +44,8 @@ def main():
     p = json.load(open(SRC, encoding="utf-8"))
     p["name"] = "Sales Manager (secure)"
     p["database"] = "sales_manager_secure.db"
-    p["login"] = {"required": True, "form": "Login", "minPasswordLength": 8, "allowSignUp": False,
-                  "signUpRole": "user", "autoSignOutMinutes": 30}
+    p["login"] = {"required": True, "form": "Login", "minPasswordLength": 8, "allowSignUp": True,
+                  "signUpRole": "viewer", "autoSignOutMinutes": 30}
     forms = {f["name"]: f for f in p["forms"]}
 
     # roles per form: viewers only look; Sheets and Users are for administrators
@@ -57,26 +58,27 @@ def main():
     for w in dash["widgets"]:
         if w["name"] in xs:
             w["x"] = xs[w["name"]]
-    dash["widgets"].append(widget("UserMenu", "userMenu", 896, 9, 272, 46, showRole=True, showChangePassword=True,
+    dash["widgets"].append(widget("UserMenu", "userMenu", 878, 9, 294, 46, showRole=True, showChangePassword=True,
                                   accent="#2F6BED"))
 
     login = {"name": "Login", "title": "Sign in", "width": 1180, "height": 760, "background": "#EEF2F7", "widgets": [
-        widget("Icon", "icoBrand", 506, 64, 40, 40, icon="chart-column", accent="#2F6BED", tile="soft"),
-        widget("Label", "lblBrand", 552, 66, 300, 36, text="Sales Manager", fontSize=18, bold=True, textColor="#0F172A"),
-        widget("LoginPanel", "loginPanel", 400, 140, 380, 400, title="Welcome back",
+        widget("Icon", "icoBrand", 506, 24, 40, 40, icon="chart-column", accent="#2F6BED", tile="soft"),
+        widget("Label", "lblBrand", 552, 26, 300, 36, text="Sales Manager", fontSize=18, bold=True, textColor="#0F172A"),
+        widget("LoginPanel", "loginPanel", 400, 88, 380, 520, title="Welcome back",
                subtitle="Sign in to see the sales data.", buttonText="Sign in", accent="#2F6BED", icon="lock",
-               rememberUser=True, showPasswordToggle=True),
-        widget("Label", "lblDemo", 330, 580, 520, 44,
+               rememberUser=True, showPasswordToggle=True, faceSignIn=True, fingerprintSignIn=True),
+        widget("Label", "lblDemo", 330, 632, 520, 44,
                text="Demo accounts: admin / Admin-2024!  (administrator)   demo / Demo-2024!  (user)   viewer / Viewer-2024!  (viewer)",
                alignment="center", wordWrap=True, textColor="#64748B"),
-        widget("Label", "lblSecure", 330, 630, 520, 40, wordWrap=True,
-               text="Passwords are never stored: only salted PBKDF2-SHA256 hashes. 5 wrong passwords lock the account.",
+        widget("Label", "lblSecure", 330, 682, 520, 56, wordWrap=True,
+               text="Create an account, then set up your face or fingerprint to sign in without typing. Everything stays on this PC: "
+                    "no picture is saved, and passwords are kept only as salted hashes.",
                alignment="center", textColor="#94A3B8"),
     ]}
     users = {"name": "Users", "title": "Users", "width": 1180, "height": 760, "background": "#F4F6FA", "roles": "admin", "widgets": [
         widget("Panel", "pnlUsersHeader", 0, 0, 1180, 64, frame="flat", radius=0, background="#0F766E"),
         widget("Label", "lblUsersTitle", 24, 12, 600, 40, text="Users and sign-in", fontSize=16, bold=True, textColor="#FFFFFF"),
-        widget("UserMenu", "userMenuUsers", 896, 9, 272, 46),
+        widget("UserMenu", "userMenuUsers", 878, 9, 294, 46),
         widget("Label", "lblUsersHint", 24, 80, 1132, 24,
                text="Only administrators see this form. Add people, reset passwords, change roles (admin, user, viewer), "
                     "disable or unlock accounts. Roles decide which forms each person can open.",

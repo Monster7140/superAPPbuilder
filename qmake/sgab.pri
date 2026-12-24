@@ -22,6 +22,8 @@ sgab_no_llm: SGAB_NO_LLM = 1
 equals(SGAB_NO_LLM, 1) {
     DEFINES += SGAB_NO_LLM
     INCLUDEPATH += $$SGAB_ROOT/no-llm-edition/src
+} else {
+    QT += multimedia   # the camera of face sign-in
 }
 
 msvc {
@@ -48,7 +50,7 @@ defineTest(sgabLink) {
         msvc: PRE_TARGETDEPS += $$SGAB_LIB/$${l}.lib
         else: PRE_TARGETDEPS += $$SGAB_LIB/lib$${l}.a
     }
-    win32: LIBS += -lbcrypt   # BCryptGenRandom: secure random salts for password hashes
+    win32: LIBS += -lbcrypt -lcrypt32   # secure random salts and signatures, encrypted sign-in data
     export(LIBS)
     export(PRE_TARGETDEPS)
 }

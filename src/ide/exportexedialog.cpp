@@ -2,6 +2,8 @@
 #include "onefile.h"
 #include "payload.h"
 #include "aiassistant.h"
+#include "auth.h"
+#include "widgetregistry.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -50,7 +52,7 @@ QString ExportExeDialog::launcherPath()
 static const QStringList &runtimeSubdirs()
 {
     static const QStringList dirs = QStringList() << "platforms" << "sqldrivers" << "imageformats" << "styles" << "printsupport"
-                                                  << "iconengines" << "translations" << "lib" << "plugins";
+                                                  << "iconengines" << "mediaservice" << "translations" << "lib" << "plugins";
     return dirs;
 }
 
@@ -58,6 +60,21 @@ static QStringList runtimeLibraries(const QDir &ad)
 {
     return ad.entryList(QStringList() << QStringLiteral("*.dll") << QStringLiteral("*.so*") << QStringLiteral("*.dylib")
                                       << QStringLiteral("qt.conf"), QDir::Files);
+}
+
+// The face model (face.sgm) goes along with apps whose Login Panel has the Face button.
+static QString faceModel(const Project &project)
+{
+#ifndef SGAB_NO_LLM
+    foreach (const FormModel &f, project.forms) foreach (const WidgetItem &w, f.widgets)
+        if (w.type == QLatin1String("LoginPanel") && w.props.value(QStringLiteral("faceSignIn")).toBool()) {
+            const QString file = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("face.sgm"));
+            return QFileInfo::exists(file) ? file : QString();
+        }
+#else
+    Q_UNUSED(project);
+#endif
+    return QString();
 }
 
 static bool usesPython(const Project &project)
@@ -162,7 +179,7 @@ bool ExportExeDialog::copyAiPack(const QString &outDir, QStringList *log)
     return true;
 }
 
-bool ExportExeDialog::exportApp(const Project &project, const QString &databasePath, const QString &outPath, bool includeDb, bool copyRuntime,
+bool ExportExeDialog::exportApp(const Project &project, const QString &databasePathIn, const QString &outPath, bool includeDb, bool copyRuntime,
                                 bool copyPython, QStringList *log, QString *error, bool singleFile, bool includeAi)
 {
     if (includeAi && project.usesAi()) copyAiPack(QFileInfo(outPath).absolutePath(), log);
@@ -174,6 +191,18 @@ bool ExportExeDialog::exportApp(const Project &project, const QString &databaseP
     }
     QFileInfo out(outPath);
     QDir().mkpath(out.absolutePath());
+    // faces and fingerprint keys set up while testing in the builder stay on this PC
+    QString databasePath = databasePathIn;
+    QTemporaryDir clean;
+    if (includeDb && QFileInfo::exists(databasePathIn)) {
+        const QString copy = QDir(clean.path()).filePath(QStringLiteral("data.db"));
+        if (!clean.isValid() || !QFile::copy(databasePathIn, copy) || !Auth::UserStore::stripKeys(copy)) {
+            if (error) *error = QObject::tr("The database could not be prepared for the export.");
+            return false;
+        }
+        databasePath = copy;
+    }
+    const QString face = faceModel(project);
     if (singleFile) {
         const QString launcher = launcherPath();
         if (launcher.isEmpty()) {
@@ -208,6 +237,12 @@ bool ExportExeDialog::exportApp(const Project &project, const QString &databaseP
             }
             foreach (const QString &sub, runtimeSubdirs())
                 if (QDir(ad.filePath(sub)).exists()) OneFile::addDirectory(entries, ad.filePath(sub), sub + QLatin1Char('/'));
+        }
+        if (!face.isEmpty()) {
+            OneFile::Entry e;
+            e.path = QStringLiteral("face.sgm");
+            e.source = face;
+            entries << e;
         }
         bool withPython = false;
         if (copyPython && usesPython(project) && QDir(ad.filePath(QStringLiteral("python"))).exists()) {
@@ -265,6 +300,11 @@ bool ExportExeDialog::exportApp(const Project &project, const QString &databaseP
             *log << QObject::tr("No Qt runtime files found next to the IDE. On PCs without Qt, run windeployqt on the exported .exe "
                                 "or export from a deployed (release) copy of the builder.");
         }
+    }
+    if (!face.isEmpty() && QDir(appDir) != QDir(outDir)) {
+        const QString target = QDir(outDir).filePath(QStringLiteral("face.sgm"));
+        QFile::remove(target);
+        if (QFile::copy(face, target) && log) *log << QObject::tr("Included the face model for face sign-in (face.sgm)");
     }
     if (copyPython) {
         QString py = QDir(appDir).filePath(QStringLiteral("python"));
