@@ -1442,7 +1442,7 @@ var __Convert = (function () {
             return L === 'python' ? pyStr(v) : L === 'vba' ? (prec > 8 && /[\n\r\t]/.test(v) ? '(' + vbaStr(v) + ')' : vbaStr(v)) : jsStr(v);
         }
         case 'Concat': {
-            var parts = n.parts.filter(function (x) { return !(x.type === 'Lit' && x.value === ''); })
+            var parts = textParts(w, n).filter(function (x) { return !(x.type === 'Lit' && x.value === ''); })
                 .map(function (x) { return x.type === 'Cast' && x.to === 'string' ? x.value : x; });
             if (parts.length === 0) return E(w, { type: 'Lit', value: '' }, prec);
             if (L === 'vba') { s = parts.map(function (x) { return E(w, x, x.type === 'Lit' ? 8 : 9); }).join(' & '); p = 8; }
@@ -1562,7 +1562,9 @@ var __Convert = (function () {
         case 'Len': {
             if (L === 'python') return 'len(' + E(w, n.value, 0) + ')';
             if (L === 'vba') return n.text || isStr(n.value) || kindOf(w, n.value) === 'str' ? 'Len(' + E(w, n.value, 0) + ')' : E(w, n.value, 13) + '.Count';
-            if (L === 'csharp') return E(w, n.value, 13) + '.Count';
+            var isText = n.text || kindOf(w, n.value) === 'str';
+            if (L === 'csharp') return E(w, n.value, 13) + (isText ? '.Length' : '.Count');
+            if (isText && (L === 'java' || L === 'cpp')) return E(w, n.value, 13) + '.length()';
             if (L === 'java' || L === 'cpp') return E(w, n.value, 13) + '.size()';
             return E(w, n.value, 13) + '.length';
         }
@@ -1782,6 +1784,13 @@ var __Convert = (function () {
                 });
             })(body);
             params.forEach(function (p) { found[p] = null; });
+            (function walk(list) {       // declared here, nothing known: not the module variable of the same name
+                (list || []).forEach(function (s) {
+                    if (!s) return;
+                    if (s.type === 'Var' && !has(found, s.name)) found[s.name] = null;
+                    ['then', 'alt', 'body', 'handler', 'finalizer'].forEach(function (k) { if (s[k] && s[k].length !== undefined) walk(s[k]); });
+                });
+            })(body);
             w.kinds = found;
         }
         // an empty list that is filled later grows
@@ -1817,7 +1826,13 @@ var __Convert = (function () {
             var p = R_PREC[n.op], s = rTest(w, n.left, p) + ' ' + n.op + ' ' + rTest(w, n.right, p + 1);
             return prec > p ? '(' + s + ')' : s;
         }
-        if (n.type === 'Unary' && n.op === '!') { var t = '!' + rTest(w, n.value, 5); return prec > 4 ? '(' + t + ')' : t; }
+        if (n.type === 'Unary' && n.op === '!') {
+            var turned = { '==': '!=', '!=': '==', '<': '>=', '>': '<=', '<=': '>', '>=': '<' }, v = n.value;
+            if (v.type === 'Binary' && has(turned, v.op) && (/=$/.test(v.op) && v.op.length === 2 && /^[!=]/.test(v.op) || (kindOf(w, v.left) === 'num' && kindOf(w, v.right) === 'num')))
+                return rExpr(w, { type: 'Binary', op: turned[v.op], left: v.left, right: v.right }, prec);
+            if (v.type === 'Unary' && v.op === '!') return rTest(w, v.value, prec);
+            var t = '!' + (v.type === 'Binary' ? '(' + rTest(w, v, 0) + ')' : rTest(w, v, 5)); return prec > 4 ? '(' + t + ')' : t;
+        }
         if (kindOf(w, n) === 'bool') return rExpr(w, n, prec);
         if (n.type === 'Call' && n.callee.type === 'Member' && n.callee.object.name === 'RLang' && /^(is_|isTRUE|any|all|grepl|identical|inherits|isin|not|and|or|eq|ne|lt|gt|le|ge)/.test(n.callee.name)) return rExpr(w, n, prec);
         return 'truthy(' + rExpr(w, n, 0) + ')';
@@ -1825,6 +1840,12 @@ var __Convert = (function () {
     function rIndex(w, n) {          // a position from 0 -> from 1; null when it could be a name
         var k = kindOf(w, n);
         return k === 'num' ? rExpr(w, addConst(n, 1), 0) : k === 'str' ? rExpr(w, n, 0) : null;
+    }
+    function textParts(w, n) {       // "a" + b + "c" is one paste0()
+        if (n.type === 'Cast' && n.to === 'string') return textParts(w, n.value).length > 1 ? textParts(w, n.value) : [n.value];
+        if (n.type === 'Concat') return n.parts.reduce(function (list, x) { return list.concat(textParts(w, x)); }, []);
+        if (n.type === 'Binary' && n.op === '+' && kindOf(w, n) === 'str') return textParts(w, n.left).concat(textParts(w, n.right));
+        return [n];
     }
     function rExpr(w, n, prec) {
         var s, p, a;
@@ -1977,6 +1998,10 @@ var __Convert = (function () {
     function rOuter(w, ctx, name) {
         return !!ctx.fn && !has(ctx.declared, name) && !has(ctx.params, name) && !has(w.opts.known, name) && !/^(app|db|excel|analysis|report|auth|qr|ActiveSheet)$/.test(name);
     }
+    function rCount(w, n) {          // 1, 2, ... n
+        var k = n.type === 'Len' && !n.text ? kindOf(w, n.value) : null;
+        return k === 'arr' || k === 'obj' ? 'seq_along(' + rExpr(w, n.value, 0) + ')' : 'seq_len(' + rExpr(w, n, 0) + ')';
+    }
     function rBlock(w, list, ind, ctx) { ctx.depth++; writeBody(w, list, ind, ctx); ctx.depth--; }
     function changesName(list, name) {
         var found = false;
@@ -2003,7 +2028,7 @@ var __Convert = (function () {
         case 'Assign': {
             var value = s.op === '=' ? s.value : { type: 'Binary', op: s.op.charAt(0), left: s.target, right: s.value };
             if (s.op === '+=' && kindOf(w, value) === 'str') value = { type: 'Concat', parts: [s.target].concat(s.value.type === 'Concat' ? s.value.parts : [s.value]) };
-            var t = s.target, root = rootOf(t), arrow = root && rOuter(w, ctx, root) ? ' <<- ' : ' <- ';
+            var t = s.target, root = rootOf(t), arrow = root && rOuter(w, ctx, root) && (t.type === 'Id' || has(ctx.globals, root)) ? ' <<- ' : ' <- ';
             if (t.type === 'Id') {
                 if (s.maybeDecl && !has(ctx.globals || {}, t.name)) { arrow = ' <- '; ctx.declared[t.name] = true; }
                 if (!ctx.fn) ctx.declared[t.name] = true;
@@ -2028,7 +2053,7 @@ var __Convert = (function () {
             if (e.type === 'Call' && e.callee.type === 'Member') {
                 var o = e.callee.object, m = e.callee.name, on = rootOf(o);
                 var api = o.type === 'Id' && (has(w.opts.known, o.name) || /^(app|db|excel|analysis|report|auth|qr)$/.test(o.name));
-                var to = on && rOuter(w, ctx, on) ? ' <<- ' : ' <- ', list = rExpr(w, o, 13);
+                var to = on && rOuter(w, ctx, on) && has(ctx.globals, on) ? ' <<- ' : ' <- ', list = rExpr(w, o, 13);
                 if (!api && m === 'push' && e.args.length === 1 && on) { out(list + '[[length(' + list + ') + 1]]' + to + rExpr(w, e.args[0], 0)); return; }
                 if (!api && (m === 'put' || m === 'set') && e.args.length === 2 && on && kindOf(w, o) === 'obj') { out(list + '[[' + rExpr(w, e.args[0], 0) + ']]' + to + rExpr(w, e.args[1], 0)); return; }
                 if (!api && (m === 'reverse' || m === 'sort') && !e.args.length && kindOf(w, o) === 'arr') { out(list + to + (m === 'sort' ? 'sort(' : 'rev(') + list + ')'); return; }
@@ -2071,8 +2096,8 @@ var __Convert = (function () {
             }
             var a1 = rExpr(w, s.from, 10), b1 = rExpr(w, lastValue, 10), head;
             var literal = s.from.type === 'Lit' && lastValue.type === 'Lit';
-            if (!step && n1 === 0 && !literal) head = 'for (' + name + ' in seq_len(' + rExpr(w, addConst(lastValue, 1), 0) + ') - 1) {';
-            else if (!step && n1 === 1 && !literal) head = 'for (' + name + ' in seq_len(' + rExpr(w, lastValue, 0) + ')) {';
+            if (!step && n1 === 0 && !literal) head = 'for (' + name + ' in ' + rCount(w, addConst(lastValue, 1)) + ' - 1) {';
+            else if (!step && n1 === 1 && !literal) head = 'for (' + name + ' in ' + rCount(w, lastValue) + ') {';
             else {
                 var values = !step || (neg && step.value === -1) ? a1 + ':' + b1 : 'seq(' + rExpr(w, s.from, 0) + ', ' + rExpr(w, lastValue, 0) + ', by = ' + rExpr(w, step, 0) + ')';
                 if (literal && (neg ? s.from.value < lastValue.value : s.from.value > lastValue.value)) return;      // never runs
@@ -2124,7 +2149,7 @@ var __Convert = (function () {
                 rBlock(w, s.handler, ind + 1, ctx);
                 ctx.declared = saved;
                 ctx.handler = was;
-                if (leaves) w.out(ind + 1, 'NULL');
+                if (leaves && s.handler[s.handler.length - 1].type !== 'Return') w.out(ind + 1, 'NULL');
             }
             if (s.finalizer) { w.out(ind, '}, finally = {'); rBlock(w, s.finalizer, ind + 1, ctx); }
             w.out(ind, '})');
@@ -2618,7 +2643,8 @@ var __Convert = (function () {
         var globals = {};
         items.forEach(function (s) { if (s.type === 'Var') globals[s.name] = true; });
         findKinds(w, items, []);
-        w.moduleKinds = w.kinds;
+        w.moduleKinds = {};
+        Object.keys(globals).forEach(function (name) { if (has(w.kinds, name)) w.moduleKinds[name] = w.kinds[name]; });
         var moduleCtx = { declared: {}, params: {}, pending: {}, loops: [], fn: '', depth: 0, globals: {}, sourceLines: sourceLines };
         var prevWasFn = false;
         for (var i = 0; i < items.length; i++) {
