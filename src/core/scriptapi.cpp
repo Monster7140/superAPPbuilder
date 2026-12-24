@@ -1254,18 +1254,35 @@ QVariant WidgetProxy::formula(const QVariant &a, const QVariant &b, const QVaria
     return sw->formula(sheetArg(sw, usedB ? sheet : b), r, c);
 }
 
+QVariant WidgetProxy::shiftFormula(const QVariant &formula, const QVariant &rows, const QVariant &columns)
+{
+    return FormulaEngine::shifted(str(formula), normalize(rows).toInt(), normalize(columns).toInt());
+}
+
 void WidgetProxy::setFormat(const QVariant &range, const QVariant &format, const QVariant &sheet)
 {
     REQUIRE_SHEET();
     const QList<QRect> r = FormulaEngine::references(str(range).toUpper());
     const int s = sheetArg(sw, sheet);
     if (r.isEmpty() || s < 0) { m_rt->reportError(QStringLiteral("%1.setFormat: '%2' is no range such as B2:B9").arg(m_name, str(range))); return; }
+    const QVariantMap look = normalize(format).toMap();
     // whole columns end where the data ends
     const QRect used = r.first() & QRect(0, 0, qMax(sw->columnCount(s), 1), qMax(sw->rowCount(s), 1));
     const QRect area = r.first().width() > 1000 || r.first().height() > 100000 ? used : r.first();
     for (int row = area.top(); row <= area.bottom(); ++row) for (int c = area.left(); c <= area.right(); ++c) {
         CellStyle st = sw->cellStyle(s, row, c);
-        st.format = NumberFormat::resolve(str(format));
+        if (look.isEmpty()) st.format = NumberFormat::resolve(str(format));
+        else for (QVariantMap::const_iterator it = look.constBegin(); it != look.constEnd(); ++it) {
+            const QString k = it.key().toLower();
+            if (k == QLatin1String("format")) st.format = NumberFormat::resolve(it.value().toString());
+            else if (k == QLatin1String("bold")) st.bold = it.value().toBool();
+            else if (k == QLatin1String("italic")) st.italic = it.value().toBool();
+            else if (k == QLatin1String("underline")) st.underline = it.value().toBool();
+            else if (k == QLatin1String("color")) st.color = QColor(it.value().toString()).name();
+            else if (k == QLatin1String("background")) st.background = QColor(it.value().toString()).name();
+            else if (k == QLatin1String("align")) st.align = it.value().toString().toLower();
+            else { m_rt->reportError(QStringLiteral("%1.setFormat: unknown setting '%2' (format, bold, italic, underline, color, background, align)").arg(m_name, it.key())); return; }
+        }
         sw->setCellStyle(s, QRect(c, row, 1, 1), st);
     }
 }

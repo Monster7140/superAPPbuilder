@@ -1,0 +1,186 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Table Studio",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "table_studio.db",
+  "startForm": "OrdersForm",
+  "showFormTabs": true,
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "OrdersForm",
+      "title": "Orders",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "t0001",
+          "type": "AppBar",
+          "name": "barOrders",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Table Studio",
+            "subtitle": "Filter, sort, calculate and format tables like in Excel",
+            "icon": "table",
+            "actions": [],
+            "accent": "#1D6F42"
+          }
+        },
+        {
+          "id": "t0002",
+          "type": "Button",
+          "name": "btnAll",
+          "x": 24,
+          "y": 84,
+          "w": 100,
+          "h": 32,
+          "props": {
+            "text": "All orders"
+          }
+        },
+        {
+          "id": "t0003",
+          "type": "Button",
+          "name": "btnLate",
+          "x": 132,
+          "y": 84,
+          "w": 100,
+          "h": 32,
+          "props": {
+            "text": "Late only"
+          }
+        },
+        {
+          "id": "t0004",
+          "type": "Button",
+          "name": "btnBig",
+          "x": 240,
+          "y": 84,
+          "w": 100,
+          "h": 32,
+          "props": {
+            "text": "Ten largest"
+          }
+        },
+        {
+          "id": "t0005",
+          "type": "Label",
+          "name": "lblCount",
+          "x": 360,
+          "y": 84,
+          "w": 796,
+          "h": 32,
+          "props": {
+            "text": ""
+          }
+        },
+        {
+          "id": "t0006",
+          "type": "DataGrid",
+          "name": "gridOrders",
+          "x": 24,
+          "y": 128,
+          "w": 1132,
+          "h": 616,
+          "props": {
+            "bindTable": "Orders",
+            "columnSettings": "Ordered | format=d mmm yyyy | width=105\nCustomer | listFrom=Customers.Name | required | width=130\nProduct | listFrom=Products.Name | required | width=130\nStatus | list=Open, Shipped, Paid, Late | type=badge | width=90\nQuantity | title=Qty | min=1 | max=500 | message=The quantity must be between 1 and 500 | total=sum | width=70\nUnit_Price | title=Unit price | format=$#,##0.00 | min=0 | width=95\nDiscount | format=0% | min=0 | max=0.5 | width=80\nAmount | format=$#,##0.00 | formula==ROUND([Quantity] * [Unit_Price] * (1 - [Discount]), 2) | total=sum | width=120\nProgress | type=progress | total=avg | width=110\nRating | type=stars | width=95\nExpress | type=checkbox",
+            "conditionalFormats": "Status = Late : red\nStatus = Paid : green\nAmount : bar #86C5A0\nQuantity > 9 : bold blue",
+            "frozenColumns": 2,
+            "showToolbar": true,
+            "showTotals": true,
+            "showStatusBar": true,
+            "rowHeight": 28
+          }
+        }
+      ]
+    },
+    {
+      "name": "BudgetForm",
+      "title": "Budget",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "t0007",
+          "type": "AppBar",
+          "name": "barBudget",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Budget",
+            "subtitle": "A spreadsheet with live formulas. Change a number and watch the totals",
+            "icon": "calculator",
+            "actions": [],
+            "accent": "#1D6F42"
+          }
+        },
+        {
+          "id": "t0008",
+          "type": "Spreadsheet",
+          "name": "sheetBudget",
+          "x": 24,
+          "y": 84,
+          "w": 1132,
+          "h": 660,
+          "props": {
+            "showToolbar": true,
+            "showFormulaBar": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "TablesForm",
+      "title": "Tables",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "t0009",
+          "type": "AppBar",
+          "name": "barTables",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Tables",
+            "subtitle": "Make your own tables, add columns, import Excel files",
+            "icon": "database",
+            "actions": [],
+            "accent": "#1D6F42"
+          }
+        },
+        {
+          "id": "t0010",
+          "type": "TableManager",
+          "name": "tables",
+          "x": 24,
+          "y": 84,
+          "w": 1132,
+          "h": 660,
+          "props": {}
+        }
+      ]
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "// Orders: the grid does filtering, sorting, totals and undo by itself. The code only adds shortcuts.\nfunction OrdersForm_load() { showCount(); }\n\nfunction showCount() {\n    lblCount.text = gridOrders.rowCount() + \" orders, \" + Number(gridOrders.total(\"Amount\")).toFixed(2) + \" in total\";\n}\nfunction gridOrders_filtered(rows) { showCount(); }\nfunction gridOrders_cellEdited(row, column, value, before) { showCount(); }\nfunction gridOrders_rowAdded(id) { showCount(); }\nfunction gridOrders_rowsDeleted(count) { showCount(); }\n\nfunction btnLate_clicked() { gridOrders.clearFilters(); gridOrders.filterColumn(\"Status\", [\"Late\"]); }\nfunction btnBig_clicked() { gridOrders.clearFilters(); gridOrders.filterColumn(\"Amount\", \"top 10\"); gridOrders.sortBy(\"Amount desc\"); }\nfunction btnAll_clicked() { gridOrders.clearFilters(); gridOrders.sortBy(\"\"); }\n\n// Budget: a workbook made in code. Every total is a formula, so it follows what is typed.\nfunction BudgetForm_load() {\n    if (sheetBudget.sheets().length > 0) return;\n    var months = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\"];\n    var lines = [[\"Sales\", [18200, 19400, 21150, 20800, 23300, 24100]], [\"Services\", [6400, 6100, 7050, 7600, 7300, 8200]],\n                 [\"Salaries\", [-11800, -11800, -11800, -12400, -12400, -12400]], [\"Rent\", [-2400, -2400, -2400, -2400, -2400, -2400]],\n                 [\"Marketing\", [-1500, -900, -2200, -1800, -1200, -2600]], [\"Software\", [-620, -620, -640, -640, -690, -690]]];\n    sheetBudget.addSheet(\"Budget\");\n    sheetBudget.setCell(\"A1\", \"Budget\");\n    for (var m = 0; m < months.length; m++) sheetBudget.setCell(1, m + 2, months[m]);\n    sheetBudget.setCell(\"H1\", \"Total\");\n    sheetBudget.setCell(\"I1\", \"Share\");\n    for (var i = 0; i < lines.length; i++) {\n        var row = i + 2;\n        sheetBudget.setCell(row, 1, lines[i][0]);\n        for (m = 0; m < months.length; m++) sheetBudget.setCell(row, m + 2, lines[i][1][m]);\n        sheetBudget.setCell(row, 8, \"=SUM(B\" + row + \":G\" + row + \")\");\n        sheetBudget.setCell(row, 9, \"=H\" + row + \"/SUMIF(H$2:H$7,IF(H\" + row + \">0,\\\">0\\\",\\\"<0\\\"))\");\n    }\n    sheetBudget.setCell(\"A9\", \"Result\");\n    sheetBudget.setCell(\"A10\", \"Running total\");\n    sheetBudget.setCell(\"A11\", \"Best month\");\n    var letters = \"BCDEFGH\";\n    for (m = 0; m < letters.length; m++) sheetBudget.setCell(9, m + 2, \"=SUM(\" + letters[m] + \"2:\" + letters[m] + \"7)\");\n    for (m = 0; m < 6; m++) sheetBudget.setCell(10, m + 2, \"=SUM($B$9:\" + letters[m] + \"9)\");\n    sheetBudget.setCell(\"B11\", \"=INDEX(B1:G1,MATCH(MAX(B9:G9),B9:G9,0))\");\n    sheetBudget.setFormat(\"B2:H10\", \"$#,##0;[Red]-$#,##0\");\n    sheetBudget.setFormat(\"I2:I7\", \"0.0%\");\n    sheetBudget.setFormat(\"A1:I1\", {bold: true, background: \"#DDEFE3\"});\n    sheetBudget.setFormat(\"B1:I1\", {align: \"right\"});\n    sheetBudget.setFormat(\"A9:H9\", {bold: true, background: \"#F1F5F9\"});\n    sheetBudget.setFormat(\"B11\", {bold: true, color: \"#1D6F42\", align: \"right\"});\n\n    sheetBudget.addSheet(\"Loan\");\n    var loan = [[\"Amount\", 25000], [\"Interest per year\", 0.049], [\"Years\", 5], [\"Monthly payment\", \"=-PMT(B2/12,B3*12,B1)\"],\n                [\"Paid in total\", \"=B4*B3*12\"], [\"Interest in total\", \"=B5-B1\"], [\"Last payment\", \"=EDATE(TODAY(),B3*12)\"]];\n    for (i = 0; i < loan.length; i++) { sheetBudget.setCell(i + 1, 1, loan[i][0]); sheetBudget.setCell(i + 1, 2, loan[i][1]); }\n    sheetBudget.setFormat(\"B1:B6\", \"$#,##0.00\");\n    sheetBudget.setFormat(\"B2\", \"0.0%\");\n    sheetBudget.setFormat(\"B3\", \"0\");\n    sheetBudget.setFormat(\"B7\", \"d mmm yyyy\");\n    sheetBudget.setFormat(\"A4:B4\", {bold: true, background: \"#DDEFE3\"});\n    sheetBudget.selectSheet(\"Budget\");\n}\n"
+    }
+  ]
+}

@@ -22,6 +22,13 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+bool TableManagerWidget::event(QEvent *e)
+{
+    const bool r = QWidget::event(e);
+    if (m_search && (e->type() == QEvent::Show || e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)) IconSet::tint(this, m_search->palette().color(QPalette::Text));
+    return r;
+}
+
 TableManagerWidget::TableManagerWidget(QWidget *parent) : QWidget(parent)
 {
     QHBoxLayout *h = new QHBoxLayout(this);
@@ -31,7 +38,7 @@ TableManagerWidget::TableManagerWidget(QWidget *parent) : QWidget(parent)
     left->setSpacing(6);
     auto button = [this](const char *icon, const QString &text) {
         QToolButton *b = new QToolButton(this);
-        b->setIcon(IconSet::icon(QLatin1String(icon), palette().color(QPalette::WindowText)));
+        b->setProperty("sgabIcon", QLatin1String(icon));
         b->setText(text);
         b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         b->setFocusPolicy(Qt::NoFocus);

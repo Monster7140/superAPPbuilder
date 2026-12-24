@@ -373,6 +373,7 @@ public:
     Q_INVOKABLE QVariant currentSheet();
     Q_INVOKABLE void selectSheet(const QVariant &sheet);
     Q_INVOKABLE QVariant formula(const QVariant &a, const QVariant &b = QVariant(), const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant shiftFormula(const QVariant &formula, const QVariant &rows, const QVariant &columns);
     Q_INVOKABLE void setFormat(const QVariant &range, const QVariant &format, const QVariant &sheet = QVariant());
     Q_INVOKABLE QVariant Formula(const QVariant &a, const QVariant &b = QVariant(), const QVariant &s = QVariant()) { return formula(a, b, s); }
     Q_INVOKABLE void SetFormat(const QVariant &r, const QVariant &f, const QVariant &s = QVariant()) { setFormat(r, f, s); }

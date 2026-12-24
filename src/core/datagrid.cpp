@@ -33,6 +33,7 @@
 #include <QSqlRecord>
 #include <QStyledItemDelegate>
 #include <QToolButton>
+#include <QAbstractButton>
 #include <QToolTip>
 #include <QUrl>
 #include <QWheelEvent>
@@ -49,6 +50,10 @@ QColor mix(const QColor &a, const QColor &b, double t)
 
 const int kHeaderButton = 18;
 const int kStatusHeight = 22;
+const int kToolBarHeight = 32;
+
+// The app's accent: style sheets give the views a pale highlight for selected cells
+QColor accentColor() { return qApp->palette().color(QPalette::Highlight); }
 const int kUndoSteps = 200;
 
 } // namespace
@@ -91,7 +96,7 @@ protected:
         p->restore();
         const GridColumn c = m_grid->column(logical);
         const bool filtered = m_grid->columnFilter(c.name).active();
-        const QColor ink = palette().color(QPalette::ButtonText), accent = palette().color(QPalette::Highlight);
+        const QColor ink = palette().color(QPalette::ButtonText), accent = accentColor();
         QRect text = rect.adjusted(7, 0, -4, 0);
         const bool button = m_grid->filterButtons();
         if (button) {
@@ -250,7 +255,7 @@ public:
         if (s.underline) o.font.setUnderline(true);
         if (!s.color.isEmpty()) o.palette.setColor(QPalette::Text, QColor(s.color));
         const bool selected = o.state & QStyle::State_Selected;
-        const QColor accent = o.palette.color(QPalette::Highlight);
+        const QColor accent = accentColor();
         // Cell selections are a light tint (like Excel) so formats stay readable; whole-row mode keeps the solid colour.
         if (selected) o.palette.setColor(QPalette::HighlightedText, o.palette.color(QPalette::Text));
         const QColor base = o.palette.color(QPalette::Base);
@@ -311,10 +316,13 @@ public:
         } else if (type == QLatin1String("badge") && !o.text.isEmpty()) {
             CellStyle look2 = s;
             if (look2.background.isEmpty()) {   // a steady colour per text
-                static const char *names[] = {"blue", "green", "orange", "purple", "red", "yellow", "gray"};
+                static const QRegExp good("paid|done|complete[d]?|active|approved|yes|ok|closed|delivered|in stock", Qt::CaseInsensitive),
+                    bad("late|overdue|failed|cancell?ed|rejected|blocked|error|no|critical|out of stock|high", Qt::CaseInsensitive),
+                    wait("open|pending|waiting|draft|new|in progress|on hold|low|medium", Qt::CaseInsensitive);
+                static const char *names[] = {"blue", "purple", "gray", "orange"};
                 uint h = 0;
                 for (int k = 0; k < o.text.size(); ++k) h = h * 31 + o.text.at(k).toLower().unicode();
-                GridRule::namedStyle(QLatin1String(names[h % 7]), &look2);
+                GridRule::namedStyle(QLatin1String(good.exactMatch(o.text) ? "green" : bad.exactMatch(o.text) ? "red" : wait.exactMatch(o.text) ? "yellow" : names[h % 4]), &look2);
             }
             const QFontMetrics fm(o.font);
             const int w = qMin(tr.width(), sgabTextWidth(fm, o.text) + 16), h = qMin(o.rect.height() - 4, fm.height() + 3);
@@ -485,7 +493,7 @@ protected:
     {
         QPainter p(this);
         const QPalette pal = m_grid->palette();
-        const QColor text = pal.color(QPalette::Text), accent = pal.color(QPalette::Highlight);
+        const QColor text = pal.color(QPalette::Text), accent = accentColor();
         const QRect vp = m_grid->viewport()->geometry();
         const int left = vp.left() - x(), th = totalsHeight();
         if (th > 0) {
@@ -631,12 +639,13 @@ public:
         m_redo->setEnabled(!m_grid->redoText().isEmpty());
         m_clear->setEnabled(m_grid->hasFilters());
         m_custom->setVisible(customize);
+        IconSet::tint(this, m_grid->palette().color(QPalette::Text));
     }
 private:
     template <class F> QToolButton *button(const char *icon, const char *tip, F f)
     {
         QToolButton *b = new QToolButton(this);
-        b->setIcon(IconSet::icon(QLatin1String(icon), palette().color(QPalette::WindowText)));
+        b->setProperty("sgabIcon", QLatin1String(icon));
         b->setIconSize(QSize(16, 16));
         b->setToolTip(gtr(tip));
         b->setAccessibleName(gtr(tip));
@@ -943,8 +952,9 @@ void DataGridView::autoFitColumns()
     for (int l = 0; l < m_names.size(); ++l) {
         const GridColumn c = column(l);
         if (c.width > 0) setColumnWidth(l, qRound(c.width * m_zoom / 100.0));
-        else if (columnWidth(l) > 260) setColumnWidth(l, 260);
-        else if (columnType(l) == QLatin1String("progress")) setColumnWidth(l, qMax(columnWidth(l), 130));
+        else setColumnWidth(l, qMin(columnWidth(l) + 10, 260));
+        if (c.width > 0) continue;
+        if (columnType(l) == QLatin1String("progress")) setColumnWidth(l, qMax(columnWidth(l), 130));
         else if (columnType(l) == QLatin1String("stars")) setColumnWidth(l, qMax(columnWidth(l), 96));
     }
     m_applying = false;
@@ -963,23 +973,42 @@ QList<int> DataGridView::shownColumns() const
 
 void DataGridView::layoutParts()
 {
-    const int fw = frameWidth(), top = m_toolbar ? 30 : 0;
-    const int bottom = (m_totals ? qRound(m_rowHeight * m_zoom / 100.0) + 2 : 0) + (m_status ? kStatusHeight : 0);
-    if (contentsMargins() != QMargins(fw, fw + top, fw, fw + bottom)) setContentsMargins(fw, fw + top, fw, fw + bottom);
-    if (m_toolbar) { m_toolbar->setGeometry(0, 0, width(), top); m_toolbar->sync(m_customize); }
+    const int fw = frameWidth(), top = m_toolbar ? kToolBarHeight : 0, bottom = footerHeight();
+    if (m_toolbar) { m_toolbar->setGeometry(fw + 4, fw, width() - 2 * fw - 8, top); m_toolbar->sync(m_customize); m_toolbar->raise(); }
     m_footer->setVisible(bottom > 0);
-    m_footer->setGeometry(fw, height() - bottom - fw, width() - 2 * fw, bottom);
-    m_footer->raise();
-    syncFrozen();
+    updateGeometries();
 }
+
+int DataGridView::footerHeight() const { return (m_totals ? qRound(m_rowHeight * m_zoom / 100.0) + 2 : 0) + (m_status ? kStatusHeight : 0); }
 
 void DataGridView::resizeEvent(QResizeEvent *e) { QTableView::resizeEvent(e); layoutParts(); }
 void DataGridView::changeEvent(QEvent *e) { QTableView::changeEvent(e); if (e->type() == QEvent::StyleChange && m_footer) layoutParts(); }
+// QTableView gives everything below the header to the cells. The toolbar above the header and the totals
+// below the cells need room, so the margins, the headers and the scroll range are corrected afterwards.
 void DataGridView::updateGeometries()
 {
-    QTableView::updateGeometries();
     if (m_inGeometry) return;
     m_inGeometry = true;
+    const int scrolled = verticalScrollBar()->value();
+    QTableView::updateGeometries();
+    const int top = m_toolbar ? kToolBarHeight : 0, bottom = m_footer ? footerHeight() : 0;
+    if (top || bottom) {
+        QHeaderView *vh = verticalHeader();
+        const int left = vh->isHidden() ? 0 : vh->width(), head = m_header->isHidden() ? 0 : m_header->height();
+        setViewportMargins(left, head + top, 0, bottom);
+        int page = 0, y = 0;
+        const int rows = model() ? model()->rowCount() : 0;
+        for (int r = rows - 1; r >= 0; --r) { y += rowHeight(r); if (y > viewport()->height()) break; ++page; }
+        verticalScrollBar()->setRange(0, rows - qMax(page, rows ? 1 : 0));
+        verticalScrollBar()->setPageStep(qMax(1, page));
+        verticalScrollBar()->setValue(scrolled);
+        const QRect vp = viewport()->geometry();
+        vh->setGeometry(vp.left() - left, vp.top(), left, vp.height());
+        m_header->setGeometry(vp.left(), vp.top() - head, vp.width(), head);
+        m_footer->setGeometry(vp.left() - left, vp.bottom() + 1, vp.width() + left, bottom);      // above the scroll bar, if there is one
+        m_footer->raise();
+        foreach (QAbstractButton *b, findChildren<QAbstractButton *>(QString(), Qt::FindDirectChildrenOnly)) b->setGeometry(vp.left() - left, vp.top() - head, left, head);   // the corner
+    }
     syncFrozen();
     m_inGeometry = false;
 }
@@ -988,7 +1017,11 @@ void DataGridView::setFrozenColumns(int n)
 {
     m_frozenCount = qMax(0, n);
     if (!m_frozenCount || !model()) { if (m_frozen) { m_frozen->hide(); } return; }
-    if (!m_frozen) m_frozen = new GridFrozenView(this);
+    if (!m_frozen) {
+        m_frozen = new GridFrozenView(this);
+        m_frozen->setObjectName(QStringLiteral("sgabFrozenColumns"));
+        m_frozen->setStyleSheet(QStringLiteral("#sgabFrozenColumns { border: 0; border-radius: 0; padding: 0; }"));
+    }
     if (m_frozen->model() != model()) m_frozen->setModel(model());
     if (m_frozen->selectionModel() != selectionModel()) {
         QItemSelectionModel *own = m_frozen->selectionModel();
@@ -1232,6 +1265,7 @@ QString DataGridView::totalText(int l) const
     if (!v.isValid() || v.isNull()) return QString();
     if (c.total == QLatin1String("count") || c.total == QLatin1String("distinct")) return NumberFormat::format(v, QStringLiteral("#,##0"));
     if (!c.format.isEmpty()) return NumberFormat::format(v, c.format);
+    if (columnType(l) == QLatin1String("progress") && c.total != QLatin1String("sum")) return NumberFormat::format(v, QStringLiteral("0")) + '%';
     return NumberFormat::isNumber(v) ? NumberFormat::format(v, v.toDouble() == std::floor(v.toDouble()) ? QStringLiteral("#,##0") : QStringLiteral("#,##0.00")) : NumberFormat::plain(v);
 }
 
@@ -2297,7 +2331,7 @@ void DataGridView::paintEvent(QPaintEvent *e)
     if (m_design || !m_cellsMode || !model() || !currentIndex().isValid()) return;
     const QList<int> shown = shownColumns();
     QPainter p(viewport());
-    const QColor accent = palette().color(QPalette::Highlight);
+    const QColor accent = accentColor();
     auto outline = [&](const QRect &r) {
         if (!r.isValid() || r.right() >= shown.size() || r.bottom() >= model()->rowCount()) return QRect();
         return visualRect(model()->index(r.top(), shown.at(r.left()))) | visualRect(model()->index(r.bottom(), shown.at(r.right())));

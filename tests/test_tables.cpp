@@ -533,6 +533,22 @@ private slots:
         QVERIFY2(out.contains("1Qty12<10") && out.contains("added 6") && out.contains("filtered 2"), qPrintable(out));
     }
 
+    void vbaFormulasAndLooks()
+    {
+        AppRuntime *rt = run(QList<WidgetItem>() << item("Spreadsheet", "ss", QRect(0, 0, 600, 300)) << item("Label", "out", QRect(0, 310, 200, 20)));
+        SpreadsheetWidget *ss = qobject_cast<SpreadsheetWidget *>(rt->widget("ss"));
+        ss->addSheet("Plan", QVector<QVariantList>() << (QVariantList() << 2.0 << 5.0) << (QVariantList() << 3.0 << 7.0));
+        bool ok = false;
+        const QString r = rt->scripts()->evaluate("Worksheets(\"Plan\").Range(\"C1:C2\").Formula = \"=A1*B1\"\nWorksheets(\"Plan\").Range(\"C3\").Value = \"=SUM(C1:C2)\"\n"
+            "Worksheets(\"Plan\").Range(\"C3\").Font.Bold = True\nWorksheets(\"Plan\").Range(\"C3\").Interior.Color = RGB(255, 242, 179)\n"
+            "Worksheets(\"Plan\").Range(\"C1:C3\").NumberFormat = \"$#,##0\"\nout.text = Worksheets(\"Plan\").Range(\"C2\").Formula & \" \" & Worksheets(\"Plan\").Range(\"C3\").Value", "vba", &ok);
+        QVERIFY2(ok, qPrintable(r + rt->outputLog().join("\n")));
+        QCOMPARE(qobject_cast<QLabel *>(rt->widget("out"))->text(), QString("=A2*B2 31"));
+        QVERIFY(ss->cellStyle(0, 2, 2).bold);
+        QCOMPARE(ss->cellStyle(0, 2, 2).background, QString("#fff2b3"));
+        QCOMPARE(ss->cellStyle(0, 1, 2).format, QString("$#,##0"));
+    }
+
     void rememberedLayout()
     {
         QVariantMap p;

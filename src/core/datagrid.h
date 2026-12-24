@@ -184,6 +184,7 @@ private:
     void applyColumns();
     void refreshRules() const;
     void layoutParts();
+    int footerHeight() const;
     void syncFrozen();
     void saveLayout();
     void loadLayout();

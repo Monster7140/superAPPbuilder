@@ -218,7 +218,8 @@ const Doc kDocs[] = {
     { "widget.replaceAll", "number", "Replaces a text in every cell shown; returns the number of cells." },
     { "widget.exportTo", "bool", "Saves what the grid shows as .xlsx or .csv, with titles, formats and totals." },
     { "widget.formula", "text", "Formula of a cell, e.g. formula('B3') is '=SUM(B1:B2)'." },
-    { "widget.setFormat", "", "Number format of cells, e.g. setFormat('B2:B9', '#,##0.00')." },
+    { "widget.shiftFormula", "text", "The formula as it reads after copying it some rows down and columns right, e.g. shiftFormula('A1*2', 1, 0) is 'A2*2'." },
+    { "widget.setFormat", "", "Format of cells, e.g. setFormat('B2:B9', '#,##0.00') or setFormat('A1:C1', {bold: true, background: '#FFF2B3'})." },
     { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab)." },
     { "widget.sheets", "list", "Sheet names of a spreadsheet." },
     { "widget.currentSheet", "text", "Name of the sheet that is shown." },
@@ -372,7 +373,7 @@ QString groupOf(const QString &member)
         const char *list[] = { "items", "currentIndex", "currentText", "addItem", "setItems", "count", 0 };
         const char *grid[] = { "selectedRow", "selectedIndex", "rows", "setTable", "setFilter", "next", "previous", 0 };
         const char *query[] = { "setQuery", 0 };
-        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "rowCount", "columnCount",
+        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "shiftFormula", "rowCount", "columnCount",
                                 "sheetRows", "addSheet", "save", "toTable", "files", 0 };
         const char *cells[] = { "cell", "setCell", 0 };
         const char *datagrid[] = { "selectedRows", "sortBy", "filterColumn", "clearFilters", "column", "setColumn", "highlight", "total", "addRow",

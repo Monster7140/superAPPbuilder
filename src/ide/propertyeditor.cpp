@@ -1,6 +1,7 @@
 #include "theme.h"
 #include "propertyeditor.h"
 #include "database.h"
+#include "griddialogs.h"
 #include "widgetregistry.h"
 
 #include <QCheckBox>
@@ -19,6 +20,7 @@
 #include <QRegExpValidator>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -324,6 +326,23 @@ QWidget *PropertyEditor::makeEditor(const QString &key, const QString &type, con
                 e->setText(l.join(QStringLiteral("; ")));
                 emitChange(key, l, forForm);
                 return;
+            }
+            if (key == QLatin1String("columnSettings") || key == QLatin1String("conditionalFormats")) {
+                // both texts in one window, with the columns of the bound table
+                const QStringList names = columnOptions();
+                const QList<WidgetItem *> sel = items();
+                if (!names.isEmpty() && !sel.isEmpty()) {
+                    const QString columns = sel.first()->prop(QStringLiteral("columnSettings")).toString(), rules = sel.first()->prop(QStringLiteral("conditionalFormats")).toString();
+                    QStringList types;
+                    foreach (const ColumnDef &c, m_db->columns(sel.first()->prop(QStringLiteral("bindTable")).toString())) if (names.contains(c.name)) types << c.type;
+                    GridColumnsDialog d(names, types, columns, rules, this);
+                    if (d.exec() != QDialog::Accepted) return;
+                    const bool one = d.columnSettings() != columns, two = d.conditionalFormats() != rules;
+                    if (one) emitChange(QStringLiteral("columnSettings"), d.columnSettings(), forForm);
+                    if (two) emitChange(QStringLiteral("conditionalFormats"), d.conditionalFormats(), forForm);
+                    if (one || two) QTimer::singleShot(0, this, [this]() { refresh(); });     // this button goes away with it
+                    return;
+                }
             }
             QString cur = full.toString();
             QString t = editLongText(this, type == QLatin1String("sql") ? tr("SQL query") : tr("Edit %1").arg(key), cur, type == QLatin1String("sql"), m_db);

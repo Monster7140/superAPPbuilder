@@ -34,6 +34,9 @@ signals:
     void tablesChanged();
     void importRequested();
 
+protected:
+    bool event(QEvent *e) override;
+
 private:
     void newTable();
     void tableMenu(const QPoint &globalPos);
@@ -47,7 +50,7 @@ private:
     QStringList m_only;
     QString m_current;
     QListWidget *m_list;
-    QLineEdit *m_search;
+    QLineEdit *m_search = 0;
     QLabel *m_title;
     QToolButton *m_new, *m_import, *m_table, *m_columns;
     DataGridView *m_grid;

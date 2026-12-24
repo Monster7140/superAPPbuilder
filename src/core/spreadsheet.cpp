@@ -69,11 +69,11 @@ protected:
         QPainter p(viewport());
         const QRect h = handle();
         if (h.isValid()) {
-            p.fillRect(h, palette().color(QPalette::Highlight));
+            p.fillRect(h, qApp->palette().color(QPalette::Highlight));
             p.setPen(palette().color(QPalette::Base));
             p.drawRect(h.adjusted(0, 0, -1, -1));
         }
-        if (m_fillTo.isValid()) { p.setPen(QPen(palette().color(QPalette::Highlight), 1, Qt::DashLine)); p.drawRect(area(m_fillTo).adjusted(0, 0, -1, -1)); }
+        if (m_fillTo.isValid()) { p.setPen(QPen(qApp->palette().color(QPalette::Highlight), 1, Qt::DashLine)); p.drawRect(area(m_fillTo).adjusted(0, 0, -1, -1)); }
         // the cells a formula refers to, while it is typed
         if (m_owner->m_edit && m_owner->table(m_owner->m_editSheet) == this && m_owner->m_edit->text().startsWith('=')) {
             static const char *colors[] = { "#1D6FE0", "#D1495B", "#7B3FC4", "#1E8E4E", "#C77700" };
@@ -333,9 +333,10 @@ SpreadsheetWidget::SpreadsheetWidget(QWidget *parent) : QWidget(parent)
     m_tabs = new QTabWidget(this);
     m_tabs->setTabPosition(QTabWidget::South);
     m_tabs->setDocumentMode(true);
+    m_tabs->tabBar()->setDrawBase(false);
     m_stats = new QLabel(m_tabs);
     m_stats->setContentsMargins(8, 2, 8, 2);
-    m_tabs->setCornerWidget(m_stats, Qt::BottomRightCorner);
+    m_tabs->installEventFilter(this);
     m_tabs->tabBar()->installEventFilter(this);
     m_placeholder = new QLabel(this);
     m_placeholder->setAlignment(Qt::AlignCenter);
@@ -541,6 +542,7 @@ void SpreadsheetWidget::loadWorkbook(const WorkbookData &wb, const QString &file
             m_engine->setFormula(first + i, it.key().first, it.key().second, it.value(), wb.sheets.at(i).cell(it.key().first, it.key().second));
         if (!f.isEmpty()) m_dirty = true;
     }
+    for (int i = first; i < m_tabs->count(); ++i) table(i)->setCurrentCell(0, 0);
     m_filling = false;
     labelTabs();
     updateParts();
@@ -723,15 +725,14 @@ CellStyle SpreadsheetWidget::cellStyle(int sheet, int row, int col) const
 
 void SpreadsheetWidget::setCellStyle(int sheet, const QRect &range, const CellStyle &style)
 {
+    // from code, like setCell(): not a step the user could undo
     if (!table(sheet)) return;
-    QList<CellChange> cells;
     for (int r = range.top(); r <= range.bottom(); ++r) for (int c = range.left(); c <= range.right(); ++c) {
-        const CellState b = state(sheet, r, c);
-        CellState a = b;
-        a.style = style;
-        cells << CellChange{ r, c, b, a };
+        CellState s = state(sheet, r, c);
+        s.style = style;
+        applyState(sheet, r, c, s);
     }
-    run(sheet, cells);
+    later();
 }
 
 void SpreadsheetWidget::setCell(int sheet, int row, int col, const QVariant &value)
@@ -1117,8 +1118,31 @@ void SpreadsheetWidget::editingChanged()
     }
 }
 
+// Average, count and sum of the selection: at the right, beside the sheet tabs
+void SpreadsheetWidget::placeStats()
+{
+    const QSize s = m_stats->sizeHint();
+    const int free = m_tabs->width() - m_tabs->tabBar()->width() - 8;
+    m_stats->setGeometry(m_tabs->width() - s.width(), m_tabs->height() - s.height() - 4, s.width(), s.height());
+    m_stats->setVisible(!m_stats->text().isEmpty() && s.width() <= free && !m_tabs->tabBar()->isHidden());
+    m_stats->raise();
+}
+
+void SpreadsheetWidget::changeEvent(QEvent *e)
+{
+    QWidget::changeEvent(e);
+    if (m_toolbar && (e->type() == QEvent::StyleChange || e->type() == QEvent::PaletteChange)) IconSet::tint(m_toolbar, m_name->palette().color(QPalette::Text));
+}
+
+void SpreadsheetWidget::showEvent(QShowEvent *e)
+{
+    QWidget::showEvent(e);
+    if (m_toolbar) IconSet::tint(m_toolbar, m_name->palette().color(QPalette::Text));
+}
+
 bool SpreadsheetWidget::eventFilter(QObject *o, QEvent *e)
 {
+    if (o == m_tabs && e->type() == QEvent::Resize) QTimer::singleShot(0, this, [this]() { placeStats(); });
     if (o == m_formula) {
         SheetTable *t = table(currentSheet());
         if (e->type() == QEvent::FocusIn && m_editable && t && !m_edit && t->currentRow() >= 0)
@@ -1161,6 +1185,7 @@ void SpreadsheetWidget::syncBar()
     const int sheet = currentSheet();
     SheetTable *t = table(sheet);
     const QRect r = selection();
+    m_stats->hide();
     if (!t || !r.isValid()) { m_stats->clear(); if (!m_edit) { m_name->clear(); m_formula->clear(); } return; }
     if (!m_edit) {
         m_name->setText(r.width() * r.height() > 1 ? cellName(r.y(), r.x()) + ':' + cellName(r.bottom(), r.right()) : cellName(r.y(), r.x()));
@@ -1181,6 +1206,7 @@ void SpreadsheetWidget::syncBar()
     const QString f = QStringLiteral("#,##0.##");
     auto plain = [&f](double d) { QString s = NumberFormat::format(d, f); if (s.endsWith('.')) s.chop(1); return s; };
     m_stats->setText(numbers > 1 ? tr("Average: %1    Count: %2    Sum: %3").arg(plain(sum / numbers)).arg(count).arg(plain(sum)) : count > 1 ? tr("Count: %1").arg(count) : QString());
+    placeStats();
     if (m_toolbar) {
         const CellStyle s = cellStyle(sheet, t->currentRow(), t->currentColumn());
         m_buttons.value(QStringLiteral("bold"))->setChecked(s.bold);
@@ -1585,7 +1611,7 @@ void SpreadsheetWidget::buildToolbar()
     l->setSpacing(2);
     auto add = [this, l](const char *key, const char *icon, const QString &tip, bool check, std::function<void(bool)> f) {
         QToolButton *b = new QToolButton(m_toolbar);
-        b->setIcon(IconSet::icon(QLatin1String(icon), palette().color(QPalette::WindowText)));
+        b->setProperty("sgabIcon", QLatin1String(icon));
         b->setIconSize(QSize(16, 16));
         b->setFixedSize(28, 26);
         b->setAutoRaise(true);
@@ -1602,7 +1628,7 @@ void SpreadsheetWidget::buildToolbar()
     add("redo", "redo-2", tr("Redo (Ctrl+Y)"), false, [this](bool) { redo(); });
     l->addSpacing(8);
     QToolButton *bold = add("bold", "type", tr("Bold (Ctrl+B)"), true, [this](bool on) { setStyle(Bold, on); });
-    bold->setIcon(QIcon());
+    bold->setProperty("sgabIcon", QVariant());
     bold->setText(QStringLiteral("B"));
     QFont f = bold->font();
     f.setBold(true);
@@ -1651,7 +1677,7 @@ void SpreadsheetWidget::buildToolbar()
     });
     l->addWidget(m_format);
     l->addSpacing(8);
-    add("sum", "plus", tr("Sum (Alt+=)"), false, [this](bool) { autoSum(); })->setIcon(QIcon());
+    add("sum", "plus", tr("Sum (Alt+=)"), false, [this](bool) { autoSum(); })->setProperty("sgabIcon", QVariant());
     m_buttons.value(QStringLiteral("sum"))->setText(QString(QChar(0x03A3)));
     add("ascending", "list-sort-ascending", tr("Sort by this column, smallest first"), false, [this](bool) { sortRows(false); });
     add("descending", "list-sort-descending", tr("Sort by this column, largest first"), false, [this](bool) { sortRows(true); });
@@ -1666,6 +1692,7 @@ void SpreadsheetWidget::buildToolbar()
     static_cast<QVBoxLayout *>(layout())->insertWidget(0, m_toolbar);
     foreach (const QString &k, m_buttons.keys()) if (k != QLatin1String("save")) m_buttons.value(k)->setEnabled(m_editable);
     m_format->setEnabled(m_editable);
+    IconSet::tint(m_toolbar, m_name->palette().color(QPalette::Text));
 }
 
 void SpreadsheetWidget::contextMenu(const QPoint &pos)

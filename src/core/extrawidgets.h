@@ -96,9 +96,12 @@ signals:
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
+    void changeEvent(QEvent *e) override;
+    void showEvent(QShowEvent *e) override;
 
 private:
     friend class SheetTable;
+    void placeStats();
     friend class SheetCells;
     struct CellState { QVariant value; QString formula; CellStyle style; };
     struct CellChange { int row, col; CellState before, after; };
