@@ -242,7 +242,11 @@
           "props": {
             "bindTable": "Products",
             "editable": true,
-            "sortable": true
+            "frozenColumns": 2,
+            "showTotals": true,
+            "showStatusBar": true,
+            "columnSettings": "SKU | required | unique | width=70\nName | required | width=150\nCategory | list=Tools, Electrical, Safety, Office\nSupplier | listFrom=Suppliers.Supplier | width=115\nStock | readonly | total=sum | width=64\nReorder_Level | title=Reorder at | min=0 | width=100\nUnit_Cost | title=Unit cost | format=$#,##0.00 | min=0 | width=92\nPrice | format=$#,##0.00 | min=0 | width=80\nLocation | title=Shelf",
+            "conditionalFormats": "Stock = 0 : red bold\n=[Stock] <= [Reorder_Level] : orange"
           }
         },
         {
@@ -660,7 +664,10 @@
           "h": 412,
           "props": {
             "bindQuery": "SELECT p.Supplier, p.SKU, p.Name, p.Stock, p.Reorder_Level AS \"Reorder at\", MAX(p.Reorder_Level * 2 - p.Stock, 1) AS \"Order qty\", ROUND(MAX(p.Reorder_Level * 2 - p.Stock, 1) * p.Unit_Cost, 2) AS Cost, s.Lead_Days AS \"Lead days\" FROM Products p LEFT JOIN Suppliers s ON s.Supplier = p.Supplier WHERE p.Stock <= p.Reorder_Level ORDER BY p.Supplier, p.Name",
-            "editable": false
+            "editable": false,
+            "showTotals": true,
+            "columnSettings": "Order qty | total=sum\nCost | format=$#,##0.00 | total=sum | width=110\nStock | width=80\nName | width=200",
+            "conditionalFormats": "Stock = 0 : red bold\nCost : bar #5EEAD4"
           }
         }
       ]
@@ -729,7 +736,9 @@
           "h": 602,
           "props": {
             "bindQuery": "SELECT Date, Type, SKU, Product, Quantity, Note FROM Movements ORDER BY Date DESC, _id DESC",
-            "editable": false
+            "editable": false,
+            "showStatusBar": true,
+            "columnSettings": "Date | format=d mmm yyyy | width=105\nType | type=badge | width=64\nProduct | width=150"
           }
         },
         {

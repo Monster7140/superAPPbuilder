@@ -254,7 +254,10 @@
           "h": 602,
           "props": {
             "bindQuery": "SELECT Number, Customer, Issued, Due, Total, CASE WHEN Paid_On IS NOT NULL THEN 'Paid' WHEN Due < date('now', 'localtime') THEN 'Overdue' ELSE 'Open' END AS Status FROM Invoices ORDER BY Issued DESC, Number DESC",
-            "editable": false
+            "editable": false,
+            "selectionMode": "rows",
+            "showTotals": true,
+            "columnSettings": "Issued | format=d mmm yyyy | width=100\nDue | format=d mmm yyyy | width=100\nTotal | format=$#,##0.00 | total=sum | width=100\nStatus | type=badge\nCustomer | width=125"
           }
         },
         {
@@ -578,7 +581,9 @@
           "h": 420,
           "props": {
             "bindQuery": "SELECT _id, Service, Quantity, Price, ROUND(Quantity * Price, 2) AS Amount FROM Draft_Lines ORDER BY _id",
-            "editable": false
+            "editable": false,
+            "selectionMode": "rows",
+            "columnSettings": "Service | width=260\nPrice | format=$#,##0.00 | width=110\nAmount | format=$#,##0.00"
           }
         },
         {
@@ -691,7 +696,8 @@
           "h": 602,
           "props": {
             "bindTable": "Customers",
-            "editable": true
+            "editable": true,
+            "columnSettings": "Customer | required | unique | width=125\nEmail | pattern=.+@.+ | message=That is not an email address | width=165\nAddress | width=160\nTerms_Days | title=Days to pay | min=0 | max=120"
           }
         },
         {

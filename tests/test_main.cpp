@@ -18,6 +18,8 @@
 #include "csv.h"
 #include "database.h"
 #include "databinder.h"
+#include "datagrid.h"
+#include "gridcolumns.h"
 #include "iconset.h"
 #include "importer.h"
 #include "modernwidgets.h"
@@ -1474,6 +1476,23 @@ private slots:
         press(rt.data(), "btnClock");
         QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE End IS NULL").toInt(), 0);
         QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
+    void exampleGridsAreSetUpRight()
+    {
+        foreach (const QString &name, QStringList() << "stock_manager" << "invoice_studio" << "project_tracker" << "time_clock") {
+            QTemporaryDir tmp;
+            QScopedPointer<AppRuntime> rt(startExample(name, tmp));
+            QVERIFY(rt);
+            foreach (const QString &w, rt->widgetNames()) {
+                DataGridView *g = qobject_cast<DataGridView *>(rt->widget(w));
+                if (!g || !g->model()) continue;
+                QCOMPARE(g->ruleErrors().join("; "), QString());
+                const QStringList names = g->columnNames();
+                foreach (const GridColumn &c, GridColumn::parse(rt->widgetProperty(w, "columnSettings").toString()))
+                    if (!names.isEmpty()) QVERIFY2(names.contains(c.name), qPrintable(name + " " + w + ": " + c.name + " is not in " + names.join(", ")));
+            }
+        }
     }
 
     // An unknown icon name would show as an empty tile

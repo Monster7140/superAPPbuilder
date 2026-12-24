@@ -144,7 +144,11 @@ def stock_manager():
           actions=["New product|plus", "Import Excel|upload"], accent="#0F766E"),
         W("SearchBox", "txtFind", 24, 86, 260, 34, placeholder="Search name, SKU, shelf...", targetGrid="gridProducts"),
         W("Tags", "tagsCategory", 300, 88, 470, 32, items=["All", "Tools", "Electrical", "Safety", "Office"], selectable="single", selected=["All"], chipStyle="outline", accent="#0F766E"),
-        W("DataGrid", "gridProducts", 24, 134, 750, 602, bindTable="Products", editable=True, sortable=True),
+        W("DataGrid", "gridProducts", 24, 134, 750, 602, bindTable="Products", editable=True, frozenColumns=2, showTotals=True, showStatusBar=True,
+          columnSettings="SKU | required | unique | width=70\nName | required | width=150\nCategory | list=Tools, Electrical, Safety, Office\n"
+                         "Supplier | listFrom=Suppliers.Supplier | width=115\nStock | readonly | total=sum | width=64\nReorder_Level | title=Reorder at | min=0 | width=100\n"
+                         "Unit_Cost | title=Unit cost | format=$#,##0.00 | min=0 | width=92\nPrice | format=$#,##0.00 | min=0 | width=80\nLocation | title=Shelf",
+          conditionalFormats="Stock = 0 : red bold\n=[Stock] <= [Reorder_Level] : orange"),
         W("Card", "cardProduct", 792, 86, 364, 404, title="Product", subtitle="Changes are saved as you leave a field", icon="package", accent="#0F766E"),
     ] + field("Name", 164, "LineEdit", "txtName", "Name") + field("Category", 202, "ComboBox", "cboCategory", "Category", items=["Tools", "Electrical", "Safety", "Office"])
       + field("Supplier", 240, "ComboBox", "cboSupplier", "Supplier", itemsTable="Suppliers", itemsColumn="Supplier")
@@ -173,14 +177,16 @@ def stock_manager():
           bindQuery="SELECT Supplier, ROUND(SUM(MAX(Reorder_Level * 2 - Stock, 1) * Unit_Cost)) FROM Products WHERE " + low + " GROUP BY 1 ORDER BY 2 DESC"),
         W("Alert", "alertReorder", 888, 88, 268, 140, title="How it works", text="Delivered? Press the button below: all listed quantities are booked in.", variant="info"),
         W("Button", "btnReceiveAll", 888, 242, 268, 40, text="Book whole order in", variant="success", icon="check"),
-        W("DataGrid", "gridOrder", 24, 324, 1132, 412, bindQuery=order_sql, editable=False),
+        W("DataGrid", "gridOrder", 24, 324, 1132, 412, bindQuery=order_sql, editable=False, showTotals=True,
+          columnSettings="Order qty | total=sum\nCost | format=$#,##0.00 | total=sum | width=110\nStock | width=80\nName | width=200", conditionalFormats="Stock = 0 : red bold\nCost : bar #5EEAD4"),
     ])
 
     history = form("History", "History", [
         W("AppBar", "barHistory", 0, 0, 1180, 68, title="Stock history", subtitle="Every booking, newest first", icon="clock", actions=[], accent="#0F766E"),
         W("SearchBox", "txtFindMove", 24, 86, 300, 34, placeholder="Search product, note...", targetGrid="gridMoves"),
         W("TabBar", "tabType", 344, 84, 300, 38, items=["All", "In", "Out"], tabStyle="segmented", accent="#0F766E"),
-        W("DataGrid", "gridMoves", 24, 134, 744, 602, bindQuery="SELECT Date, Type, SKU, Product, Quantity, Note FROM Movements ORDER BY Date DESC, _id DESC", editable=False),
+        W("DataGrid", "gridMoves", 24, 134, 744, 602, bindQuery="SELECT Date, Type, SKU, Product, Quantity, Note FROM Movements ORDER BY Date DESC, _id DESC", editable=False,
+          showStatusBar=True, columnSettings="Date | format=d mmm yyyy | width=105\nType | type=badge | width=64\nProduct | width=150"),
         W("PivotTable", "pivotMoves", 788, 134, 368, 602, bindTable="Movements", rowField="Product", columnField="Type", valueField="Quantity", aggregate="sum"),
     ])
 
@@ -377,7 +383,8 @@ def invoice_studio():
         W("AppBar", "barInvoices", 0, 0, 1180, 68, title="Invoices", subtitle="Pick an invoice to see, print or settle it", icon="files", actions=["New invoice|plus"], accent="#4338CA"),
         W("TabBar", "tabStatus", 24, 84, 330, 38, items=["All", "Open", "Overdue", "Paid"], tabStyle="segmented", accent="#4338CA"),
         W("SearchBox", "txtFindInvoice", 370, 86, 250, 34, placeholder="Search customer, number...", targetGrid="gridInvoices"),
-        W("DataGrid", "gridInvoices", 24, 134, 596, 602, bindQuery=list_sql, editable=False),
+        W("DataGrid", "gridInvoices", 24, 134, 596, 602, bindQuery=list_sql, editable=False, selectionMode="rows", showTotals=True,
+          columnSettings="Issued | format=d mmm yyyy | width=100\nDue | format=d mmm yyyy | width=100\nTotal | format=$#,##0.00 | total=sum | width=100\nStatus | type=badge\nCustomer | width=125"),
         W("ReportView", "viewInvoice", 640, 134, 516, 546),
         W("Badge", "badgeStatus", 640, 90, 160, 28, text="", variant="neutral"),
         W("Button", "btnPaid", 640, 696, 160, 38, text="Mark as paid", variant="success", icon="check", toolTip="Code: C# module Billing"),
@@ -398,7 +405,8 @@ def invoice_studio():
         W("ComboBox", "cboService", 44, 576, 328, 32, editable=True, itemsTable="Services", itemsColumn="Service"),
         W("SpinBox", "spnLineQty", 44, 620, 100, 32, value=1, minimum=1, maximum=9999), W("DoubleSpinBox", "spnLinePrice", 156, 620, 216, 32, prefix="$ ", minimum=0.0),
         W("Button", "btnAddLine", 44, 676, 328, 38, text="Add line", variant="secondary", icon="plus", accent="#4338CA"),
-        W("DataGrid", "gridDraft", 412, 160, 744, 420, bindQuery="SELECT _id, Service, Quantity, Price, ROUND(Quantity * Price, 2) AS Amount FROM Draft_Lines ORDER BY _id", editable=False),
+        W("DataGrid", "gridDraft", 412, 160, 744, 420, bindQuery="SELECT _id, Service, Quantity, Price, ROUND(Quantity * Price, 2) AS Amount FROM Draft_Lines ORDER BY _id", editable=False,
+          selectionMode="rows", columnSettings="Service | width=260\nPrice | format=$#,##0.00 | width=110\nAmount | format=$#,##0.00"),
         W("Button", "btnRemoveLine", 412, 596, 180, 36, text="Remove line", variant="outline", icon="trash", accent="#DC2626"),
         W("Label", "lblTotals", 760, 592, 396, 84, text="", alignment="right", fontSize=11, textColor=INK),
         W("Button", "btnSaveInvoice", 916, 688, 240, 44, text="Save invoice", variant="primary", icon="save", accent="#4338CA", toolTip="Code: C# module Billing"),
@@ -407,7 +415,8 @@ def invoice_studio():
     cust = form("Customers", "Customers", [
         W("AppBar", "barCustomers", 0, 0, 1180, 68, title="Customers", subtitle="Double-click a cell to change it", icon="users", actions=["New customer|user-plus"], accent="#4338CA"),
         W("SearchBox", "txtFindCustomer", 24, 86, 300, 34, placeholder="Search customers...", targetGrid="gridCustomers"),
-        W("DataGrid", "gridCustomers", 24, 134, 744, 602, bindTable="Customers", editable=True),
+        W("DataGrid", "gridCustomers", 24, 134, 744, 602, bindTable="Customers", editable=True,
+          columnSettings="Customer | required | unique | width=125\nEmail | pattern=.+@.+ | message=That is not an email address | width=165\nAddress | width=160\nTerms_Days | title=Days to pay | min=0 | max=120"),
         W("Card", "cardCustomer", 788, 86, 368, 200, title="", subtitle="", icon="user", accent="#4338CA"),
         W("Label", "lblCustomerInfo", 808, 160, 328, 110, text="", wordWrap=True, textColor=MUTED),
         W("Chart", "chartCustomer", 788, 302, 368, 200, chartType="bar", title="Invoiced per month"),
@@ -683,7 +692,8 @@ def project_tracker():
           bindQuery="SELECT p.Person, p.Role || ', ' || COUNT(t._id) || ' open tasks', IFNULL(SUM(t.Hours_Planned - t.Hours_Spent), 0) || ' h' FROM People p LEFT JOIN Tasks t ON t.Person = p.Person AND t.Status <> 'Done' GROUP BY p.Person, p.Role ORDER BY p.Person"),
         W("Chart", "chartLoad", 424, 88, 732, 300, chartType="hbar", title="Open hours per person",
           bindQuery="SELECT Person, SUM(Hours_Planned - Hours_Spent) FROM Tasks WHERE Status <> 'Done' GROUP BY 1 ORDER BY 2 DESC"),
-        W("DataGrid", "gridTeamTasks", 424, 404, 732, 220, bindQuery="SELECT Task, Project, Status, Due, Hours_Planned AS Planned, Hours_Spent AS Spent, Person FROM Tasks WHERE Status <> 'Done' ORDER BY Due", editable=False),
+        W("DataGrid", "gridTeamTasks", 424, 404, 732, 220, bindQuery="SELECT Task, Project, Status, Due, Hours_Planned AS Planned, Hours_Spent AS Spent, Person FROM Tasks WHERE Status <> 'Done' ORDER BY Due", editable=False, showTotals=True,
+          columnSettings="Status | type=badge | width=76\nDue | format=d mmm yyyy | width=100\nPlanned | total=sum | width=76\nSpent | total=sum | width=70", conditionalFormats="Planned : bar #93C5FD"),
         W("Alert", "alertTeam", 424, 640, 732, 96, title="Balance check", text="Press Balance check at the top right: a Python module looks for people with more open work than a week holds.", variant="info"),
     ])
 
@@ -886,7 +896,8 @@ def time_clock(builder):
         W("KpiCard", "kpiWeek", 666, 88, 236, 92, title="This week", suffix=" h", decimals=1, accent="#1D4ED8"),
         W("KpiCard", "kpiMonth", 920, 88, 236, 92, title="Last 30 days", suffix=" h", decimals=1, accent="#0F766E"),
         W("Chart", "chartMine", 412, 200, 744, 224, chartType="bar", title="My hours per day"),
-        W("DataGrid", "gridMine", 24, 444, 1132, 292, editable=False),
+        W("DataGrid", "gridMine", 24, 444, 1132, 292, editable=False, showTotals=True, showStatusBar=True,
+          columnSettings="Date | format=ddd d mmm yyyy | width=130\nHours | format=0.00 | total=sum | width=90"),
         W("Timer", "tmrClock", 1100, 700, 40, 30, interval=5000, running=True),
     ])
     team = form("Team", "Team", [
@@ -898,7 +909,8 @@ def time_clock(builder):
           bindQuery="SELECT Person, ROUND(SUM(" + WORKED + "), 1) FROM Punches WHERE Date > date('now', 'localtime', '-7 days') GROUP BY 1 ORDER BY 2 DESC"),
         W("SearchBox", "txtFindPunch", 364, 364, 300, 34, placeholder="Search person, date, note...", targetGrid="gridAll"),
         W("Label", "lblFix", 684, 364, 472, 34, text="Forgotten to clock out? Double-click a time to correct it.", textColor=MUTED),
-        W("DataGrid", "gridAll", 364, 410, 792, 326, bindTable="Punches", columns=["Person", "Date", "Start", "End", "Note"], editable=True),
+        W("DataGrid", "gridAll", 364, 410, 792, 326, bindTable="Punches", editable=True, sort="Date desc, Person", showStatusBar=True,
+          columnSettings="User | hidden\nPerson | width=120\nDate | format=ddd d mmm yyyy | width=130\nStart | pattern=[0-2][0-9]:[0-5][0-9] | message=Type a time like 08:30\nEnd | pattern=[0-2][0-9]:[0-5][0-9] | message=Type a time like 17:15", conditionalFormats="End is blank : row yellow"),
     ])
     team["roles"] = "admin, manager"
     users = form("Users", "Users", [
