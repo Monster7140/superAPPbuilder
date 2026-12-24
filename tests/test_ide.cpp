@@ -530,6 +530,10 @@ private slots:
         QCOMPARE(lf, QStringLiteral("Login"));
         QVERIFY(w.project().loginRequired);
         QCOMPARE(w.project().loginForm, lf);
+#ifndef SGAB_NO_LLM
+        foreach (const WidgetItem &p, w.project().form(lf)->widgets)
+            if (p.type == QLatin1String("LoginPanel")) QVERIFY(p.prop("faceSignIn").toBool() && p.prop("fingerprintSignIn").toBool());
+#endif
         QVERIFY(w.canvas(lf));
         QVERIFY(!w.canvas(lf)->grabForm().isNull());
         QCOMPARE(Auth::UserStore(w.database()).user("chief").role, QStringLiteral("admin"));
@@ -556,6 +560,29 @@ private slots:
         QVERIFY(w2.project().loginRequired);
         QVERIFY(w2.checkScripts());
         QCOMPARE(Auth::UserStore(w2.database()).count(), 3);
+#ifndef SGAB_NO_LLM
+        // an exported app with a Face button carries the face model, and no face that was set up in the builder
+        {
+            Auth::UserStore st(w2.database());
+            QString e;
+            QVERIFY2(st.setKey("demo", Auth::FaceKey, "a face", &e), qPrintable(e));
+            QStringList log;
+            const QString out = tmp.filePath("exported/Secure.exe");
+            QVERIFY2(ExportExeDialog::exportApp(w2.project(), w2.project().databasePath(), out, true, true, false, &log, &e, false), qPrintable(e));
+            QVERIFY(QFileInfo(tmp.filePath("exported/face.sgm")).size() > 5000000);
+            Payload::Content content;
+            QVERIFY2(Payload::readFromExecutable(out, content, &e), qPrintable(e));
+            QFile f(tmp.filePath("exported.db"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(content.database);
+            f.close();
+            Database db;
+            QVERIFY(db.open(tmp.filePath("exported.db")));
+            QCOMPARE(Auth::UserStore(&db).count(), 3);
+            QVERIFY(Auth::UserStore(&db).keys(Auth::FaceKey).isEmpty());
+            QCOMPARE(st.keys(Auth::FaceKey).size(), 1);        // still there in the builder
+        }
+#endif
         RuntimeWindow *run2 = w2.runApp();
         QVERIFY(run2);
         QVERIFY(run2->runtime()->isLocked());

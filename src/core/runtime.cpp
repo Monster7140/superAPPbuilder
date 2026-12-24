@@ -4,6 +4,10 @@
 #include "aipanel.h"
 #include "extrawidgets.h"
 #include "loginwidgets.h"
+#include "winhello.h"
+#ifndef SGAB_NO_LLM
+#include "facedialog.h"
+#endif
 #include <QSettings>
 #include <QTimer>
 #include "modernwidgets.h"
@@ -54,6 +58,7 @@
 #include <QTabBar>
 #include <QTableView>
 #include <QVBoxLayout>
+#include <QtEndian>
 
 namespace {
 class ClickFilter : public QObject {
@@ -467,13 +472,27 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
             lp->setBusy(false);
             lp->clearPassword();
             if (ok) {
+                const bool keys = lp->setUpKeysNext();
                 lp->setMode(LoginPanel::SignIn);
+                if (keys && !m_headless) QTimer::singleShot(0, this, [this]() { promptSignInKeys(true); });
                 if (remember) QSettings().setValue(QStringLiteral("sgab/lastUser/") + m_project.name, m_user.name);
                 dispatch(name, QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
             } else {
                 lp->showError(err);
             }
         });
+        auto withKey = [this, lp, name, remember](Auth::KeyKind kind) {
+            QString err;
+            if (loginWithKey(kind, &err)) {
+                if (remember) QSettings().setValue(QStringLiteral("sgab/lastUser/") + m_project.name, m_user.name);
+                dispatch(name, QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
+            } else if (!err.isEmpty()) {
+                lp->showError(err);
+                dispatch(name, QStringLiteral("failed"), QVariantList() << QString() << err);
+            }
+        };
+        connect(lp, &LoginPanel::faceRequested, this, [withKey]() { withKey(Auth::FaceKey); });
+        connect(lp, &LoginPanel::fingerprintRequested, this, [withKey]() { withKey(Auth::FingerprintKey); });
         if (remember) lp->setUserName(QSettings().value(QStringLiteral("sgab/lastUser/") + m_project.name).toString());
         return;
     }
@@ -485,6 +504,7 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
     if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) {
         connect(mu, &UserMenuWidget::signOutRequested, this, [this, name]() { logout(); dispatch(name, QStringLiteral("signedOut")); });
         connect(mu, &UserMenuWidget::changePasswordRequested, this, [this]() { promptChangePassword(false); });
+        connect(mu, &UserMenuWidget::keysRequested, this, [this]() { promptSignInKeys(); });
         return;
     }
     if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
@@ -836,7 +856,10 @@ void AppRuntime::updateSecurityWidgets()
     const int users = m_project.loginRequired || !m_loginForm.isEmpty() ? userCount() : -1;
     for (QHash<QString, QPointer<QWidget> >::const_iterator it = m_widgets.constBegin(); it != m_widgets.constEnd(); ++it) {
         QWidget *w = it.value().data();
-        if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) mu->setUser(m_user.name, m_user.fullName, m_user.role);
+        if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) {
+            mu->setUser(m_user.name, m_user.fullName, m_user.role);
+            mu->setKeysVisible(keyOffered(Auth::FaceKey) || keyOffered(Auth::FingerprintKey));
+        }
         else if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) um->refresh();
         else if (LoginPanel *lp = qobject_cast<LoginPanel *>(w)) {
             lp->clearPassword();
@@ -858,6 +881,13 @@ bool AppRuntime::login(const QString &user, const QString &password, QString *er
         print(QStringLiteral("Sign-in failed for %1").arg(user.trimmed().left(64)));
         return false;
     }
+    return enter(r, error);
+}
+
+// Somebody was recognised (password, face or fingerprint): open the app for them.
+bool AppRuntime::enter(const Auth::LoginResult &r, QString *error)
+{
+    if (!r.ok) { if (error) *error = r.error; return false; }
     const bool switched = m_user.isValid() && m_user.name.compare(r.user.name, Qt::CaseInsensitive) != 0;
     if (switched) logout();
     m_user = r.user;
@@ -935,6 +965,232 @@ void AppRuntime::logout(const QString &reason)
     } else if (!canOpenForm(m_currentForm)) {
         showForm(homeForm());
     }
+}
+
+// ---------------------------------------------------------------- face and fingerprint
+bool AppRuntime::keyOffered(Auth::KeyKind kind) const
+{
+    if (!Auth::keysSupported()) return false;
+    const QString key = kind == Auth::FaceKey ? QStringLiteral("faceSignIn") : QStringLiteral("fingerprintSignIn");
+    for (QHash<QString, WidgetItem>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it)
+        if (it.value().type == QLatin1String("LoginPanel") && it.value().prop(key, false).toBool()) return true;
+    return false;
+}
+
+bool AppRuntime::hasKey(Auth::KeyKind kind, const QString &user)
+{
+    const QString u = user.trimmed().isEmpty() ? m_user.name : user.trimmed();
+    return !u.isEmpty() && !Auth::UserStore(m_db).keys(kind, u).isEmpty();
+}
+
+QString AppRuntime::keyProblem(Auth::KeyKind kind) const
+{
+#ifdef SGAB_NO_LLM
+    Q_UNUSED(kind);
+    return QStringLiteral("Face and fingerprint sign-in are part of the LLM edition.");
+#else
+    QString why;
+    if (kind == Auth::FaceKey) {
+        if (!m_faceAsker) Face::ready(&why);
+        return why;
+    }
+    const Hello::Status s = Hello::status();
+    return s.available ? QString() : s.reason;
+#endif
+}
+
+#ifndef SGAB_NO_LLM
+namespace {
+
+// faces of one account <-> bytes: 128 floats each, little endian
+QByteArray packFaces(const QList<Face::Template> &faces)
+{
+    QByteArray b;
+    foreach (const Face::Template &t, faces) foreach (float f, t) {
+        quint32 i;
+        memcpy(&i, &f, 4);
+        uchar le[4];
+        qToLittleEndian<quint32>(i, le);
+        b.append(reinterpret_cast<const char *>(le), 4);
+    }
+    return b;
+}
+
+QList<Face::Template> unpackFaces(const QByteArray &b)
+{
+    QList<Face::Template> out;
+    for (int at = 0; at + 512 <= b.size(); at += 512) {
+        Face::Template t(128);
+        for (int i = 0; i < 128; ++i) {
+            const quint32 v = qFromLittleEndian<quint32>(reinterpret_cast<const uchar *>(b.constData()) + at + 4 * i);
+            memcpy(&t[i], &v, 4);
+        }
+        out << t;
+    }
+    return out;
+}
+
+// key id length (2 bytes), key id, public key
+QByteArray packKey(const Hello::Key &k)
+{
+    uchar n[2];
+    qToBigEndian<quint16>(quint16(k.id.size()), n);
+    return QByteArray(reinterpret_cast<const char *>(n), 2) + k.id + k.publicKey;
+}
+
+Hello::Key unpackKey(const QByteArray &b)
+{
+    Hello::Key k;
+    if (b.size() < 2) return k;
+    const int n = qFromBigEndian<quint16>(reinterpret_cast<const uchar *>(b.constData()));
+    k.id = b.mid(2, n);
+    k.publicKey = b.mid(2 + n);
+    return k;
+}
+
+QList<Face::Person> knownFaces(Auth::UserStore &store, const QString &except = QString())
+{
+    QList<Face::Person> out;
+    foreach (const Auth::SignInKey &k, store.keys(Auth::FaceKey)) {
+        if (k.user.compare(except, Qt::CaseInsensitive) == 0) continue;
+        Face::Person p;
+        p.user = k.user;
+        p.faces = unpackFaces(k.data);
+        out << p;
+    }
+    return out;
+}
+
+Face::State askCamera(const Face::Session &session, const QString &title, QWidget *parent)
+{
+    Face::FaceDialog d(session, title, parent);
+    d.exec();
+    return d.result();
+}
+
+} // namespace
+#endif
+
+bool AppRuntime::loginWithKey(Auth::KeyKind kind, QString *error)
+{
+    QString err;
+    if (!m_db || !m_db->isOpen()) { if (error) *error = QStringLiteral("The app is not running."); return false; }
+    if (m_askingKey) return false;          // a second click while the camera or the Windows prompt is open
+    bool ok = false;
+#ifdef SGAB_NO_LLM
+    err = keyProblem(kind);
+#else
+    if (!keyOffered(kind)) {
+        if (error) *error = QStringLiteral("This app does not offer %1 sign-in (Login Panel).").arg(kind == Auth::FaceKey ? QStringLiteral("face") : QStringLiteral("fingerprint"));
+        return false;
+    }
+    m_askingKey = true;
+    Auth::UserStore store(m_db);
+    QString user;
+    err = keyProblem(kind);
+    if (!err.isEmpty()) {
+        // said below
+    } else if (kind == Auth::FaceKey) {
+        const QList<Face::Person> people = knownFaces(store);
+        if (people.isEmpty()) {
+            err = QStringLiteral("No face is set up on this PC yet. Sign in with your password, then open Face and fingerprint in the Account menu.");
+        } else if (store.faceBlocked()) {
+            err = QStringLiteral("Face sign-in is paused for a few minutes after too many unknown faces. Use your password.");
+        } else {
+            const Face::Session session(Face::Session::SignIn, people);
+            const Face::State s = m_faceAsker ? m_faceAsker(session, m_project.name, m_dialogParent)
+                                              : m_headless ? session.state() : askCamera(session, m_project.name, m_dialogParent);
+            if (s.step == Face::State::Done) user = s.user;
+            else err = s.step == Face::State::Failed ? s.instruction : QStringLiteral("Cancelled.");
+            if (s.stranger) store.strangerSeen();
+        }
+    } else {
+        QList<Hello::Key> keys;
+        QStringList users;
+        foreach (const Auth::SignInKey &k, store.keys(Auth::FingerprintKey)) { keys << unpackKey(k.data); users << k.user; }
+        QByteArray used;
+        if (keys.isEmpty())
+            err = QStringLiteral("No fingerprint is set up on this PC yet. Sign in with your password, then open Face and fingerprint in the Account menu.");
+        else if (Hello::verify(m_dialogParent, keys, &used, &err))
+            for (int i = 0; i < keys.size(); ++i) if (keys.at(i).id == used) user = users.at(i);
+    }
+    m_askingKey = false;
+    // the app may have been closed while the camera or the Windows prompt was open
+    if (!m_db->isOpen()) return false;
+    if (!user.isEmpty()) ok = enter(store.loginWithKey(user, kind), &err);
+#endif
+    if (!ok) {
+        if (error) *error = err;
+        print(QStringLiteral("Sign-in failed: %1").arg(err));
+    }
+    return ok;
+}
+
+bool AppRuntime::setUpKey(Auth::KeyKind kind, QWidget *parent, QString *error)
+{
+    QString err;
+    if (!m_user.isValid()) err = QStringLiteral("Sign in first.");
+    else if (!keyOffered(kind)) err = QStringLiteral("This app does not offer it (Login Panel).");
+    else err = keyProblem(kind);
+    bool ok = false;
+#ifndef SGAB_NO_LLM
+    if (err.isEmpty() && !m_askingKey) {
+        m_askingKey = true;
+        Auth::UserStore store(m_db);
+        const QString user = m_user.name;
+        QWidget *over = parent ? parent : m_dialogParent.data();
+        QByteArray data;
+        if (kind == Auth::FaceKey) {
+            const Face::Session session(Face::Session::SetUp, knownFaces(store, user));
+            const QString title = QStringLiteral("Set up face sign-in");
+            const Face::State s = m_faceAsker ? m_faceAsker(session, title, over) : m_headless ? session.state() : askCamera(session, title, over);
+            if (s.step == Face::State::Done) data = packFaces(s.faces);
+            else err = s.step == Face::State::Failed ? s.instruction : QStringLiteral("Cancelled.");
+        } else {
+            Hello::Key key;
+            if (Hello::create(over, m_project.name, user, &key, &err)) data = packKey(key);
+        }
+        m_askingKey = false;
+        // still the same person? (automatic sign-out may have come in between)
+        if (!data.isEmpty() && m_user.name != user) err = QStringLiteral("You were signed out. Sign in and try again.");
+        else if (!data.isEmpty()) ok = store.setKey(user, kind, data, &err);
+        if (ok) {
+            print(QStringLiteral("Set up %1 sign-in for %2").arg(kind == Auth::FaceKey ? QStringLiteral("face") : QStringLiteral("fingerprint"), user));
+            updateSecurityWidgets();
+        }
+    }
+#else
+    Q_UNUSED(parent);
+#endif
+    if (!ok && error) *error = err;
+    return ok;
+}
+
+bool AppRuntime::removeKey(Auth::KeyKind kind)
+{
+    if (!m_user.isValid()) return false;
+    const bool ok = Auth::UserStore(m_db).removeKeys(m_user.name, kind);
+    if (ok) updateSecurityWidgets();
+    return ok;
+}
+
+void AppRuntime::promptSignInKeys(bool passwordKnown)
+{
+    if (!m_user.isValid()) { message(QStringLiteral("Sign in first.")); return; }
+    QList<Auth::KeyKind> offered;
+    if (keyOffered(Auth::FaceKey)) offered << Auth::FaceKey;
+    if (keyOffered(Auth::FingerprintKey)) offered << Auth::FingerprintKey;
+    if (offered.isEmpty() || m_headless) return;
+    const QString user = m_user.name;
+    SignInKeysDialog::Handlers h;
+    if (!passwordKnown) h.confirm = [this, user](const QString &password, QString *error) { return Auth::UserStore(m_db).checkPassword(user, password, error); };
+    h.isSetUp = [this](Auth::KeyKind k) { return hasKey(k); };
+    h.problem = [this](Auth::KeyKind k) { return keyProblem(k); };
+    h.setUp = [this](Auth::KeyKind k, QWidget *parent, QString *error) { return setUpKey(k, parent, error); };
+    h.remove = [this](Auth::KeyKind k) { removeKey(k); };
+    SignInKeysDialog d(m_dialogParent, m_user.fullName.isEmpty() ? m_user.name : m_user.fullName, offered, h);
+    connect(this, &AppRuntime::authChanged, &d, &QDialog::reject);       // signed out meanwhile
+    d.exec();
 }
 
 QWidget *AppRuntime::widget(const QString &name) const
@@ -1184,6 +1440,8 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
             m_accountMenu->addAction(QStringLiteral("Signed in as %1 (%2)").arg(u.fullName.isEmpty() ? u.name : u.fullName, u.role))->setEnabled(false);
             m_accountMenu->addSeparator();
             m_accountMenu->addAction(QStringLiteral("Change password..."), this, [this]() { changePassword(false); });
+            if (m_runtime->keyOffered(Auth::FaceKey) || m_runtime->keyOffered(Auth::FingerprintKey))
+                m_accountMenu->addAction(QStringLiteral("Face and fingerprint..."), this, [this]() { m_runtime->promptSignInKeys(); });
             if (u.isAdmin()) m_accountMenu->addAction(QStringLiteral("Manage users..."), this, SLOT(manageUsers()));
             m_accountMenu->addSeparator();
             m_accountMenu->addAction(QStringLiteral("Sign out"), this, [this]() { m_runtime->logout(); });

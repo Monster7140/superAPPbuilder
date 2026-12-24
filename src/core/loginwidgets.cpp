@@ -12,6 +12,7 @@
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QGraphicsDropShadowEffect>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -128,7 +129,47 @@ LoginPanel::LoginPanel(QWidget *parent, bool designMode) : QFrame(parent), m_des
     m_button->setMinimumHeight(38);
     m_button->setCursor(Qt::PointingHandCursor);
     m_button->setDefault(true);
+    m_next = new QCheckBox(tr("Set up face or fingerprint sign-in next"), this);
+    m_next->setObjectName(QStringLiteral("loginSetUpNext"));
+    m_next->setChecked(true);
+    l->addWidget(m_next);
     l->addWidget(m_button);
+    // ---- or ---- [Face] [Fingerprint]
+    m_or = new QWidget(this);
+    QVBoxLayout *ol = new QVBoxLayout(m_or);
+    ol->setContentsMargins(0, 6, 0, 0);
+    ol->setSpacing(8);
+    QHBoxLayout *line = new QHBoxLayout;
+    for (int i = 0; i < 3; ++i) {
+        if (i == 1) {
+            QLabel *t = new QLabel(tr("or sign in with"), m_or);
+            t->setObjectName(QStringLiteral("loginSubtitle"));
+            line->addWidget(t);
+        } else {
+            QFrame *f = new QFrame(m_or);
+            f->setObjectName(QStringLiteral("loginLine"));
+            f->setFixedHeight(1);
+            line->addWidget(f, 1);
+        }
+    }
+    ol->addLayout(line);
+    QHBoxLayout *kl = new QHBoxLayout;
+    kl->setSpacing(8);
+    m_face = new QPushButton(tr("Face"), m_or);
+    m_face->setObjectName(QStringLiteral("loginFace"));
+    m_face->setToolTip(tr("Look into the camera to sign in"));
+    m_finger = new QPushButton(tr("Fingerprint"), m_or);
+    m_finger->setObjectName(QStringLiteral("loginFingerprint"));
+    m_finger->setToolTip(tr("Sign in with the fingerprint reader (Windows Hello)"));
+    foreach (QPushButton *b, QList<QPushButton *>() << m_face << m_finger) {
+        b->setMinimumHeight(38);
+        b->setIconSize(QSize(20, 20));
+        b->setCursor(Qt::PointingHandCursor);
+        b->setAutoDefault(false);
+        kl->addWidget(b, 1);
+    }
+    ol->addLayout(kl);
+    l->addWidget(m_or);
     m_switch = new QPushButton(this);
     m_switch->setObjectName(QStringLiteral("loginSwitch"));
     m_switch->setCursor(Qt::PointingHandCursor);
@@ -140,6 +181,8 @@ LoginPanel::LoginPanel(QWidget *parent, bool designMode) : QFrame(parent), m_des
     connect(m_user, &QLineEdit::returnPressed, this, [this]() { if (m_pass->text().isEmpty()) m_pass->setFocus(); else submit(); });
     connect(m_pass, &QLineEdit::returnPressed, this, [this]() { if (m_mode == SignIn) submit(); else m_confirm->setFocus(); });
     connect(m_confirm, &QLineEdit::returnPressed, this, [this]() { submit(); });
+    connect(m_face, &QPushButton::clicked, this, [this]() { if (!m_design) { clearMessage(); emit faceRequested(); } });
+    connect(m_finger, &QPushButton::clicked, this, [this]() { if (!m_design) { clearMessage(); emit fingerprintRequested(); } });
     connect(m_switch, &QPushButton::clicked, this, [this]() { setMode(m_mode == SignIn ? SignUp : SignIn); });
     if (designMode) {
         foreach (QLineEdit *e, findChildren<QLineEdit *>()) e->setEnabled(false);
@@ -164,6 +207,24 @@ void LoginPanel::setAccent(const QColor &c) { if (c.isValid()) { m_accent = c; r
 void LoginPanel::setSignUpAllowed(bool on) { m_signUp = on; setMode(m_mode == SignUp && !on ? SignIn : m_mode); }
 void LoginPanel::setPasswordToggle(bool on) { m_eye->setVisible(on); m_pass->setTextMargins(0, 0, on ? 26 : 0, 0); }
 
+void LoginPanel::setKeySignIn(bool face, bool fingerprint)
+{
+    m_faceOn = face && Auth::keysSupported();
+    m_fingerOn = fingerprint && Auth::keysSupported();
+    updateKeyButtons();
+}
+
+void LoginPanel::updateKeyButtons()
+{
+    const bool any = m_faceOn || m_fingerOn;
+    m_face->setVisible(m_faceOn);
+    m_finger->setVisible(m_fingerOn);
+    m_or->setVisible(any && m_mode == SignIn);
+    m_next->setVisible(any && m_mode != SignIn);
+}
+
+bool LoginPanel::setUpKeysNext() const { return (m_faceOn || m_fingerOn) && m_next->isChecked(); }
+
 void LoginPanel::setMode(Mode m)
 {
     m_mode = m;
@@ -175,6 +236,7 @@ void LoginPanel::setMode(Mode m)
     m_switch->setVisible(m_signUp && m != FirstAdmin);
     m_confirm->clear();
     clearMessage();
+    updateKeyButtons();
     updateTexts();
 }
 
@@ -215,6 +277,8 @@ void LoginPanel::restyle()
         IconSet::paint(&p, m_iconName.isEmpty() ? QStringLiteral("lock") : m_iconName, QRectF(12, 12, 24, 24), m_accent, 2.0);
     }
     m_icon->setPixmap(tile);
+    m_face->setIcon(IconSet::icon(QStringLiteral("scan-face"), m_accent));
+    m_finger->setIcon(IconSet::icon(QStringLiteral("fingerprint-pattern"), m_accent));
     const QString a = m_accent.name();
     const QString hover = m_accent.darker(112).name();
     setStyleSheet(QStringLiteral(
@@ -232,6 +296,10 @@ void LoginPanel::restyle()
         "QPushButton#loginButton { background: %1; color: white; border: none; border-radius: 8px; font-weight: 600; padding: 6px 14px; }"
         "QPushButton#loginButton:hover { background: %2; }"
         "QPushButton#loginButton:disabled { background: #94A3B8; }"
+        "QFrame#loginLine { background: %3; border: none; }"
+        "QCheckBox { background: transparent; color: %4; }"
+        "QPushButton#loginFace, QPushButton#loginFingerprint { background: #FFFFFF; color: %4; border: 1px solid #CBD5E1; border-radius: 8px; font-weight: 600; padding: 6px 10px; }"
+        "QPushButton#loginFace:hover, QPushButton#loginFingerprint:hover { background: #F8FAFC; border-color: %1; }"
         "QPushButton#loginSwitch { color: %1; background: transparent; border: none; padding: 4px 8px; }"
         "QPushButton#loginSwitch:hover { text-decoration: underline; }")
                       .arg(a, hover, QLatin1String(kBorder), QLatin1String(kText), QLatin1String(kMuted)));
@@ -268,6 +336,8 @@ void LoginPanel::clearPassword()
 void LoginPanel::setBusy(bool busy)
 {
     m_button->setEnabled(!busy);
+    m_face->setEnabled(!busy);
+    m_finger->setEnabled(!busy);
     if (busy) QApplication::setOverrideCursor(Qt::WaitCursor);
     else QApplication::restoreOverrideCursor();
 }
@@ -310,13 +380,15 @@ UserManagerWidget::UserManagerWidget(QWidget *parent, bool designMode) : QFrame(
     struct B { const char *text; const char *icon; const char *slot; } buttons[] = {
         {"Add user", "user-plus", SLOT(addUser())}, {"Reset password", "key", SLOT(resetPassword())},
         {"Role", "shield", SLOT(changeRole())}, {"Disable / enable", "user-cog", SLOT(toggleActive())},
-        {"Unlock", "lock-open", SLOT(unlockUser())}, {"Remove", "trash-2", SLOT(removeUser())}};
+        {"Unlock", "lock-open", SLOT(unlockUser())},
+        {"Remove face / fingerprint", "fingerprint-pattern", SLOT(removeKeys())}, {"Remove", "trash-2", SLOT(removeUser())}};
     for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; ++i) {
         QPushButton *b = new QPushButton(tr(buttons[i].text), this);
         if (IconSet::has(QLatin1String(buttons[i].icon))) b->setIcon(IconSet::icon(QLatin1String(buttons[i].icon), QColor(i == 0 ? "#FFFFFF" : "#334155")));
         b->setObjectName(i == 0 ? QStringLiteral("umPrimary") : QStringLiteral("umButton"));
         b->setCursor(Qt::PointingHandCursor);
         connect(b, SIGNAL(clicked()), this, buttons[i].slot);
+        if (QLatin1String(buttons[i].icon) == QLatin1String("fingerprint-pattern")) { b->setText(tr("Face / finger")); b->setToolTip(tr("Remove the face and fingerprint sign-in of the selected user")); b->setVisible(Auth::keysSupported()); }
         bar->addWidget(b);
         m_buttons << b;
     }
@@ -420,11 +492,18 @@ void UserManagerWidget::refresh()
     store.ensure();
     const QDateTime now = QDateTime::currentDateTimeUtc();
     QList<Auth::User> users = store.users();
+    const QList<Auth::SignInKey> faces = store.keys(Auth::FaceKey), fingers = store.keys(Auth::FingerprintKey);
     m_table->setRowCount(users.size());
     for (int i = 0; i < users.size(); ++i) {
         const Auth::User &u = users.at(i);
         QString status = !u.active ? tr("Disabled") : (u.lockedUntil.isValid() && u.lockedUntil > now) ? tr("Locked") : tr("Active");
         if (u.mustChange && u.active) status += tr(" (must change password)");
+        if (Auth::keysSupported()) {
+            QStringList also;
+            foreach (const Auth::SignInKey &k, faces) if (k.user.compare(u.name, Qt::CaseInsensitive) == 0) also << tr("face");
+            foreach (const Auth::SignInKey &k, fingers) if (k.user.compare(u.name, Qt::CaseInsensitive) == 0) also << tr("fingerprint");
+            if (!also.isEmpty()) status += tr(", uses %1").arg(also.join(tr(" and ")));
+        }
         const QStringList cells = QStringList() << u.name << u.fullName << u.role << status
                                                 << (u.lastLogin.isValid() ? u.lastLogin.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")) : QString());
         for (int c = 0; c < cells.size(); ++c) {
@@ -573,6 +652,17 @@ void UserManagerWidget::unlockUser()
     emit changed();
 }
 
+void UserManagerWidget::removeKeys()
+{
+    if (!allowed()) return;
+    const QString u = selectedUser();
+    if (u.isEmpty()) { fail(tr("Select a user first.")); return; }
+    if (!Auth::UserStore(m_db).removeKeys(u)) { m_status->setText(tr("%1 has no face or fingerprint sign-in.").arg(u)); return; }
+    refresh();
+    m_status->setText(tr("%1 signs in with the password only now.").arg(u));
+    emit changed();
+}
+
 void UserManagerWidget::removeUser()
 {
     if (!allowed()) return;
@@ -613,13 +703,21 @@ UserMenuWidget::UserMenuWidget(QWidget *parent, bool designMode) : QFrame(parent
     m_change->setToolTip(tr("Change password"));
     m_change->setIcon(IconSet::icon(QStringLiteral("key"), QColor(kMuted)));
     m_change->setCursor(Qt::PointingHandCursor);
+    m_keys = new QPushButton(this);
+    m_keys->setObjectName(QStringLiteral("umLink"));
+    m_keys->setToolTip(tr("Face and fingerprint sign-in"));
+    m_keys->setIcon(IconSet::icon(QStringLiteral("fingerprint-pattern"), QColor(kMuted)));
+    m_keys->setCursor(Qt::PointingHandCursor);
+    m_keys->hide();
     m_signOut = new QPushButton(tr("Sign out"), this);
     m_signOut->setObjectName(QStringLiteral("umSignOut"));
     m_signOut->setIcon(IconSet::icon(QStringLiteral("log-out"), QColor(QStringLiteral("#B91C1C"))));
     m_signOut->setCursor(Qt::PointingHandCursor);
+    l->addWidget(m_keys);
     l->addWidget(m_change);
     l->addWidget(m_signOut);
     connect(m_change, &QPushButton::clicked, this, &UserMenuWidget::changePasswordRequested);
+    connect(m_keys, &QPushButton::clicked, this, &UserMenuWidget::keysRequested);
     connect(m_signOut, &QPushButton::clicked, this, &UserMenuWidget::signOutRequested);
     setStyleSheet(QStringLiteral(
         "QFrame#sgabUserMenu { background: #FFFFFF; border: 1px solid %1; border-radius: 22px; }"
@@ -645,11 +743,13 @@ void UserMenuWidget::setUser(const QString &name, const QString &fullName, const
     m_role->setVisible(m_showRole && !name.isEmpty());
     m_signOut->setVisible(!name.isEmpty());
     m_change->setEnabled(!name.isEmpty());
+    m_keys->setVisible(m_showKeys && !name.isEmpty());
     update();
 }
 
 void UserMenuWidget::setRoleVisible(bool on) { m_showRole = on; m_role->setVisible(on && !m_role->text().isEmpty()); }
 void UserMenuWidget::setChangePasswordVisible(bool on) { m_change->setVisible(on); }
+void UserMenuWidget::setKeysVisible(bool on) { m_showKeys = on; m_keys->setVisible(on && m_signOut->isVisibleTo(this)); }
 void UserMenuWidget::setAccent(const QColor &c) { if (c.isValid()) { m_accent = c; update(); } }
 
 void UserMenuWidget::paintEvent(QPaintEvent *)
@@ -671,6 +771,123 @@ void UserMenuWidget::paintEvent(QPaintEvent *)
         p.setFont(f);
         p.setPen(Qt::white);
         p.drawText(r, Qt::AlignCenter, m_initials);
+    }
+}
+
+// ================================================================ SignInKeysDialog
+SignInKeysDialog::SignInKeysDialog(QWidget *parent, const QString &person, const QList<Auth::KeyKind> &offered, const Handlers &h)
+    : QDialog(parent), m_h(h)
+{
+    setWindowTitle(tr("Face and fingerprint sign-in"));
+    setMinimumWidth(500);
+    QVBoxLayout *l = new QVBoxLayout(this);
+    l->setContentsMargins(20, 18, 20, 16);
+    l->setSpacing(12);
+    QLabel *head = new QLabel(tr("Sign in faster, %1").arg(person), this);
+    QFont big = head->font();
+    big.setPointSizeF(big.pointSizeF() * 1.3);
+    big.setBold(true);
+    head->setFont(big);
+    l->addWidget(head);
+    QLabel *intro = new QLabel(tr("Set up what you want to use on this PC. Your password keeps working."), this);
+    intro->setWordWrap(true);
+    l->addWidget(intro);
+    m_passLabel = new QLabel(tr("Your password, to confirm it is you"), this);
+    m_pass = new QLineEdit(this);
+    m_pass->setObjectName(QStringLiteral("keysPassword"));
+    m_pass->setEchoMode(QLineEdit::Password);
+    m_pass->setContextMenuPolicy(Qt::NoContextMenu);
+    l->addWidget(m_passLabel);
+    l->addWidget(m_pass);
+    m_passLabel->setVisible(bool(m_h.confirm));
+    m_pass->setVisible(bool(m_h.confirm));
+    foreach (Auth::KeyKind kind, offered) {
+        const bool face = kind == Auth::FaceKey;
+        QGridLayout *r = new QGridLayout;
+        r->setHorizontalSpacing(10);
+        r->setVerticalSpacing(2);
+        r->setColumnStretch(1, 1);
+        QLabel *icon = new QLabel(this);
+        icon->setPixmap(IconSet::pixmap(face ? QStringLiteral("scan-face") : QStringLiteral("fingerprint-pattern"), QColor(QStringLiteral("#2F6BED")), 28, 2.0, devicePixelRatioF()));
+        r->addWidget(icon, 0, 0, 2, 1, Qt::AlignTop);
+        QLabel *name = new QLabel(face ? tr("Face") : tr("Fingerprint"), this);
+        QFont b = name->font();
+        b.setBold(true);
+        name->setFont(b);
+        r->addWidget(name, 0, 1);
+        Row row;
+        row.kind = kind;
+        row.state = new QLabel(this);
+        row.state->setWordWrap(true);
+        r->addWidget(row.state, 1, 1);
+        QLabel *kept = new QLabel(face ? tr("Kept on this PC only, as numbers that describe your face. No picture is saved.")
+                                       : tr("Your fingerprint stays in Windows; this app never sees it."), this);
+        kept->setWordWrap(true);
+        Theme::setRole(kept, QStringLiteral("muted"));
+        r->addWidget(kept, 2, 1, 1, 3);
+        row.remove = new QPushButton(tr("Remove"), this);
+        row.set = new QPushButton(this);
+        row.set->setObjectName(face ? QStringLiteral("setUpFace") : QStringLiteral("setUpFingerprint"));
+        row.remove->setObjectName(face ? QStringLiteral("removeFace") : QStringLiteral("removeFingerprint"));
+        row.set->setAutoDefault(false);
+        row.remove->setAutoDefault(false);
+        r->addWidget(row.remove, 0, 2, 2, 1, Qt::AlignVCenter);
+        r->addWidget(row.set, 0, 3, 2, 1, Qt::AlignVCenter);
+        l->addLayout(r);
+        m_rows << row;
+        connect(row.set, &QPushButton::clicked, this, [this, kind]() {
+            if (!confirmed()) return;
+            QString err;
+            if (m_h.setUp(kind, this, &err)) m_message->clear();
+            else m_message->setText(err);
+            refresh();
+        });
+        connect(row.remove, &QPushButton::clicked, this, [this, kind]() {
+            if (!confirmed()) return;
+            m_h.remove(kind);
+            refresh();
+        });
+    }
+    m_message = new QLabel(this);
+    m_message->setObjectName(QStringLiteral("keysMessage"));
+    m_message->setWordWrap(true);
+    m_message->setStyleSheet(QStringLiteral("color:#DC2626"));
+    l->addWidget(m_message);
+    l->addStretch(1);
+    QDialogButtonBox *bb = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    connect(bb, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    l->addWidget(bb);
+    refresh();
+}
+
+bool SignInKeysDialog::confirmed()
+{
+    if (!m_h.confirm) return true;
+    QString err;
+    const bool ok = !m_pass->text().isEmpty() && m_h.confirm(m_pass->text(), &err);
+    if (!ok) {
+        m_message->setText(m_pass->text().isEmpty() ? tr("Enter your password first.") : err);
+        m_pass->clear();
+        m_pass->setFocus();
+        return false;
+    }
+    m_pass->clear();
+    m_pass->hide();
+    m_passLabel->hide();
+    m_message->clear();
+    m_h.confirm = std::function<bool(const QString &, QString *)>();
+    return true;
+}
+
+void SignInKeysDialog::refresh()
+{
+    foreach (const Row &r, m_rows) {
+        const bool on = m_h.isSetUp(r.kind);
+        const QString why = m_h.problem(r.kind);
+        r.state->setText(on ? tr("Set up on this PC") : why.isEmpty() ? tr("Not set up") : why);
+        r.set->setText(on ? tr("Set up again") : tr("Set up"));
+        r.set->setEnabled(why.isEmpty());
+        r.remove->setVisible(on);
     }
 }
 

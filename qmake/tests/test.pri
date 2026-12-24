@@ -17,5 +17,6 @@ QT += testlib
 DESTDIR = $$SGAB_BIN
 INCLUDEPATH += $$SGAB_ROOT/src/ide
 SOURCES += $$SGAB_TEST
-DEFINES += SGAB_TEST_DATA=\\\"$$SGAB_ROOT/tests/data\\\" SGAB_SOURCE_DIR=\\\"$$SGAB_ROOT\\\"
+DEFINES += SGAB_TEST_DATA=\\\"$$SGAB_ROOT/tests/data\\\" SGAB_SOURCE_DIR=\\\"$$SGAB_ROOT\\\" \
+    SGAB_FACE_MODEL=\\\"$$SGAB_ROOT/src/resources/face/face.sgm\\\"
 sgabLink($$SGAB_TEST_LIBS)

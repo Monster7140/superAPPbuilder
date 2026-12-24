@@ -40,7 +40,7 @@ All downloads are in the [windows-latest release](https://github.com/monster7140
 | **Code panel** | Write the code in **JavaScript, Python, VBA, C#, Java or C++**. Each script module can use a different language, and all modules share the widgets, the database and global functions. The editor works like VS Code in every language: suggestions while you type (`db.`, `grid1.`) with the parameters and a description of each call, **snippets** with fields you fill in with Tab (type `dbq`, `fore`, `msg`... and press Tab, or Ctrl+J for the list), a searchable snippet explorer, folding, find and replace, matching brackets and line commands. [Details](#the-code-editor-vs-code-style). *Code blocks* inserts ready-made code for Excel, database, widget, chart and report tasks in the module's language. *Event handler* creates a handler or jumps to it. *Check* reports errors with line numbers, and *Show JavaScript* shows how a module was translated. |
 | **Script API** | `app` (messages, input, file dialogs, forms, status), `db` (query, exec, insert, update, remove, transactions, current record), `excel` (read sheets, import, export tables or queries, write several sheets, export back to the source layout), `analysis` (statistics, outliers, correlations, insights, recommendations), `report` (KPIs, tables, charts, analysis, then show, save as HTML or save as PDF), plus every widget by name (`grid1.setFilter(...)`, `chart1.setData(...)`, `lblTotal.text = ...`). |
 | **Run, analyze, report** | Press F5 to run the app. The *Output* window shows `print()` output and errors (double-click an error to jump to its line), and the *Immediate* window evaluates code against the running app. Every app can produce an analysis report with an overview, per-column statistics, outliers, duplicates, inconsistent spellings, correlations, plain-language insights and **recommendations**. Reports can be saved as one self-contained HTML file or as a PDF, or printed. |
-| **Sign-in and user accounts** | *Form → Add login screen* puts a sign-in screen in front of the app: nothing else can be seen until someone signs in. Passwords are stored only as salted **PBKDF2-SHA256** hashes (600,000 iterations), repeated wrong passwords lock the account, each form can be limited to **roles** (`admin`, `manager`, ...), and administrators manage the users in the app itself. Works in the designer, in the exported .exe and in both editions. [Details](#sign-in-and-user-accounts). |
+| **Sign-in and user accounts** | *Form → Add login screen* puts a sign-in screen in front of the app: nothing else can be seen until someone signs in. Passwords are stored only as salted **PBKDF2-SHA256** hashes (600,000 iterations), repeated wrong passwords lock the account, each form can be limited to **roles** (`admin`, `manager`, ...), and administrators manage the users in the app itself. In the LLM edition people can also create an account and then sign in with their **face** (any webcam, fully offline) or **fingerprint** (Windows Hello). Works in the designer, in the exported .exe and in both editions. [Details](#sign-in-and-user-accounts). |
 | **Export as one .exe** | *File → Export app as executable* makes **one single .exe file**, with no DLLs or folders next to it. The file holds your app (forms, scripts and optionally the database), the runtime player, the Qt DLLs and plugins, the Visual C++ runtime and, if the app has Python modules, a portable Python, all compressed. On its first start it unpacks itself once into the user's local app-data folder (`%LOCALAPPDATA%\SGAB Apps\<app>`), which takes a few seconds; later starts are immediate. A new export unpacks into a new folder, so it never runs old files. The app copies its database to the user's data folder, so every user keeps their own data. Copy the .exe to any Windows PC: it runs without Qt, without the builder, without an installer and without internet. Untick *One single .exe file* (or pass `--folder`) to get the program plus its runtime files in a folder instead. |
 
 ### Screenshots
@@ -144,9 +144,36 @@ Any app can require its users to sign in, in the main edition and in the no-LLM 
 
 **Who can open what.** Until someone signs in, only the login form is shown: the other forms, the form tabs, the App menu (import, export, report) and the AI assistant are locked, and `app.showForm(...)` refuses. Each form has a **roles** property (for example `admin, manager`); empty means every signed-in user, and administrators can open every form. Tabs show only the forms the signed-in person may open. The *Account* menu has *Change password*, *Manage users* (administrators) and *Sign out*.
 
+### Face and fingerprint sign-in (LLM edition)
+
+| Face and Fingerprint buttons | Create an account |
+|---|---|
+| ![Sign in](docs/screenshots/login_screen.png) | ![Sign up](docs/screenshots/sign_up.png) |
+| **Looking into the camera (the person here is a drawing)** | **Setting it up, after the password** |
+| ![Face](docs/screenshots/face_sign_in.png) | ![Set up](docs/screenshots/face_fingerprint_setup.png) |
+
+**Turning it on.** *Form → Add login screen* puts both buttons on the login form. On an existing Login Panel tick **faceSignIn** and **fingerprintSignIn**. *Design with AI* understands *"a login page with face recognition and fingerprint"*. To let people make their own account, tick *People may create their own account* in *Project settings → Sign-in*.
+
+**Using it.** Create an account (or sign in once with the password), then set up a face or a finger; later this is under *Account → Face and fingerprint*, which asks for the password first. From then on one click on *Face* or *Fingerprint* signs in, without typing a user name. The password always keeps working.
+
+| | Face | Fingerprint |
+|---|---|---|
+| Needs | Any webcam | A fingerprint reader set up in Windows (*Settings → Accounts → Sign-in options*), Windows 10 version 1903 or newer |
+| How | The app finds the face, compares it with the accounts of this PC, and asks for a slow head turn to the left or right (chosen by chance), so a photo held in front of the camera does not get in | Windows Hello checks the finger and signs a random number with a key from the PC's security chip; the app checks the signature |
+| What is kept | 5 × 128 numbers that describe the face, encrypted for the Windows user. No picture is ever saved | A public key. The app never sees a fingerprint |
+
+**Good to know.**
+
+* It is set up per PC and per Windows user, and is never part of an export: accounts travel with the exported app, faces and fingerprint keys do not.
+* An ordinary webcam sees no depth. The head turn stops photos, but a video of the person turning the right way might get through. Treat face sign-in as a convenience, and leave it off for apps where that is not good enough.
+* Windows Hello may also accept its own face recognition or the Windows PIN in place of the finger. That is decided by Windows, not by the app.
+* A face can belong to one account only. Five unknown faces within five minutes pause face sign-in; disabled and locked accounts stay out. When an administrator resets a password, the face and fingerprint of that account are removed. *Users* shows who uses them and can remove them (*Face / finger*).
+* The face model (`face.sgm`, 10 MB) goes into exported apps that have the Face button. In our test with 1,100 picture pairs of the same person and 1,100 of different people (Labeled Faces in the Wild), no two different people were taken for each other at the setting the app uses.
+* `YourApp.exe --check-signin` lists what the PC has: face model, cameras, Windows Hello, fingerprint reader.
+
 **Widgets** (palette category *Security*):
 
-* **Login Panel**: the sign-in card; title, subtitle, button text, icon, accent colour, *remember the user name* (never the password). Events `loginPanel_login(user, role)` and `loginPanel_failed(user, message)`.
+* **Login Panel**: the sign-in card; title, subtitle, button text, icon, accent colour, *remember the user name* (never the password). *faceSignIn* and *fingerprintSignIn* add the Face and Fingerprint buttons (LLM edition). Events `loginPanel_login(user, role)` and `loginPanel_failed(user, message)`.
 * **User Manager**: for administrators: add users, reset passwords (optionally *must change at next sign-in*), change roles, disable, unlock, remove, and the sign-in history. Other users see a notice instead.
 * **User Menu**: initials, name and role of the signed-in person, *Change password* and *Sign out*.
 * A Button with the built-in action `signOut` or `changePassword`, and a Text Box with `password` on for a login form of your own.
@@ -163,13 +190,15 @@ function app_login(user, role) {                  // also: app_logout(user)
 auth.login(name, password); auth.logout(); auth.changePassword(oldPassword, newPassword);
 auth.addUser("sam", "Blue-river-7", "user", "Sam Lee"); auth.setRole("sam", "manager"); auth.setPassword("sam", "...", true);
 auth.setActive("sam", false); auth.unlock("sam"); auth.removeUser("sam"); auth.users(); auth.history(50); auth.canOpen("Admin");
+auth.loginWithFace(); auth.loginWithFingerprint();   // true, or false with auth.lastError()
+auth.setUpSignIn(); auth.hasFace(); auth.hasFingerprint();
 ```
 
 VBA: `Auth.User`, `Auth.HasRole("manager")`, `Sub App_Login(ByVal user, ByVal role)`; Python: `auth.user`, `auth.login(name, password)`. Accounts can also be added from the command line: `SuperGUIAppBuilder --add-user app.sgab sam Blue-river-7 user "Sam Lee"`.
 
 **Design with AI** understands it too: *"a login page"*, *"sign in screen with a logout button"* (typos included) builds a login form and turns sign-in on.
 
-**The full example with sign-in.** `examples/sales_manager_secure.sgab` (made by `tools/make_secure_example.py`) is the Sales Manager behind a login screen, with a *Users* form for administrators and three demo accounts: `admin` / `Admin-2024!` (administrator), `demo` / `Demo-2024!` (user: no *Sheets*, no *Users*) and `viewer` / `Viewer-2024!` (viewer: no record editor either). Both editions' releases have it as one .exe. An exported app that requires sign-in also needs it on the command line: `--login <user> <password>` before `--screenshot` or `--ai-ask`.
+**The full example with sign-in.** `examples/sales_manager_secure.sgab` (made by `tools/make_secure_example.py`) is the Sales Manager behind a login screen, with a *Users* form for administrators and sign-up, Face and Fingerprint buttons, and three demo accounts: `admin` / `Admin-2024!` (administrator), `demo` / `Demo-2024!` (user: no *Sheets*, no *Users*) and `viewer` / `Viewer-2024!` (viewer: no record editor either). Both editions' releases have it as one .exe. An exported app that requires sign-in also needs it on the command line: `--login <user> <password>` before `--screenshot` or `--ai-ask`.
 
 ---
 
@@ -388,7 +417,7 @@ This is the build that needs nothing but the Qt installer: no CMake, no internet
 **1. Install Qt 5.9.9 (offline).**
 1. Run `qt-opensource-windows-x86-5.9.9.exe`. If it asks for a Qt account, unplug the network (or turn Wi-Fi off) and start it again: offline, the installer skips the account page.
 2. Install folder: keep `C:\Qt\Qt5.9.9` (a short path with no spaces avoids MinGW trouble).
-3. On *Select Components* tick **Qt 5.9.9 > MinGW 5.3.0 32 bit** and **Tools > MinGW 5.3.0**. Qt Creator is always installed. Nothing else is needed (the app uses Core, Gui, Widgets, Sql, Qml, PrintSupport and Test, all part of that kit).
+3. On *Select Components* tick **Qt 5.9.9 > MinGW 5.3.0 32 bit** and **Tools > MinGW 5.3.0**. Qt Creator is always installed. Nothing else is needed (the app uses Core, Gui, Widgets, Sql, Qml, Multimedia, PrintSupport and Test, all part of that kit).
 4. Finish. Start menu now has *Qt Creator* and the prompt *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)*.
 
 **2. Put the source in a short folder,** for example unzip it to `C:\src\superappbuilder` (no spaces, no accents in the path).
@@ -398,7 +427,7 @@ This is the build that needs nothing but the Qt installer: no CMake, no internet
 2. On *Configure Project* tick the kit **Desktop Qt 5.9.9 MinGW 32bit** and click *Configure Project*. If the kit shows a red or yellow mark, open *Tools > Options > Kits* and check that its compiler is *MinGW 5.3.0 32bit* and its Qt version is *Qt 5.9.9 MinGW 32bit*.
 3. Bottom-left, set the build type to **Release** (the computer icon above the green Run arrow).
 
-**4. Build.** *Build > Build All* (Ctrl+Shift+B). The first build takes a few minutes. The programs are in the build folder Qt Creator made next to the source, in `bin`, for example `C:\src\build-superappbuilder-Desktop_Qt_5_9_9_MinGW_32bit-Release\bin`: `SuperGUIAppBuilder.exe` (the builder), `sgab_player.exe` (the runtime of exported apps) and `sgab_launcher.exe` (the start-up part of single-file apps). Keep the three together.
+**4. Build.** *Build > Build All* (Ctrl+Shift+B). The first build takes a few minutes. The programs are in the build folder Qt Creator made next to the source, in `bin`, for example `C:\src\build-superappbuilder-Desktop_Qt_5_9_9_MinGW_32bit-Release\bin`: `SuperGUIAppBuilder.exe` (the builder), `sgab_player.exe` (the runtime of exported apps), `sgab_launcher.exe` (the start-up part of single-file apps) and `face.sgm` (the face model for face sign-in, LLM edition). Keep them together.
 
 **5. Run the tests (optional).** In the *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)* prompt: `cd` to the build folder and run `mingw32-make check`. Every suite must print `0 failed`. To build faster without tests, add `CONFIG+=sgab_no_tests` under *Projects > Build > qmake > Additional arguments*.
 
@@ -475,7 +504,7 @@ CI (`.github/workflows/build.yml`) builds and tests on Linux with Qt 5.15, Linux
 ## Project layout
 
 ```
-src/core/       engine: zip, xlsx, csv, database, importer, analyzer, report, widgets, data binding, sign-in (auth),
+src/core/       engine: zip, xlsx, csv, database, importer, analyzer, report, widgets, data binding, sign-in (auth, facesession, winhello),
                 transpilers (VBA/C#/Java/C++ → JS), script API, Python bridge, runtime, exe payload
 src/ide/        designer: main window, form canvas, widget palette, property editor, code editor/panel,
                 code blocks, data workspace, Excel import wizard, executable export
@@ -492,5 +521,7 @@ tools/          scripts that generate the sample workbooks and the example proje
 Project files (`.sgab`) are readable JSON (forms, widgets, properties and script modules). The database is stored next to the project as `<name>.db`.
 
 ## Credits
+
+Face sign-in uses two public models from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo): YuNet (MIT) finds the face and SFace (Apache 2.0) describes it. `tools/make_face_model.py` packs them into `src/resources/face/face.sgm`; the licences are in `src/resources/face/LICENSE-face-models.txt`.
 
 The line icons are [Lucide](https://lucide.dev) (ISC license, see `src/resources/icons/LICENSE-lucide.txt`); `tools/make_icons.py` converts the chosen icons into the built-in icon set, which is drawn without the Qt SVG module. The user-interface font is [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1, see `src/resources/fonts/LICENSE-Inter.txt`), embedded in the builder and in exported apps.

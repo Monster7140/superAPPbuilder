@@ -11,13 +11,23 @@
 #include "scripthost.h"
 #include "widgetfactory.h"
 #include "widgetregistry.h"
+#include "winhello.h"
+#ifndef SGAB_NO_LLM
+#include "facedialog.h"
+#endif
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <bcrypt.h>
+#endif
 
 #include <QFile>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QtTest>
 
 static WidgetItem item(const QString &type, const QString &name, const QRect &geo, const QVariantMap &props = QVariantMap())
@@ -31,6 +41,86 @@ static WidgetItem item(const QString &type, const QString &name, const QRect &ge
     for (QVariantMap::const_iterator it = props.constBegin(); it != props.constEnd(); ++it) w.props.insert(it.key(), it.value());
     return w;
 }
+
+#ifndef SGAB_NO_LLM
+// A made-up face: who it is (one axis of the 128) and how far the head is turned.
+static Face::Detection madeUpFace(double turn)
+{
+    Face::Detection d;
+    d.score = 0.95f;
+    d.box = QRectF(220, 120, 200, 250);
+    d.points[0] = QPointF(270, 200);
+    d.points[1] = QPointF(370, 200);
+    d.points[2] = QPointF(320 + 100 * turn, 250);
+    d.points[3] = QPointF(285, 310);
+    d.points[4] = QPointF(355, 310);
+    return d;
+}
+
+static Face::Template madeUpTemplate(int who)
+{
+    Face::Template t(128, 0.f);
+    t[who] = 1.f;
+    return t;
+}
+
+class ScriptedEyes : public Face::Eyes {
+public:
+    int who = 0;                          // -1 = nobody in the picture
+    double turn = 0;
+    QVector<Face::Detection> detect(const QImage &) override { return who < 0 ? QVector<Face::Detection>() : QVector<Face::Detection>() << madeUpFace(turn); }
+    Face::Template describe(const QImage &, const Face::Detection &) override { return madeUpTemplate(who); }
+};
+
+// Feeds turns to a session, 100 ms apart, starting at *now.
+static Face::State feed(Face::Session &s, ScriptedEyes &eyes, qint64 *now, const QList<double> &turns)
+{
+    QImage img(640, 480, QImage::Format_RGB32);
+    img.fill(QColor(150, 140, 130));
+    Face::State st = s.state();
+    foreach (double t, turns) { eyes.turn = t; st = s.add(img, *now += 100, &eyes); }
+    return st;
+}
+
+static Face::Person person(const QString &user, int who)
+{
+    Face::Person p;
+    p.user = user;
+    p.faces << madeUpTemplate(who);
+    return p;
+}
+#endif
+
+// Windows Hello without Windows: gives keys and "signs" by hashing.
+class FakeHello : public Hello::Provider {
+public:
+    bool available = true, cancel = false, wrongKey = false, noPersonCheck = false;
+    int made = 0;
+    QByteArray lastId;
+    static QByteArray authData(int flags) { return Auth::sha256(Hello::relyingParty().toLatin1()) + char(flags) + QByteArray(4, '\0'); }
+    static QByteArray coseKey(char fill)
+    {
+        return QByteArray::fromHex("a5010203262001215820") + QByteArray(32, fill) + QByteArray::fromHex("225820") + QByteArray(32, char(fill + 1));
+    }
+    Hello::Status status() override { Hello::Status s; s.available = available; s.reason = available ? QString() : QStringLiteral("not set up"); return s; }
+    bool create(QWidget *, const QString &, const QString &, const QByteArray &, QByteArray *a, QString *error) override
+    {
+        if (cancel) { *error = QStringLiteral("Cancelled."); return false; }
+        lastId = QByteArray(16, char('A' + made));
+        *a = authData(0x45) + QByteArray(16, '\0') + QByteArray::fromHex("0010") + lastId + coseKey(char(1 + 10 * made));
+        ++made;
+        return true;
+    }
+    bool sign(QWidget *, const QByteArray &clientData, const QList<QByteArray> &ids, Hello::Signature *out, QString *error) override
+    {
+        if (cancel) { *error = QStringLiteral("Cancelled."); return false; }
+        out->keyId = ids.contains(lastId) ? lastId : ids.first();
+        out->authData = authData(noPersonCheck ? 0x01 : 0x05);
+        out->signature = Auth::sha256((wrongKey ? QByteArray("x") : QByteArray()) + out->authData + Auth::sha256(clientData));
+        return true;
+    }
+    bool checkSignature(const QByteArray &, const QByteArray &data, const QByteArray &signature) override { return Auth::sha256(data) == signature; }
+};
 
 class TestAuth : public QObject {
     Q_OBJECT
@@ -473,6 +563,401 @@ private slots:
         QVERIFY(types.contains("UserMenu"));
         QVERIFY(AppSpec::guide().contains("\"kind\":\"login\""));
     }
+
+    // ---------------------------------------------------------------- face and fingerprint
+    void signInKeysAreStored()
+    {
+        const QString path = newDb();
+        addUsers(path);
+        Database db;
+        QVERIFY(db.open(path));
+        Auth::UserStore st(&db);
+        const QByteArray secret("very recognisable data");
+        QVERIFY(st.keys(Auth::FaceKey).isEmpty());
+        QString err;
+        QVERIFY(!st.setKey("nobody", Auth::FaceKey, secret, &err));
+        QVERIFY2(st.setKey("SAM", Auth::FaceKey, "first", &err), qPrintable(err));
+        QVERIFY(st.setKey("sam", Auth::FaceKey, secret, &err));                 // replaces the first
+        QVERIFY(st.setKey("eve", Auth::FaceKey, "eve", &err));
+        QVERIFY(st.setKey("sam", Auth::FingerprintKey, "finger", &err));
+        QCOMPARE(st.keys(Auth::FaceKey).size(), 2);
+        QCOMPARE(st.keys(Auth::FaceKey, "Sam").first().data, secret);
+        QCOMPARE(st.keys(Auth::FingerprintKey).first().user, QStringLiteral("sam"));
+        QVERIFY(!db.tables().contains("_sgab_signin_keys"));
+        // a row given to another account in the file does not open that account
+        db.query("UPDATE _sgab_signin_keys SET username = 'boss' WHERE username = 'eve'");
+        QCOMPARE(st.keys(Auth::FaceKey).size(), 1);
+        db.query("DELETE FROM _sgab_signin_keys WHERE username = 'boss'");
+
+        // changing your own password keeps them; a reset by the administrator and removal do not
+        QVERIFY(st.changePassword("sam", "Sam-pass-1", "Sam-pass-2", 8, &err));
+        QCOMPARE(st.keys(Auth::FaceKey, "sam").size(), 1);
+        QVERIFY(st.setPassword("sam", "Sam-pass-3", 8, &err));
+        QVERIFY(st.keys(Auth::FaceKey, "sam").isEmpty() && st.keys(Auth::FingerprintKey, "sam").isEmpty());
+        QVERIFY(st.setKey("eve", Auth::FaceKey, secret, &err));
+        QVERIFY(st.removeUser("eve", &err));
+        QCOMPARE(db.query("SELECT COUNT(*) FROM _sgab_signin_keys").rows.first().value(0).toInt(), 0);
+
+        // disabled and locked accounts stay out
+        QVERIFY(st.loginWithKey("sam", Auth::FaceKey).ok);
+        QVERIFY(st.setActive("sam", false, &err));
+        QVERIFY(!st.loginWithKey("sam", Auth::FaceKey).ok);
+        QVERIFY(st.setActive("sam", true, &err));
+        for (int i = 0; i < 5; ++i) st.login("sam", "wrong-pass-9");
+        QVERIFY(!st.loginWithKey("sam", Auth::FaceKey).ok);
+        QVERIFY(st.unlock("sam"));
+
+        // an exported database has none
+        QVERIFY(st.setKey("sam", Auth::FaceKey, secret, &err));
+        db.close();
+        QVERIFY(Auth::UserStore::stripKeys(path));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray bytes = f.readAll();
+        QVERIFY(!bytes.contains("_sgab_signin_keys"));
+        QVERIFY(!bytes.contains(QByteArray("face\nsam\n" + secret).toBase64()));
+        f.close();
+        QVERIFY(db.open(path));
+        QVERIFY(st.login("sam", "Sam-pass-3").ok);
+    }
+
+    void helloFormats()
+    {
+        Hello::Key k;
+        const QByteArray good = FakeHello::authData(0x45) + QByteArray(16, '\0') + QByteArray::fromHex("0004") + "abcd" + FakeHello::coseKey(7);
+        QVERIFY(Hello::readNewKey(good, &k));
+        QCOMPARE(k.id, QByteArray("abcd"));
+        Hello::PublicKey p;
+        QVERIFY(Hello::readPublicKey(k.publicKey, &p));
+        QCOMPARE(p.algorithm, -7);
+        QCOMPARE(p.x, QByteArray(32, 7));
+        QCOMPARE(p.y, QByteArray(32, 8));
+        for (int n = 0; n < good.size(); ++n) QVERIFY(!Hello::readNewKey(good.left(n), &k));       // cut anywhere: refused
+        QByteArray other = good;
+        other[0] = char(other.at(0) ^ 1);
+        QVERIFY(!Hello::readNewKey(other, &k));                       // made for another app
+        QVERIFY(Hello::checkAuthData(FakeHello::authData(0x05)));
+        QVERIFY(!Hello::checkAuthData(FakeHello::authData(0x01)));    // nobody checked who it was
+        const QByteArray rsa = QByteArray::fromHex("a401030339010020590100") + QByteArray(256, 9) + QByteArray::fromHex("2143010001");
+        QVERIFY(Hello::readPublicKey(rsa, &p));
+        QCOMPARE(p.algorithm, -257);
+        QCOMPARE(p.e, QByteArray::fromHex("010001"));
+        QCOMPARE(Hello::rawEcdsa(QByteArray::fromHex("3007020100020200ff")), QByteArray(63, '\0') + char(0xff));
+        QVERIFY(Hello::rawEcdsa(QByteArray::fromHex("3006020101020101") + "x").isEmpty());
+        QVERIFY(Hello::rawEcdsa("nonsense").isEmpty());
+    }
+
+#ifdef Q_OS_WIN
+    void helloSignatureOnWindows()
+    {
+        // a real key pair from Windows: the check used for Windows Hello takes its signature, and no other
+        BCRYPT_ALG_HANDLE alg = 0;
+        BCRYPT_KEY_HANDLE key = 0;
+        QCOMPARE(int(BCryptOpenAlgorithmProvider(&alg, L"ECDSA_P256", 0, 0)), 0);
+        QCOMPARE(int(BCryptGenerateKeyPair(alg, &key, 256, 0)), 0);
+        QCOMPARE(int(BCryptFinalizeKeyPair(key, 0)), 0);
+        QByteArray blob(200, '\0');
+        ULONG n = 0;
+        QCOMPARE(int(BCryptExportKey(key, 0, L"ECCPUBLICBLOB", reinterpret_cast<PUCHAR>(blob.data()), ULONG(blob.size()), &n, 0)), 0);
+        const QByteArray x = blob.mid(8, 32), y = blob.mid(40, 32);
+        const QByteArray cose = QByteArray::fromHex("a5010203262001215820") + x + QByteArray::fromHex("225820") + y;
+        QByteArray hash = Auth::sha256("message"), sig(64, '\0');
+        QCOMPARE(int(BCryptSignHash(key, 0, reinterpret_cast<PUCHAR>(hash.data()), 32, reinterpret_cast<PUCHAR>(sig.data()), 64, &n, 0)), 0);
+        BCryptDestroyKey(key);
+        BCryptCloseAlgorithmProvider(alg, 0);
+        auto integer = [](QByteArray v) {
+            while (v.size() > 1 && v.at(0) == 0 && !(uchar(v.at(1)) & 0x80)) v.remove(0, 1);
+            if (uchar(v.at(0)) & 0x80) v.prepend('\0');
+            return QByteArray("\x02") + char(v.size()) + v;
+        };
+        const QByteArray body = integer(sig.left(32)) + integer(sig.mid(32));
+        const QByteArray der = QByteArray("\x30") + char(body.size()) + body;
+        QVERIFY(Hello::checkWindowsSignature(cose, "message", der));
+        QVERIFY(!Hello::checkWindowsSignature(cose, "massage", der));
+        QByteArray bad = der;
+        bad[bad.size() - 1] = char(bad.at(bad.size() - 1) ^ 1);
+        QVERIFY(!Hello::checkWindowsSignature(cose, "message", bad));
+        // the real provider answers without a fingerprint reader too
+        const Hello::Status s = Hello::status();
+        QVERIFY(s.available || !s.reason.isEmpty());
+        // sign-in data is encrypted for this Windows user
+        const QByteArray safe = Auth::protect("secret face");
+        QVERIFY(safe.startsWith("dpapi:") && !QByteArray::fromBase64(safe.mid(6)).contains("secret face"));
+        QCOMPARE(Auth::unprotect(safe), QByteArray("secret face"));
+    }
+#endif
+
+#ifndef SGAB_NO_LLM
+    void faceModelReadsAPicture()
+    {
+        const QString data = QStringLiteral(SGAB_TEST_DATA);
+        Face::Engine e;
+        QString err;
+        QVERIFY(!e.load(data + "/face_astronaut.jpg", &err));         // not a model
+        QVERIFY2(e.load(QStringLiteral(SGAB_FACE_MODEL), &err), qPrintable(err));
+        const QImage photo(data + "/face_astronaut.jpg");             // NASA portrait, public domain
+        QVERIFY(!photo.isNull());
+        const QVector<Face::Detection> found = e.detect(photo);
+        QCOMPARE(found.size(), 1);
+        const Face::Detection f = found.first();
+        QVERIFY(f.points[0].x() < f.points[2].x() && f.points[2].x() < f.points[1].x());     // eye, nose, eye
+        QVERIFY(f.points[2].y() < f.points[3].y());
+        const Face::Template t = e.describe(photo, f);
+        QCOMPARE(t.size(), 128);
+        QVERIFY(qAbs(Face::similarity(t, t) - 1) < 1e-4);
+        // the same face bigger, darker, tilted and off centre
+        QImage other(640, 480, QImage::Format_RGB32);
+        other.fill(QColor(90, 90, 100));
+        QPainter p(&other);
+        p.translate(330, 250);
+        p.rotate(12);
+        p.scale(1.5, 1.5);
+        p.drawImage(QPointF(-128, -128), photo);
+        p.resetTransform();
+        p.fillRect(other.rect(), QColor(0, 0, 0, 90));
+        p.end();
+        const QVector<Face::Detection> again = e.detect(other);
+        QCOMPARE(again.size(), 1);
+        QVERIFY(Face::similarity(t, e.describe(other, again.first())) > 0.75);
+        // a flat picture seen from the side: narrower, but the nose does not move between eyes and mouth
+        QImage flat(640, 480, QImage::Format_RGB32);
+        flat.fill(QColor(90, 90, 100));
+        QPainter q(&flat);
+        q.setRenderHint(QPainter::SmoothPixmapTransform);
+        q.setTransform(QTransform(1.2, 0.1, 0, 1.7, 150, 20));
+        q.drawImage(QPointF(0, 0), photo);
+        q.end();
+        const QVector<Face::Detection> side = e.detect(flat);
+        QCOMPARE(side.size(), 1);
+        QVERIFY2(qAbs(side.first().turn() - f.turn()) < 0.08, qPrintable(QString("%1 %2").arg(side.first().turn()).arg(f.turn())));
+        // no face
+        QImage empty(320, 240, QImage::Format_RGB32);
+        empty.fill(Qt::gray);
+        QVERIFY(e.detect(empty).isEmpty());
+    }
+
+    void faceSessionSignsIn()
+    {
+        const QList<Face::Person> people = QList<Face::Person>() << person("sam", 1) << person("eve", 2);
+        const QList<double> look = QList<double>() << 0 << 0 << 0, toLeft = QList<double>() << 0.1 << 0.18 << 0.3, back = QList<double>() << 0.2 << 0.05;
+        const QList<double> toRight = QList<double>() << -0.1 << -0.18 << -0.3;
+        qint64 now = 0;
+        {
+            Face::Session s(Face::Session::SignIn, people, 1);
+            ScriptedEyes eyes;
+            eyes.who = 1;
+            QCOMPARE(int(feed(s, eyes, &now, look).step), int(Face::State::TurnLeft));
+            QCOMPARE(int(feed(s, eyes, &now, toRight).step), int(Face::State::TurnLeft));    // the wrong way
+            QCOMPARE(int(feed(s, eyes, &now, toLeft).step), int(Face::State::Back));
+            const Face::State st = feed(s, eyes, &now, back);
+            QCOMPARE(int(st.step), int(Face::State::Done));
+            QCOMPARE(st.user, QStringLiteral("sam"));
+        }
+        {   // a photo: it never turns
+            Face::Session s(Face::Session::SignIn, people, -1);
+            ScriptedEyes eyes;
+            eyes.who = 2;
+            QList<double> still;
+            for (int i = 0; i < 200; ++i) still << 0.02 * (i % 3);
+            const Face::State st = feed(s, eyes, &now, still);
+            QCOMPARE(int(st.step), int(Face::State::Failed));
+            QVERIFY(st.user.isEmpty() && !st.stranger);
+        }
+        {   // two photos, one from the front and one from the side: no movement in between
+            Face::Session s(Face::Session::SignIn, people, 1);
+            ScriptedEyes eyes;
+            eyes.who = 1;
+            feed(s, eyes, &now, look);
+            QCOMPARE(int(feed(s, eyes, &now, QList<double>() << 0 << 0.35 << 0.35 << 0.35).step), int(Face::State::TurnLeft));
+        }
+        {   // somebody else takes over for the turn, or for the last look
+            Face::Session s(Face::Session::SignIn, people, 1);
+            ScriptedEyes eyes;
+            eyes.who = 1;
+            feed(s, eyes, &now, look);
+            eyes.who = 2;
+            QCOMPARE(int(feed(s, eyes, &now, toLeft).step), int(Face::State::TurnLeft));
+            eyes.who = 1;
+            feed(s, eyes, &now, toLeft);
+            eyes.who = 2;
+            QCOMPARE(int(feed(s, eyes, &now, back).step), int(Face::State::Back));
+        }
+        {   // a stranger
+            Face::Session s(Face::Session::SignIn, people);
+            ScriptedEyes eyes;
+            eyes.who = 9;
+            const Face::State st = feed(s, eyes, &now, look + look + look);
+            QCOMPARE(int(st.step), int(Face::State::Failed));
+            QVERIFY(st.stranger);
+        }
+        {   // nobody there
+            Face::Session s(Face::Session::SignIn, people);
+            ScriptedEyes eyes;
+            eyes.who = -1;
+            const Face::State st = feed(s, eyes, &now, look);
+            QVERIFY(!st.over() && !st.hint.isEmpty());
+            now += 40000;
+            QCOMPARE(int(feed(s, eyes, &now, look).step), int(Face::State::Failed));
+        }
+    }
+
+    void faceAndFingerprintInTheApp()
+    {
+        const QString path = newDb();
+        addUsers(path);
+        Project p = secureProject(path);
+        FakeHello hello;
+        Hello::setProvider(&hello);
+        QString err;
+        {   // not offered unless the Login Panel says so
+            AppRuntime *rt = start(p);
+            QVERIFY(!rt->keyOffered(Auth::FaceKey));
+            QVERIFY(!rt->loginWithKey(Auth::FingerprintKey, &err));
+            QVERIFY(rt->isLocked());
+            delete rt;
+        }
+        p.forms[0].widgets[0].props["faceSignIn"] = true;
+        p.forms[0].widgets[0].props["fingerprintSignIn"] = true;
+        AppRuntime *rt = start(p);
+        LoginPanel *lp = qobject_cast<LoginPanel *>(rt->widget("loginPanel"));
+        QPushButton *face = lp->findChild<QPushButton *>("loginFace"), *finger = lp->findChild<QPushButton *>("loginFingerprint");
+        QVERIFY(face && finger && !face->isHidden() && !finger->isHidden());
+        QLabel *msg = lp->findChild<QLabel *>("loginMessage");
+
+        // the "camera": plays the steps of a person through the real session
+        int who = 5;
+        rt->setFaceAsker([&who](const Face::Session &session, const QString &, QWidget *) {
+            Face::Session s = session;
+            ScriptedEyes eyes;
+            eyes.who = who;
+            qint64 now = 0;
+            const QList<double> all = QList<double>() << 0 << 0 << 0 << 0 << 0 << 0 << 0 << 0 << 0 << 0 << 0.1 << 0.18 << 0.3 << 0.1 << 0 << -0.1 << -0.18 << -0.3
+                                                      << -0.1 << 0 << 0.1 << 0.18 << 0.3 << 0.1 << 0 << 0;
+            return feed(s, eyes, &now, all);
+        });
+        face->click();                                           // nobody has set up a face yet
+        QVERIFY(rt->isLocked());
+        QVERIFY(msg->text().contains("No face is set up"));
+        finger->click();
+        QVERIFY(msg->text().contains("No fingerprint is set up"));
+        QVERIFY(!rt->setUpKey(Auth::FaceKey, 0, &err));          // sign in first
+
+        QVERIFY(rt->login("sam", "Sam-pass-1", &err));
+        QVERIFY2(rt->setUpKey(Auth::FaceKey, 0, &err), qPrintable(err));
+        QVERIFY2(rt->setUpKey(Auth::FingerprintKey, 0, &err), qPrintable(err));
+        QVERIFY(rt->hasKey(Auth::FaceKey) && rt->hasKey(Auth::FingerprintKey) && !rt->hasKey(Auth::FaceKey, "eve"));
+        bool ok = false;
+        QCOMPARE(rt->scripts()->evaluate("auth.hasFace() + ',' + auth.hasFingerprint() + ',' + auth.hasFace('eve')", "javascript", &ok), QStringLiteral("true,true,false"));
+        rt->logout();
+
+        face->click();
+        QCOMPARE(rt->currentUser().name, QStringLiteral("sam"));
+        QCOMPARE(rt->currentForm(), QStringLiteral("Main"));
+        rt->logout();
+        finger->click();
+        QCOMPARE(rt->currentUser().name, QStringLiteral("sam"));
+        QVERIFY(!rt->canOpenForm("Admin"));                      // the person's own role, as with the password
+        rt->logout();
+        QCOMPARE(rt->scripts()->evaluate("auth.loginWithFace() + ',' + auth.user", "javascript", &ok), QStringLiteral("true,sam"));
+        rt->logout();
+
+        // the same face cannot open a second account
+        QVERIFY(rt->login("eve", "Eve-pass-1", &err));
+        QVERIFY(!rt->setUpKey(Auth::FaceKey, 0, &err));
+        QVERIFY(err.contains("another account"));
+        rt->logout();
+
+        // wrong answers from Windows Hello
+        hello.wrongKey = true;
+        QVERIFY(!rt->loginWithKey(Auth::FingerprintKey, &err));
+        hello.wrongKey = false;
+        hello.noPersonCheck = true;
+        QVERIFY(!rt->loginWithKey(Auth::FingerprintKey, &err));
+        hello.noPersonCheck = false;
+        hello.cancel = true;
+        QVERIFY(!rt->loginWithKey(Auth::FingerprintKey, &err));
+        hello.cancel = false;
+        hello.available = false;
+        finger->click();
+        QVERIFY(msg->text().contains("not set up"));
+        hello.available = true;
+        QVERIFY(rt->isLocked());
+
+        // strangers: refused, and after five the camera is closed for a while, for everybody
+        who = 77;
+        for (int i = 0; i < 5; ++i) { QVERIFY(!rt->loginWithKey(Auth::FaceKey, &err)); QVERIFY2(err.contains("not recognised"), qPrintable(err)); }
+        who = 5;
+        QVERIFY(!rt->loginWithKey(Auth::FaceKey, &err));
+        QVERIFY(err.contains("paused"));
+        QVERIFY(rt->isLocked());
+        QVERIFY(rt->login("sam", "Sam-pass-1", &err));           // the password still works
+        QVERIFY(rt->removeKey(Auth::FingerprintKey));
+        rt->logout();
+        QVERIFY(!rt->loginWithKey(Auth::FingerprintKey, &err));
+        delete rt;
+        Hello::setProvider(0);
+    }
+
+    void faceDialogShowsTheSteps()
+    {
+        struct Film : Face::PictureSource {
+            QTimer t;
+            Film() { connect(&t, &QTimer::timeout, this, [this]() { QImage i(640, 480, QImage::Format_RGB32); i.fill(QColor(150, 140, 130)); emit picture(i); }); }
+            void start(int) override { t.start(5); }
+            void stop() override { t.stop(); }
+        };
+        struct Actor : ScriptedEyes {
+            int n = 0;
+            QVector<Face::Detection> detect(const QImage &i) override
+            {
+                static const double turns[] = {0, 0, 0, 0.1, 0.18, 0.3, 0.1, 0};
+                turn = turns[qMin(n++, 7)];
+                return ScriptedEyes::detect(i);
+            }
+        };
+        Actor *actor = new Actor;
+        actor->who = 1;
+        Face::FaceDialog d(Face::Session(Face::Session::SignIn, QList<Face::Person>() << person("sam", 1), 1), "Test", 0, new Film, actor);
+        QTimer::singleShot(15000, &d, SLOT(reject()));
+        QCOMPARE(d.exec(), int(QDialog::Accepted));
+        QCOMPARE(d.result().user, QStringLiteral("sam"));
+        // a PC without a camera says so
+        if (Face::WebCamera::count() == 0) {
+            Face::FaceDialog none(Face::Session(Face::Session::SignIn, QList<Face::Person>()), "Test");
+            QTimer::singleShot(500, &none, SLOT(reject()));
+            none.exec();
+            QCOMPARE(int(none.result().step), int(Face::State::Failed));
+            QVERIFY(none.result().instruction.contains("camera"));
+        }
+    }
+
+    void setUpWindowNeedsThePassword()
+    {
+        int asked = 0, made = 0;
+        SignInKeysDialog::Handlers h;
+        h.confirm = [&asked](const QString &p, QString *e) { ++asked; if (p != QLatin1String("right")) *e = "wrong"; return p == QLatin1String("right"); };
+        h.isSetUp = [&made](Auth::KeyKind) { return made > 0; };
+        h.problem = [](Auth::KeyKind k) { return k == Auth::FingerprintKey ? QStringLiteral("no reader") : QString(); };
+        h.setUp = [&made](Auth::KeyKind, QWidget *, QString *) { ++made; return true; };
+        h.remove = [&made](Auth::KeyKind) { made = 0; };
+        SignInKeysDialog d(0, "Sam", QList<Auth::KeyKind>() << Auth::FaceKey << Auth::FingerprintKey, h);
+        QPushButton *set = d.findChild<QPushButton *>("setUpFace"), *del = d.findChild<QPushButton *>("removeFace");
+        QLineEdit *pw = d.findChild<QLineEdit *>("keysPassword");
+        QVERIFY(!d.findChild<QPushButton *>("setUpFingerprint")->isEnabled());
+        set->click();
+        pw->setText("bad");
+        set->click();
+        QCOMPARE(made, 0);
+        pw->setText("right");
+        set->click();
+        QCOMPARE(made, 1);
+        QCOMPARE(asked, 2);
+        QVERIFY(!del->isHidden());
+        del->click();                // the password is asked once per window
+        QCOMPARE(made, 0);
+        QVERIFY(del->isHidden());
+    }
+#endif
 
     void widgetsCreateInDesigner()
     {

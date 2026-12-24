@@ -1381,7 +1381,12 @@ QString MainWindow::addLoginScreen(bool askForAdmin, const QString &adminUser, c
     panel.props = wt ? wt->defaults() : QVariantMap();
     panel.props[QStringLiteral("title")] = m_project.name;
     panel.props[QStringLiteral("subtitle")] = tr("Sign in to continue.");
-    const QSize sz = wt ? wt->defaultSize : QSize(380, 430);
+    QSize sz = wt ? wt->defaultSize : QSize(380, 430);
+    if (Auth::keysSupported()) {
+        panel.props[QStringLiteral("faceSignIn")] = true;
+        panel.props[QStringLiteral("fingerprintSignIn")] = true;
+        sz.setHeight(qMin(500, f.height - 16));
+    }
     panel.geometry = QRect(qMax(8, (f.width - sz.width()) / 2), qMax(8, (f.height - sz.height()) / 2 - 10), sz.width(), sz.height());
     f.widgets << panel;
     WidgetItem foot;
@@ -1404,6 +1409,9 @@ QString MainWindow::addLoginScreen(bool askForAdmin, const QString &adminUser, c
     updateObjectTree();
     appendOutput(tr("Added the login form %1 and turned on \"Require sign-in\". Roles per form: the form's \"roles\" property. "
                     "Add a User Menu widget to a form so people can sign out.").arg(f.name), false);
+    if (Auth::keysSupported())
+        appendOutput(tr("People can also sign in with their face (webcam) or fingerprint (Windows Hello): they set it up after their first sign-in. "
+                        "Turn it off with the login panel's faceSignIn and fingerprintSignIn properties."), false);
 
     // the first administrator
     Auth::UserStore store(m_db);

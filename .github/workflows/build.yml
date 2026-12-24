@@ -14,7 +14,7 @@ jobs:
       - name: Install Qt 5
         run: |
           sudo apt-get update
-          sudo apt-get install -y qtbase5-dev qtdeclarative5-dev libqt5sql5-sqlite cmake g++ python3 fonts-dejavu-core
+          sudo apt-get install -y qtbase5-dev qtdeclarative5-dev libqt5sql5-sqlite qtmultimedia5-dev cmake g++ python3 fonts-dejavu-core
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -72,6 +72,10 @@ jobs:
           ! outsec/SalesManager --login demo wrong-password
           outsec/SalesManager --login demo Demo-2024! --screenshot shots/exported_signed_in.png | tee signin.txt
           grep -q "signed in as demo" signin.txt
+          # the face model came along and works
+          outsec/SalesManager --check-signin tests/data/face_astronaut.jpg | tee check.txt
+          grep -q "face model: ok" check.txt
+          grep -q "faces in the picture: 1 (128 numbers" check.txt
       - name: Export with the AI assistant and ask the exported app
         run: |
           QT_QPA_PLATFORM=offscreen build/SuperGUIAppBuilder --export-exe examples/sales_manager.sgab outai/SalesManager --with-ai
@@ -100,7 +104,7 @@ jobs:
           arch: gcc_64
       - name: Build and test
         run: |
-          sudo apt-get install -y libxkbcommon-x11-0 libgl1-mesa-dev
+          sudo apt-get install -y libxkbcommon-x11-0 libgl1-mesa-dev libpulse-dev libpulse-mainloop-glib0
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j4
           cd build && QT_QPA_PLATFORM=offscreen ctest --output-on-failure
@@ -140,6 +144,7 @@ jobs:
           Copy-Item build/SuperGUIAppBuilder.exe dist/
           Copy-Item build/sgab_player.exe dist/
           Copy-Item build/sgab_launcher.exe dist/
+          Copy-Item build/face.sgm, src/resources/face/LICENSE-face-models.txt dist/
           # the launcher must not need any DLL (static C runtime): list its imports
           dumpbin /dependents dist/sgab_launcher.exe | Out-Host
           windeployqt --release --no-translations --no-system-d3d-compiler dist/SuperGUIAppBuilder.exe
@@ -192,6 +197,9 @@ jobs:
           if (!(Test-Path out_secure/SalesManager.exe)) { throw "the secure example was not exported" }
           $clean = "C:\cleanpc_secure"
           New-Item -ItemType Directory -Force $clean, "$clean\localappdata" | Out-Null
+          # face and fingerprint sign-in inside the exported app: the face model and Qt Multimedia came along, the model
+          # finds the face in a test picture, and Windows Hello answers (this machine has no camera and no reader)
+          Copy-Item tests/data/face_astronaut.jpg $clean/
           Copy-Item out_secure/SalesManager.exe $clean/
           Copy-Item examples/sales_data.xlsx $clean/
           $shots = (Resolve-Path shots).Path
@@ -206,9 +214,13 @@ jobs:
           $p = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--login", "demo", "Demo-2024!", "--screenshot", "$shots\exported_signed_in.png" -RedirectStandardOutput "$clean\ok.txt"
           $okCode = $p.ExitCode
           $p = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--login", "admin", "Admin-2024!", "--form", "Users", "--screenshot", "$shots\exported_users.png"
+          $p = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--check-signin", "face_astronaut.jpg" -RedirectStandardOutput "$clean\check.txt"
           $env:PATH = $saved.PATH
           $env:LOCALAPPDATA = $saved.LOCALAPPDATA
           Get-Content "$clean\wrong.txt", "$clean\ok.txt" | Out-Host
+          Get-Content "$clean\check.txt" | Out-Host
+          if (!(Select-String -Quiet -Path "$clean\check.txt" -Pattern "faces in the picture: 1 \(128 numbers")) { throw "face sign-in does not work in the exported app" }
+          if (!(Select-String -Quiet -Path "$clean\check.txt" -Pattern "^windows hello: ")) { throw "no answer about Windows Hello" }
           if (!(Select-String -Quiet -Path "$clean\wrong.txt" -Pattern "Wrong user name or password")) { throw "a wrong password was not refused" }
           if (!(Select-String -Quiet -Path "$clean\ok.txt" -Pattern "signed in as demo")) { throw "the demo user could not sign in on the clean PC" }
           if ($okCode -ne 0) { throw "the signed-in screenshot failed" }
@@ -591,7 +603,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item build/SuperGUIAppBuilder.exe, build/sgab_player.exe, build/sgab_launcher.exe dist/
+          Copy-Item build/SuperGUIAppBuilder.exe, build/sgab_player.exe, build/sgab_launcher.exe, build/face.sgm, src/resources/face/LICENSE-face-models.txt dist/
           # the launcher must need no DLL but Windows' own (C/C++ runtime linked in)
           $imports = objdump -p dist/sgab_launcher.exe | Select-String "DLL Name"
           $imports | Out-Host
@@ -614,7 +626,7 @@ jobs:
           $clean = "C:\cleanpc32"
           New-Item -ItemType Directory -Force $clean, "$clean\localappdata", "$clean\secure" | Out-Null
           Copy-Item out/SalesManager.exe, examples/sales_data.xlsx $clean/
-          Copy-Item out_secure/SalesManager.exe, examples/sales_data.xlsx "$clean\secure"
+          Copy-Item out_secure/SalesManager.exe, examples/sales_data.xlsx, tests/data/face_astronaut.jpg "$clean\secure"
           $shots = (Resolve-Path shots).Path
           $saved = @{ PATH = $env:PATH; LOCALAPPDATA = $env:LOCALAPPDATA }
           $env:PATH = "C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem"
@@ -623,8 +635,11 @@ jobs:
           $p1 = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", "$shots\exported_app_x86.png"
           $p2 = Start-Process -Wait -PassThru -WorkingDirectory $clean -FilePath "$clean\SalesManager.exe" -ArgumentList "--screenshot", "$clean\second.png"
           $p3 = Start-Process -Wait -PassThru -WorkingDirectory "$clean\secure" -FilePath "$clean\secure\SalesManager.exe" -ArgumentList "--login", "demo", "Demo-2024!", "--screenshot", "$shots\exported_signed_in_x86.png" -RedirectStandardOutput "$clean\ok.txt"
+          $p4 = Start-Process -Wait -PassThru -WorkingDirectory "$clean\secure" -FilePath "$clean\secure\SalesManager.exe" -ArgumentList "--check-signin", "face_astronaut.jpg" -RedirectStandardOutput "$clean\check.txt"
           $env:PATH = $saved.PATH
           $env:LOCALAPPDATA = $saved.LOCALAPPDATA
+          Get-Content "$clean\check.txt" | Out-Host
+          if (!(Select-String -Quiet -Path "$clean\check.txt" -Pattern "faces in the picture: 1 \(128 numbers")) { throw "face sign-in does not work in the 32-bit app" }
           Write-Host "exit codes: $($p1.ExitCode) $($p2.ExitCode) $($p3.ExitCode)"
           Get-Content "$clean\ok.txt" | Out-Host
           if (!(Test-Path "$shots\exported_app_x86.png") -or !(Test-Path "$clean\second.png")) { throw "the 32-bit single-file app did not start on the clean PC" }

@@ -476,6 +476,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
         lp->setIconName(PROP("icon").toString());
         lp->setAccent(QColor(PROP("accent").toString()));
         lp->setPasswordToggle(PROP("showPasswordToggle").toBool());
+        lp->setKeySignIn(PROP("faceSignIn").toBool(), PROP("fingerprintSignIn").toBool());
         css.clear();
     } else if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) {
         um->setTitle(PROP("title").toString());

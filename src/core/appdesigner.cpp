@@ -1,4 +1,5 @@
 #include "appdesigner.h"
+#include "auth.h"
 #include "compat.h"
 #include "database.h"
 
@@ -1662,6 +1663,38 @@ DesignResult AppDesigner::viaModel(const QString &text, QString *error)
     return r;
 }
 
+// "a login page with face recognition and fingerprint": the buttons are settings of the Login Panel,
+// set here from the words of the request (misspelled too), whoever designed the form. Later changes
+// ("make it green") keep them.
+static void applySignInKeys(const QString &text, const DesignResult *before, AppSpec::Compiled *c)
+{
+    if (!Auth::keysSupported()) return;
+    static const QRegularExpression face(QStringLiteral("\\b(face|facial|fase)\\b|\\bface ?(id|recog)|\\bbiometr"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression finger(QStringLiteral("\\bfing\\w*|\\bthumb ?print|\\btouch ?id|\\bbiometr|\\bwindows hello"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression off(QStringLiteral("\\b(no|without|remove|delete|not)\\b"), QRegularExpression::CaseInsensitiveOption);
+    const bool saysFace = face.match(text).hasMatch(), saysFinger = finger.match(text).hasMatch(), on = !off.match(text).hasMatch();
+    bool wantFace = saysFace && on, wantFinger = saysFinger && on;
+    if (before) foreach (const WidgetItem &w, before->compiled.form.widgets) if (w.type == QLatin1String("LoginPanel")) {
+        if (!saysFace) wantFace = w.prop(QStringLiteral("faceSignIn"), false).toBool();
+        if (!saysFinger) wantFinger = w.prop(QStringLiteral("fingerprintSignIn"), false).toBool();
+    }
+    for (int i = 0; i < c->form.widgets.size(); ++i) {
+        WidgetItem &w = c->form.widgets[i];
+        if (w.type != QLatin1String("LoginPanel")) continue;
+        w.props[QStringLiteral("faceSignIn")] = wantFace;
+        w.props[QStringLiteral("fingerprintSignIn")] = wantFinger;
+        if (!wantFace && !wantFinger) continue;
+        const int more = qMax(0, 500 - w.geometry.height()), bottom = w.geometry.bottom();
+        w.geometry.setHeight(w.geometry.height() + more);
+        for (int k = 0; k < c->form.widgets.size(); ++k)
+            if (k != i && c->form.widgets.at(k).geometry.top() > bottom) c->form.widgets[k].geometry.translate(0, more);
+        c->form.height = qMax(c->form.height, w.geometry.bottom() + 24);
+        c->summary << (wantFace && wantFinger ? QObject::tr("People can sign in with their face or fingerprint after setting it up.")
+                       : wantFace ? QObject::tr("People can sign in with their face after setting it up.")
+                                  : QObject::tr("People can sign in with their fingerprint after setting it up."));
+    }
+}
+
 DesignResult AppDesigner::request(const QString &textIn)
 {
     QElapsedTimer timer;
@@ -1695,7 +1728,18 @@ DesignResult AppDesigner::request(const QString &textIn)
         // the built-in planner (no model, or the model failed)
         QString reply;
         QStringList understood;
-        QJsonObject spec = AppPlanner::plan(text, m_spec, m_db, project, &reply, &understood);
+        QJsonObject spec;
+        static const QRegularExpression loginPage(QStringLiteral("\\b(log+ ?[io]n|sign ?[iu][np]|lgin)\\b.{0,12}\\b(page|screen|form|pag|scren)\\b"), QRegularExpression::CaseInsensitiveOption);
+        if (m_spec.isEmpty() && loginPage.match(text).hasMatch()) {
+            QJsonObject panel;
+            panel[QStringLiteral("kind")] = QStringLiteral("login");
+            panel[QStringLiteral("title")] = project.name.isEmpty() ? tr("Sign in") : project.name;
+            spec[QStringLiteral("title")] = tr("Sign in");
+            spec[QStringLiteral("items")] = QJsonArray() << panel;
+            reply = tr("I made a sign-in screen. When you apply it, the app opens only for people with an account.");
+        } else {
+            spec = AppPlanner::plan(text, m_spec, m_db, project, &reply, &understood);
+        }
         r = DesignResult();
         r.request = text;
         r.engine = QStringLiteral("builtin");
@@ -1712,6 +1756,7 @@ DesignResult AppDesigner::request(const QString &textIn)
     }
     r.seconds = timer.elapsed() / 1000.0;
     if (r.ok) {
+        applySignInKeys(text, m_history.isEmpty() ? 0 : &m_history.last(), &r.compiled);
         m_specHistory << m_spec;
         m_spec = r.compiled.spec;
         m_formName = r.compiled.form.name;
