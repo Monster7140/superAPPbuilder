@@ -341,6 +341,14 @@ class Parser {
 public:
     Parser(const QVector<Token> &t) : m_t(t), m_p(0), m_count(0) {}
     ~Parser() { qDeleteAll(m_all); }
+    Node *make(NodeType t, int line, const QString &s = QString())
+    {
+        Node *n = new Node(t, line);
+        n->s = s;
+        n->pos = ++m_count;
+        m_all << n;
+        return n;
+    }
     QStringList warnings;
 
     Node *program()
@@ -353,14 +361,6 @@ public:
         }
         b->endLine = peek().line;
         return b;
-    }
-    Node *make(NodeType t, int line, const QString &s = QString())
-    {
-        Node *n = new Node(t, line);
-        n->s = s;
-        n->pos = ++m_count;
-        m_all << n;
-        return n;
     }
 
 private:
@@ -765,6 +765,68 @@ struct Sink {
 
 // precedences of the generated JavaScript
 enum { pAssign = 1, pCond = 2, pOr = 3, pAnd = 4, pEq = 5, pCmp = 6, pAdd = 7, pMul = 8, pUnary = 9, pCall = 10 };
+
+// At the top level R prints the value of an expression: x, summary(df), sum(1:3). Those lines become print(...).
+// Calls of the app (app$refresh()) and functions that end in an action or in invisible() print nothing.
+class Visible {
+public:
+    static void apply(Node *program, Parser &parser)
+    {
+        QHash<QString, Node *> functions;
+        foreach (Node *n, program->k)
+            if (n->t == nAssign && n->k.size() == 2 && n->k.at(0)->t == nId && n->k.at(1)->t == nFunc) functions.insert(n->k.at(0)->s, n->k.at(1));
+        for (int i = 0; i < program->k.size(); ++i) program->k[i] = printed(program->k.at(i), functions, parser);
+    }
+
+private:
+    static bool has(const char *list, const QString &name) { return QString::fromLatin1(list).split(' ').contains(name); }
+    static bool contains(const Node *n, const char *name)
+    {
+        if (!n) return false;
+        if (n->t == nCall && n->k.at(0)->t == nId && n->k.at(0)->s == QLatin1String(name)) return true;
+        foreach (const Node *c, n->k) if (contains(c, name)) return true;
+        return false;
+    }
+    static bool visible(const Node *n, const QHash<QString, Node *> &functions, int depth)
+    {
+        if (!n || depth > 20) return false;
+        switch (n->t) {
+        case nAssign: case nSuperAssign: case nFor: case nWhile: case nRepeat: case nBreak: case nNext: case nFunc: case nNull: case nFormula: return false;
+        case nBlock: return !n->k.isEmpty() && visible(n->k.last(), functions, depth + 1);
+        case nIf: return n->k.size() == 3 && visible(n->k.at(1), functions, depth + 1) && visible(n->k.at(2), functions, depth + 1);
+        case nCall: {
+            const Node *f = n->k.at(0);
+            if (f->t == nDollar) return has("query rows scalar count tables columns sheets read readObjects recommendations", f->s) && f->k.at(0)->t == nId && has("db excel analysis", f->k.at(0)->s);
+            if (f->t != nId) return false;
+            if (functions.contains(f->s)) {
+                const Node *body = functions.value(f->s)->k.at(0);
+                return !contains(body, "invisible") && visible(body, functions, depth + 1);
+            }
+            if (f->s == QLatin1String("return")) return n->k.size() > 1 && visible(n->k.at(1), functions, depth + 1);
+            if (has("print cat message warning stop writeLines set.seed stopifnot invisible library require options rm gc suppressWarnings suppressMessages "
+                    "suppressPackageStartupMessages tryCatch try switch assign Sys.sleep Sys.setenv Sys.setlocale source setwd flush close exists local repeat", f->s)) return false;
+            foreach (const QString &b, Transpiler::rFunctionList()) if (b.startsWith(f->s + '(')) return true;
+            return false;
+        }
+        default: return true;
+        }
+    }
+    static Node *printed(Node *n, const QHash<QString, Node *> &functions, Parser &parser)
+    {
+        if (n->t == nIf || n->t == nBlock) {
+            const int from = n->t == nIf ? 1 : qMax(0, n->k.size() - 1);
+            for (int i = from; i < n->k.size(); ++i) if (n->k.at(i)) n->k[i] = printed(n->k.at(i), functions, parser);
+            return n;
+        }
+        if (!visible(n, functions, 0)) return n;
+        Node *f = parser.make(nId, n->line, QStringLiteral("print")), *call = parser.make(nCall, n->line);
+        f->pos = call->pos = n->pos;
+        call->endLine = n->endLine;
+        call->k << f << n;
+        call->names << QString();
+        return call;
+    }
+};
 
 class Generator {
 public:
@@ -2432,6 +2494,7 @@ Result fromR(const QString &code, const QStringList &knownNames)
         lexer.run();
         Parser parser(lexer.tokens);
         Node *program = parser.program();
+        Visible::apply(program, parser);
         Generator g(program, knownNames);
         const QString js = g.run();
         r.warnings = g.warnings;

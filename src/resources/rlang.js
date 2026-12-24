@@ -69,6 +69,15 @@ var __R = RLang;
 
     // ------------------------------------------------------------------ text of values
     function trimZeros(s) { return s.indexOf('.') < 0 ? s : s.replace(/0+$/, '').replace(/\.$/, ''); }
+    // toFixed() as R rounds: a tie goes to the even digit (0.125 -> 0.12)
+    function fixed(x, dec) {
+        var t = x.toFixed(dec);
+        if (dec > 15 || x % 1 === 0) return t;
+        var more = x.toFixed(20);
+        if (!/^50*$/.test(more.substring(more.indexOf('.') + 1 + dec))) return t;
+        var down = more.substring(0, more.indexOf('.') + (dec ? 1 + dec : 0));
+        return /[02468]$/.test(down) ? down : t;
+    }
     // digits: significant digits. Large and small numbers are written out (no 1e+05 for 100000).
     function numText(x, digits) {
         if (x !== x) return 'NaN';
@@ -82,7 +91,7 @@ var __R = RLang;
             return trimZeros(e[0]) + 'e' + ex + (ed.length < 2 ? '0' + ed : ed);
         }
         var mag = Math.floor(Math.log(ax) / Math.LN10 + 1e-12) + 1, dec = Math.max(0, digits - mag);
-        return trimZeros(x.toFixed(Math.min(dec, 20)));
+        return trimZeros(fixed(x, Math.min(dec, 20)));
     }
     function dateText(d) { return d.__date ? d.getFullYear() + '-' + __pad2(d.getMonth() + 1) + '-' + __pad2(d.getDate()) : __fmtDate(d); }
     function chr(v, digits) {
@@ -111,7 +120,7 @@ var __R = RLang;
         }
         return vals.map(function (v) {
             if (typeof v !== 'number' || !isFinite(v) || !plain) return chr(v, digits);
-            return v.toFixed(Math.min(dec, 15));
+            return fixed(v, Math.min(dec, 15));
         });
     }
     function allNum(a) { for (var i = 0; i < a.length; i++) if (typeof a[i] !== 'number' && a[i] !== null && a[i] !== undefined) return false; return true; }
@@ -123,6 +132,7 @@ var __R = RLang;
     function lines(x, prefix) {
         var i, out = [];
         if (x === undefined) return ['NULL'];
+        if (x && x.__summary && isObj(x)) return Object.keys(x).length ? summaryTable(x) : ['list()'];
         if (isDf(x)) {
             var cols = colsOf(x);
             if (!x.length) return ['[1] ' + cols.join(' '), '<0 rows>'];
@@ -147,7 +157,7 @@ var __R = RLang;
         }
         if (isArr(x)) {
             if (!x.length) return [x.__empty || 'character(0)'];
-            var nm = x.__names, cs = cells(x, !nm || !allNum(x));
+            var nm = x.__names, cs = x.__summary ? summaryCells(x) : cells(x, !nm || !allNum(x));
             if (nm) {
                 var w = Math.max(maxLen(cs), maxLen(nm)), per = Math.max(1, Math.floor(80 / (w + 1)));
                 for (i = 0; i < x.length; i += per) {
@@ -887,9 +897,55 @@ var __R = RLang;
         var s = sorted(nums([x], true)), n = s.length, n4 = Math.floor((n + 3) / 2) / 2;
         return [1, n4, (n + 1) / 2, n + 1 - n4, n].map(function (d) { return 0.5 * (s[Math.floor(d) - 1] + s[Math.ceil(d) - 1]); });
     });
+    // summary(): one vector with names, or a list with one summary per column (printed as a table)
+    var QUARTILES = ['Min.', '1st Qu.', 'Median', 'Mean', '3rd Qu.', 'Max.'];
+    function counts(values, keys) { return keys.map(function (k) { return values.filter(function (v) { return v !== null && v !== undefined && chr(v) === k; }).length; }); }
+    function summaryOf(x) {
+        var all = A(x), a = all.filter(function (v) { return !isNA(v); }), miss = all.length - a.length, out, names;
+        if (x && x.__levels) { names = x.__levels.slice(); out = counts(all, names); }
+        else if (a.length && a.every(function (v) { return typeof v === 'boolean'; })) {
+            names = ['FALSE', 'TRUE'].filter(function (k) { return counts(a, [k])[0] > 0; });
+            out = ['logical'].concat(counts(a, names));
+            names.unshift('Mode');
+        }
+        else if (a.some(function (v) { return typeof v === 'string'; })) return hide(setNames([all.length, 'character', 'character'], ['Length', 'Class', 'Mode']), '__summary', true);
+        else {
+            var dates = a.length > 0 && a.every(isDate), s = sorted(dates ? a.map(dayNumber) : a.map(num));
+            out = s.length ? [s[0], quant(s, 0.25), quant(s, 0.5), mean(s), quant(s, 0.75), s[s.length - 1]] : [null, null, null, NaN, null, null];
+            if (dates) out = out.map(dayDate);
+            names = QUARTILES.slice();
+        }
+        if (miss) { out.push(miss); names.push("NA's"); }
+        return hide(setNames(out, names), '__summary', true);
+    }
+    // the values with four digits, the number of missing values without decimals
+    function summaryCells(s) {
+        var nas = s.__names[s.length - 1] === "NA's", v = nas ? s.slice(0, -1) : s.slice(), t = v.some(isDate) || !allNum(v) ? v.map(function (e) { return chr(e); }) : numColumn(v, 4);
+        return nas ? t.concat([chr(s[s.length - 1])]) : t;
+    }
+    function summaryTable(o) {
+        var cols = Object.keys(o).map(function (c) {
+            var s = o[c], cs = summaryCells(s), nas = s.__names[s.length - 1] === "NA's", nw = maxLen(s.__names), w = maxLen(cs), left = !allNum(s);
+            var body = cs.map(function (t, i) { return padR(s.__names[i], nw) + ':' + (left || (nas && i === cs.length - 1) ? padR(t, w) : padL(t, w)) + '  '; });
+            var title = spaces(Math.max(0, Math.floor(nw - c.length / 2))) + c;
+            return { w: Math.max(title.length, maxLen(body)), title: title, body: body };
+        });
+        var out = [], from = 0, rows = Math.max.apply(null, cols.map(function (c) { return c.body.length; }));
+        while (from < cols.length) {
+            var to = from, w = 0;
+            while (to < cols.length && (to === from || w + cols[to].w + 1 <= 80)) w += cols[to++].w + 1;
+            var part = cols.slice(from, to);
+            out.push(part.map(function (c) { return ' ' + padR(c.title, c.w); }).join(''));
+            for (var i = 0; i < rows; i++) out.push(part.map(function (c) { return ' ' + padR(c.body[i] || '', c.w); }).join(''));
+            from = to;
+        }
+        return out;
+    }
     def('summary', 'object', function (x) {
-        var a = nums([x], true), s = sorted(a);
-        return setNames([s[0], quant(s, 0.25), quant(s, 0.5), mean(a), quant(s, 0.75), s[s.length - 1]], ['Min.', '1st Qu.', 'Median', 'Mean', '3rd Qu.', 'Max.']);
+        if (!isDf(x)) return summaryOf(x);
+        var o = newObj();
+        colsOf(x).forEach(function (c) { o[c] = summaryOf(R.get(x, c)); });
+        return hide(o, '__summary', true);
     });
     def('cor', 'x,y', function (x, y) {
         var a = nums([x]), b = nums([y]);
@@ -1272,7 +1328,7 @@ var __R = RLang;
                 if (conv === 'g' || conv === 'G') return __printf('%' + flags + (w || '') + 's', numText(v, prec === undefined ? 6 : Math.max(1, Number(prec))));
                 if ((conv === 'e' || conv === 'E')) { var e = v.toExponential(prec === undefined ? 6 : Number(prec)).replace(/e([+-])(\d)$/, 'e$10$2'); return __printf('%' + flags + (w || '') + 's', conv === 'E' ? e.toUpperCase() : e); }
                 if (/0/.test(flags) && !/-/.test(flags) && w && v < 0 && 'dif'.indexOf(conv) >= 0) { var t = __printf('%0' + (Number(w) - 1) + (prec !== undefined ? '.' + prec : '') + conv, -v); return '-' + t; }
-                return __printf(spec + conv, v);
+                return __printf(spec + conv, conv === 'f' && prec !== undefined && Number(prec) <= 15 ? Number(fixed(v, Number(prec))) : v);
             }));
         }
         return one(out);
@@ -1322,7 +1378,7 @@ var __R = RLang;
             out = out.map(function (s, i) {
                 if (typeof a[i] !== 'number' || !isFinite(a[i])) return s;
                 var p = s.indexOf('.'), have = p < 0 ? 0 : s.length - p - 1;
-                if (nsmall !== undefined && have < nsmall) s = a[i].toFixed(nsmall);
+                if (nsmall !== undefined && have < nsmall) s = fixed(a[i], nsmall);
                 return group(s, mark);
             });
         } else out = a.map(function (v) { return chr(v, 7); });
@@ -1337,7 +1393,7 @@ var __R = RLang;
             if (typeof v === 'string') s = v;
             else if (isNA(v)) s = 'NA';
             else if (f === 'd') s = String(round(v, 0));
-            else if (f === 'f') s = v.toFixed(digits === undefined ? 4 : digits);
+            else if (f === 'f') s = fixed(v, digits === undefined ? 4 : digits);
             else if (f === 'e') s = __printf('%.' + (digits === undefined ? 4 : digits) + 'e', v).replace(/e([+-])(\d)$/, 'e$10$2');
             else s = numText(v, digits === undefined ? (v % 1 === 0 ? 15 : 4) : Math.max(1, digits));
             if (typeof v !== 'string') s = group(s, mark);

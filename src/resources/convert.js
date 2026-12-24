@@ -2215,7 +2215,9 @@ var __Convert = (function () {
                 if (!api && (m === 'put' || m === 'set') && e.args.length === 2 && on && kindOf(w, o) === 'obj') { out(list + '[[' + rExpr(w, e.args[0], 0) + ']]' + to + rExpr(w, e.args[1], 0)); return; }
                 if (!api && (m === 'reverse' || m === 'sort') && !e.args.length && kindOf(w, o) === 'arr') { out(list + to + (m === 'sort' ? 'sort(' : 'rev(') + list + ')'); return; }
             }
-            out(rExpr(w, e, 0));
+            // at the top level R prints the value of a call
+            var shown = !ctx.fn && e.type === 'Call' && e.callee.type === 'Id' && has(w.functionKinds || {}, e.callee.name);
+            out(shown ? 'invisible(' + rExpr(w, e, 0) + ')' : rExpr(w, e, 0));
             return;
         }
         case 'Print': {

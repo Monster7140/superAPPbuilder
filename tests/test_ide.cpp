@@ -666,6 +666,7 @@ private slots:
         if (lang == "python") return first.startsWith("def ");
         if (lang == "vba") return first.startsWith("Sub ") || first.startsWith("Function ");
         if (lang == "javascript") return first.startsWith("function ");
+        if (lang == "r") return first.contains(QRegExp("^\\w+ <- function\\("));
         QRegExp decl("^(void|double|int|bool|auto|string|String|std::string)\\s+\\w+\\s*\\(.*\\)\\s*\\{?$");
         return decl.exactMatch(first);
     }
@@ -679,6 +680,7 @@ private slots:
         if (lang == "python") return "def snippet_test():\n" + body + "\n    pass\n";
         if (lang == "vba") return "Sub SnippetTest()\n" + body + "\nEnd Sub\n";
         if (lang == "javascript") return "function snippetTest() {\n" + body + "\n}\n";
+        if (lang == "r") return "snippetTest <- function() {\n" + body + "\n}\n";
         return "void snippetTest() {\n" + body + "\n}\n";
     }
 
@@ -726,6 +728,73 @@ private slots:
         QVERIFY(checked > 150);
     }
 
+    // ... and runs: on the example data, with the widgets the snippets name.
+    void snippetsRunInEveryLanguage_data()
+    {
+        QTest::addColumn<QString>("lang");
+        foreach (const QString &l, Project::languages()) QTest::newRow(qPrintable(l)) << l;
+    }
+    void snippetsRunInEveryLanguage()
+    {
+        QFETCH(QString, lang);
+        if (lang == "python" && !PythonBridge::isAvailable()) QSKIP("Python 3 is not installed");
+        QTemporaryDir tmp;
+        QVERIFY(QFile::copy(QStringLiteral(SGAB_TEST_DATA "/../../examples/sales_manager.db"), tmp.filePath("x.db")));
+        QFile::setPermissions(tmp.filePath("x.db"), QFile::ReadOwner | QFile::WriteOwner);
+        const QString before = QDir::currentPath();
+        QDir::setCurrent(tmp.path());                      // snippets that write a file write it there
+        Project p;
+        FormModel f;
+        f.name = "Main";
+        const char *widgets[][2] = { { "cbo1", "ComboBox" }, { "grid1", "DataGrid" }, { "chart1", "Chart" }, { "timer1", "Timer" }, { "lblTotal", "Label" },
+            { "Label1", "Label" }, { "lblGrade", "Label" }, { "btnDelete", "Button" }, { "btnSave", "Button" }, { "txtUser", "LineEdit" }, { "txtPassword", "LineEdit" },
+            { "lblError", "Label" }, { "lblInfo", "Label" }, { "list1", "CardList" }, { "av1", "Avatar" }, { "rate1", "Rating" }, { "ring1", "ProgressRing" },
+            { "badge1", "Badge" }, { "steps1", "Steps" }, { "tags1", "Chips" }, { "tab1", "TabBar" }, { "bar1", "AppBar" }, { "ss1", "Spreadsheet" } };
+        for (unsigned i = 0; i < sizeof(widgets) / sizeof(widgets[0]); ++i) {
+            WidgetItem w;
+            w.name = widgets[i][0];
+            w.type = widgets[i][1];
+            w.geometry = QRect(0, 0, 200, 100);
+            f.widgets << w;
+        }
+        p.forms << f;
+        FormModel f2;
+        f2.name = "Form2";
+        p.forms << f2;
+        QStringList problems;
+        int ran = 0;
+        AppRuntime *rt = 0;
+        foreach (const CodeSnippet &s, Snippets::library(lang)) {
+            const QString plain = Snippets::plainBody(s.body);
+            // placeholders that are not values of this project, files, and endless loops
+            if (plain.contains("condition") || plain.contains("C:/") || plain.contains("C:\\") || plain.contains("items") || s.prefix == "switch" || s.prefix == "gridf"
+                || s.prefix == "settext" || s.prefix == "agg" || plain.contains("picture.png") || plain.contains("Worksheets(") || plain.contains("ActiveSheet")) {
+                if (!(plain.contains("setItems") && !plain.contains("C:/"))) continue;
+            }
+            const bool declares = isDeclaration(plain, lang);
+            if (declares) continue;
+            delete rt;
+            ScriptModule m;
+            m.name = "Snippet";
+            m.language = lang;
+            m.code = wrapStatements(plain, lang);
+            Project q = p;
+            q.scripts << m;
+            rt = new AppRuntime(q);
+            rt->setHeadless(true);
+            QString err;
+            QVERIFY2(rt->start(&err, tmp.filePath("x.db")), qPrintable(err));
+            rt->scripts()->callFunction(lang == "python" ? "snippet_test" : lang == "vba" ? "SnippetTest" : "snippetTest");
+            rt->scripts()->waitForPython(20000);
+            foreach (const QString &line, rt->outputLog()) if (line.contains("rror")) problems << lang + " " + s.prefix + ": " + line + "\n" + plain;
+            ++ran;
+        }
+        delete rt;
+        QDir::setCurrent(before);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n\n")));
+        QVERIFY2(ran > 15, qPrintable(QString::number(ran)));
+    }
+
     void apiCatalogMatchesTheApi()
     {
         ApiCatalog::Member m;
@@ -768,7 +837,8 @@ private slots:
             e.setLanguage(lang);
             e.setPlainText(QString());
             e.setFocus();
-            QTest::keyClicks(&e, "db.");
+            const QString dot = lang == "r" ? "$" : ".";
+            QTest::keyClicks(&e, "db" + dot);
             QVERIFY2(e.completionVisible(), qPrintable(lang));
             const QStringList l = e.completionLabels();
             const bool pascal = lang == "vba" || lang == "csharp";
@@ -776,7 +846,7 @@ private slots:
             QTest::keyClicks(&e, "sca");
             QCOMPARE(e.completionLabels().first(), QString(pascal ? "Scalar" : "scalar"));
             e.acceptCompletion();
-            QVERIFY2(e.toPlainText() == QString("db.%1(sql)").arg(pascal ? "Scalar" : "scalar"), qPrintable(e.toPlainText()));
+            QVERIFY2(e.toPlainText() == QString("db%2%1(sql)").arg(pascal ? "Scalar" : "scalar", dot), qPrintable(e.toPlainText()));
             QCOMPARE(e.textCursor().selectedText(), QString("sql"));   // the parameter is a field
             QVERIFY(e.snippetActive());
             QVERIFY2(e.parameterHint().contains("sql"), qPrintable(e.parameterHint()));
@@ -785,11 +855,11 @@ private slots:
             QVERIFY(!e.snippetActive());
             // widget members follow the widget type
             e.setPlainText(QString());
-            QTest::keyClicks(&e, "gridSales.");
+            QTest::keyClicks(&e, "gridSales" + dot);
             QStringList g = e.completionLabels();
             QVERIFY2(g.contains(pascal ? "SetFilter" : "setFilter") && !g.contains(pascal ? "SetData" : "setData"), qPrintable(lang + ": " + g.join(",")));
             e.setPlainText(QString());
-            QTest::keyClicks(&e, "chartRegion.");
+            QTest::keyClicks(&e, "chartRegion" + dot);
             QVERIFY(e.completionLabels().contains(pascal ? "SetData" : "setData"));
             // words: widgets, objects, keywords, snippets, tables
             e.setPlainText(QString());
@@ -804,10 +874,23 @@ private slots:
             e.leaveSnippet();
             // nothing pops up inside strings and comments
             e.setPlainText(QString());
-            QTest::keyClicks(&e, lang == "vba" ? "x = \"gri" : (lang == "python" ? "# gri" : "// gri"));
+            QTest::keyClicks(&e, lang == "vba" ? "x = \"gri" : (lang == "python" || lang == "r" ? "# gri" : "// gri"));
             QVERIFY2(!e.completionVisible(), qPrintable(lang));
             QTest::keyClick(&e, Qt::Key_Escape);
         }
+        // R: names with dots, its own functions, and $ only after a name
+        e.setLanguage("r");
+        e.setPlainText(QString());
+        QTest::keyClicks(&e, "as.num");
+        QCOMPARE(e.completionLabels().value(0), QString("as.numeric"));
+        e.acceptCompletion();
+        QCOMPARE(e.toPlainText(), QString("as.numeric(x)"));
+        QVERIFY2(e.parameterHint().contains("Converts to a number"), qPrintable(e.parameterHint()));
+        e.leaveSnippet();
+        e.setPlainText(QString());
+        QTest::keyClicks(&e, "x <- sprin");
+        QVERIFY(e.completionLabels().contains("sprintf"));
+        QTest::keyClick(&e, Qt::Key_Escape);
         // Ctrl+J lists every snippet
         e.setLanguage("javascript");
         e.setPlainText(QString());

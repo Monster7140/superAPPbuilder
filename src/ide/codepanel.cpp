@@ -253,6 +253,7 @@ void CodePanel::loadEditor()
         { "csharp", "C# subset translated to JavaScript. Handlers: void btnSave_Click() { }. Console.WriteLine, MessageBox.Show, List, Dictionary, foreach, LINQ-free." },
         { "java", "Java subset translated to JavaScript. Handlers: void btnSave_clicked() { }. System.out.println, ArrayList, HashMap, enhanced for." },
         { "cpp", "C++ subset translated to JavaScript. Handlers: void btnSave_clicked() { }. std::cout, std::vector, std::map, range-for, auto." },
+        { "r", "R code runs inside the app, no R installation is needed. Handlers: btnSave_clicked <- function() { ... }. Members with $: db$query(sql), lblTotal$text <- \"...\". Data frames, sapply, aggregate, paste, sprintf..." },
     };
     for (unsigned i = 0; i < sizeof(hints) / sizeof(hints[0]); ++i)
         if (lang == QLatin1String(hints[i][0])) m_hint->setText(tr(hints[i][1]));

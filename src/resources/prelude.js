@@ -647,6 +647,7 @@ function __Row() {}
     def('getOrDefault', function (k, d) { return Object.prototype.hasOwnProperty.call(this, k) ? this[k] : d; });
     def('containsKey', function (k) { return Object.prototype.hasOwnProperty.call(this, k); });
     def('ContainsKey', function (k) { return Object.prototype.hasOwnProperty.call(this, k); });
+    def('count', function (k) { return Object.prototype.hasOwnProperty.call(this, k) ? 1 : 0; });
     def('keySet', function () { return Object.keys(this); });
     def('Item', function (k) { return this[k]; });
 })();
@@ -656,6 +657,12 @@ function __rowify(o, cols) {
     if (cols) for (var i = 0; i < cols.length; i++) if (Object.prototype.hasOwnProperty.call(o, cols[i])) r[cols[i]] = o[cols[i]];   // the order of the query
     for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k];
     return r;
+}
+// one row or a list of rows that came from the app (grid1.selectedRow(), the row of an event)
+function __rows(v) {
+    if (v === null || typeof v !== 'object' || v instanceof __Row) return v;
+    if (__isArray(v)) return v.length && Object.prototype.toString.call(v[0]) === '[object Object]' ? v.map(function (o) { return __rowify(o); }) : v;
+    return Object.prototype.toString.call(v) === '[object Object]' && Object.getPrototypeOf(v) === Object.prototype ? __rowify(v) : v;
 }
 (function () {
     if (typeof db === 'undefined' || db === null) return;
@@ -684,6 +691,7 @@ function __rowify(o, cols) {
                              'write', 'sources', 'lastError']).forEach(function (n) {
         if (!wrapped[n] && typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); };
     });
+    wrapped.readObjects = function () { return __rows(raw.readObjects.apply(raw, arguments)); };
     wrapped.writeSheets = function (path, sheets) {
         if (sheets && typeof sheets === 'object' && !__isArray(sheets)) sheets = Object.keys(sheets).map(function (k) { return [k, sheets[k]]; });
         return raw.writeSheets(path, sheets);
@@ -694,7 +702,7 @@ function __rowify(o, cols) {
 // Used by the host to call handlers: returns undefined, or the error the handler threw.
 function __sgabInvoke(f, args) {
     try {
-        f.apply(null, args);
+        f.apply(null, args.map(__rows));          // row.get("Name") works for the row of an event too
     } catch (e) {
         if (e instanceof Error) return e;
         var err = new Error(String(e));

@@ -386,8 +386,9 @@ void CodeHighlighter::setLanguage(const QString &language)
         wr.fmt = m_widget;
         m_rules << wr;
     }
+    const bool r = language == QLatin1String("r");       // names with dots (as.numeric), $ for members, # comments
     Rule fn;
-    fn.re = QRegExp(QStringLiteral("\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"));
+    fn.re = QRegExp(r ? QStringLiteral("(\\b|\\.)[A-Za-z][A-Za-z0-9_.]*(?=\\s*\\()") : QStringLiteral("\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"));
     fn.fmt = m_function;
     m_rules << fn;
 
@@ -399,7 +400,7 @@ void CodeHighlighter::setLanguage(const QString &language)
         m_rules << r;
     }
     Rule api;
-    api.re = QRegExp(QStringLiteral("\\b(app|db|excel|analysis|report|auth|qr|Me)\\b(?=\\s*\\.)"), cs);
+    api.re = QRegExp(QStringLiteral("\\b(app|db|excel|analysis|report|auth|qr|Me)\\b(?=\\s*%1)").arg(r ? QStringLiteral("\\$") : QStringLiteral("\\.")), cs);
     api.fmt = m_api;
     m_rules << api;
     Rule num;
@@ -407,10 +408,10 @@ void CodeHighlighter::setLanguage(const QString &language)
     num.fmt = m_number;
     m_rules << num;
 
-    m_blockComments = !(vba || language == QLatin1String("python"));
+    m_blockComments = !(vba || r || language == QLatin1String("python"));
     m_tripleQuotes = language == QLatin1String("python");
     if (vba) m_lineComment = QRegExp(QStringLiteral("(^|\\s)(')|^\\s*Rem\\b"), Qt::CaseInsensitive);
-    else if (language == QLatin1String("python")) m_lineComment = QRegExp(QStringLiteral("#"));
+    else if (r || language == QLatin1String("python")) m_lineComment = QRegExp(QStringLiteral("#"));
     else m_lineComment = QRegExp(QStringLiteral("//"));
     rehighlight();
 }
@@ -445,7 +446,7 @@ void CodeHighlighter::highlightBlock(const QString &text)
     setCurrentBlockState(0);
     for (int i = start; i < text.length(); ++i) {
         QChar c = text.at(i);
-        if (c == '"' || (c == '\'' && !vba) || (c == '`' && m_lang == QLatin1String("javascript"))) {
+        if (c == '"' || (c == '\'' && !vba) || (c == '`' && (m_lang == QLatin1String("javascript") || m_lang == QLatin1String("r")))) {
             if (m_tripleQuotes && text.mid(i, 3) == QLatin1String("\"\"\"")) {
                 int end = text.indexOf(QLatin1String("\"\"\""), i + 3);
                 if (end < 0) { setFormat(i, text.length() - i, m_string); setCurrentBlockState(2); return; }
@@ -475,7 +476,7 @@ void CodeHighlighter::highlightBlock(const QString &text)
         }
         bool comment = false;
         if (vba) comment = c == '\'' || (text.mid(i, 4).compare(QLatin1String("Rem "), Qt::CaseInsensitive) == 0 && text.left(i).trimmed().isEmpty());
-        else if (m_lang == QLatin1String("python")) comment = c == '#';
+        else if (m_lang == QLatin1String("python") || m_lang == QLatin1String("r")) comment = c == '#';
         else comment = c == '/' && i + 1 < text.length() && text.at(i + 1) == '/';
         if (comment) { setFormat(i, text.length() - i, m_comment); return; }
     }
@@ -887,19 +888,20 @@ CodeEditor::Context CodeEditor::contextAt() const
     const QTextCursor c = textCursor();
     const QString line = c.block().text().left(c.positionInBlock());
     int i = line.size();
-    while (i > 0 && (isWordChar(line.at(i - 1)) || (m_lang == QLatin1String("cpp") && line.at(i - 1) == ':'))) --i;
+    const bool r = m_lang == QLatin1String("r");
+    while (i > 0 && (isWordChar(line.at(i - 1)) || (r && line.at(i - 1) == '.') || (m_lang == QLatin1String("cpp") && line.at(i - 1) == ':'))) --i;
     ctx.prefix = line.mid(i);
     int j = i;
     while (j > 0 && line.at(j - 1) == ' ') --j;
     // obj.member, and obj->member in C++
     int dot = -1;
-    if (j > 0 && line.at(j - 1) == '.') dot = j - 1;
-    else if (j > 1 && line.at(j - 1) == '>' && line.at(j - 2) == '-') dot = j - 2;
+    if (j > 0 && line.at(j - 1) == (r ? '$' : '.')) dot = j - 1;
+    else if (!r && j > 1 && line.at(j - 1) == '>' && line.at(j - 2) == '-') dot = j - 2;
     if (dot >= 0) {
         int k = dot;
         while (k > 0 && line.at(k - 1) == ' ') --k;
         int e = k;
-        while (k > 0 && (isWordChar(line.at(k - 1)) || line.at(k - 1) == '.')) --k;
+        while (k > 0 && (isWordChar(line.at(k - 1)) || line.at(k - 1) == '.' || (r && line.at(k - 1) == '$'))) --k;
         ctx.object = line.mid(k, e - k);
         ctx.member = !ctx.object.isEmpty();
         if (ctx.member && !ctx.object.contains('.')) ctx.widgetType = widgetTypeOf(ctx.object);
@@ -947,7 +949,7 @@ void CodeEditor::fillCompletions(const Context &ctx, bool snippetsOnly)
             .arg(esc(s.title), esc(s.category), esc(s.description), Theme::hex(QStringLiteral("muted")), esc(lines.join('\n')));
     };
     auto addSnippets = [&]() {
-        static const char *order[] = { "Language", "Dialogs", "Database", "Excel", "Widgets", "Report", "Sign-in", "Handlers", "Code blocks", 0 };
+        static const char *order[] = { "Language", "Dialogs", "Database", "Data", "Excel", "Widgets", "Report", "Sign-in", "Handlers", "Code blocks", 0 };
         auto rankOf = [](const QString &category) {
             for (int i = 0; order[i]; ++i) if (category == QLatin1String(order[i])) return i;
             return 20;
@@ -1015,7 +1017,7 @@ void CodeEditor::fillCompletions(const Context &ctx, bool snippetsOnly)
         foreach (const QString &w, m_extra) if (!labels.contains(w) && !m_widgetNames.contains(w.toLower())) add(w, ApiCatalog::Word, QString(), QString(), w, QString());
         // words of the file
         if (!ctx.prefix.isEmpty()) {
-            QRegExp word(QStringLiteral("[A-Za-z_][A-Za-z0-9_]{2,}"));
+            QRegExp word(m_lang == QLatin1String("r") ? QStringLiteral("[A-Za-z][A-Za-z0-9_.]*[A-Za-z0-9_]") : QStringLiteral("[A-Za-z_][A-Za-z0-9_]{2,}"));
             const QString all = toPlainText().left(200000);
             QSet<QString> words;
             for (int i = word.indexIn(all); i >= 0 && words.size() < 3000; i = word.indexIn(all, i + word.matchedLength())) words.insert(word.cap(0));
@@ -1155,7 +1157,7 @@ void CodeEditor::insertMember(const QString &name, const QString &signature, int
     int n = 1;
     foreach (QString p, params.split(',', SGAB_SKIP_EMPTY)) {
         p = p.trimmed();
-        if (p.endsWith('?') || p.startsWith('*') || p.isEmpty()) break;
+        if (p.endsWith('?') || p.startsWith('*') || p.startsWith(QLatin1String("...")) || p.isEmpty()) break;
         fields << QStringLiteral("${%1:%2}").arg(n++).arg(Snippets::escapeBody(p));
     }
     QString body = Snippets::escapeBody(name) + '(' + fields.join(QStringLiteral(", ")) + ')' + QStringLiteral("$0");
@@ -1192,7 +1194,8 @@ void CodeEditor::updateParameterHint()
     }
     QString object, member;
     if (open > 0) {
-        QRegExp re(QStringLiteral("(?:([A-Za-z_][\\w]*)\\s*(?:\\.|->)\\s*)?([A-Za-z_][\\w]*)\\s*$"));
+        QRegExp re(m_lang == QLatin1String("r") ? QStringLiteral("(?:([A-Za-z][\\w.]*)\\s*\\$\\s*)?([A-Za-z][\\w.]*)\\s*$")
+                                                : QStringLiteral("(?:([A-Za-z_][\\w]*)\\s*(?:\\.|->)\\s*)?([A-Za-z_][\\w]*)\\s*$"));
         if (re.indexIn(line.left(open)) >= 0) { object = re.cap(1); member = re.cap(2); }
     } else if (m_lang == QLatin1String("vba")) {
         // VBA calls without parentheses: report.Title "x", 1
@@ -1249,8 +1252,9 @@ QString CodeEditor::hoverText(const QPoint &pos) const
     int p = c.positionInBlock();
     if (p >= line.size() || !isWordChar(line.at(p))) { if (p > 0 && p <= line.size() && isWordChar(line.at(p - 1))) --p; else return QString(); }
     int s = p, e = p;
-    while (s > 0 && isWordChar(line.at(s - 1))) --s;
-    while (e < line.size() && isWordChar(line.at(e))) ++e;
+    const bool r = m_lang == QLatin1String("r");          // as.numeric is one word, members come after $
+    while (s > 0 && (isWordChar(line.at(s - 1)) || (r && line.at(s - 1) == '.'))) --s;
+    while (e < line.size() && (isWordChar(line.at(e)) || (r && line.at(e) == '.'))) ++e;
     const QString word = line.mid(s, e - s);
     if (word.isEmpty() || word.at(0).isDigit()) return QString();
     // the character rectangle must really be under the mouse (not past the end of the line)
@@ -1260,14 +1264,14 @@ QString CodeEditor::hoverText(const QPoint &pos) const
     QString object;
     int k = s;
     while (k > 0 && line.at(k - 1) == ' ') --k;
-    if (k > 0 && (line.at(k - 1) == '.' || (k > 1 && line.at(k - 1) == '>' && line.at(k - 2) == '-'))) {
-        int oe = line.at(k - 1) == '.' ? k - 1 : k - 2, os = oe;
-        while (os > 0 && isWordChar(line.at(os - 1))) --os;
+    if (k > 0 && (line.at(k - 1) == (r ? '$' : '.') || (!r && k > 1 && line.at(k - 1) == '>' && line.at(k - 2) == '-'))) {
+        int oe = line.at(k - 1) == '>' ? k - 2 : k - 1, os = oe;
+        while (os > 0 && (isWordChar(line.at(os - 1)) || (r && line.at(os - 1) == '.'))) --os;
         object = line.mid(os, oe - os);
     }
     ApiCatalog::Member m;
     auto memberHtml = [this](const QString &owner, const ApiCatalog::Member &m) {
-        QString h = QStringLiteral("<code><b>%1.%2</b></code>").arg(esc(owner), esc(m.signature));
+        QString h = QStringLiteral("<code><b>%1%3%2</b></code>").arg(esc(owner), esc(m.signature), m_lang == QLatin1String("r") ? QStringLiteral("$") : QStringLiteral("."));
         if (!m.returns.isEmpty()) h += QStringLiteral(" &rarr; %1").arg(esc(m.returns));
         if (!m.doc.isEmpty()) h += QStringLiteral("<br>%1").arg(esc(m.doc));
         h += QStringLiteral("<br><span style='color:%1'>%2</span>").arg(Theme::hex(QStringLiteral("muted")), ApiCatalog::kindName(m.kind));
@@ -1317,7 +1321,7 @@ bool CodeEditor::viewportEvent(QEvent *e)
 
 QString CodeEditor::commentPrefix() const
 {
-    if (m_lang == QLatin1String("python")) return QStringLiteral("#");
+    if (m_lang == QLatin1String("python") || m_lang == QLatin1String("r")) return QStringLiteral("#");
     if (m_lang == QLatin1String("vba")) return QStringLiteral("'");
     return QStringLiteral("//");
 }
@@ -1900,7 +1904,7 @@ bool CodeEditor::handleAutoPair(QKeyEvent *e)
     const QString opens = QStringLiteral("([{\"'`"), closes = QStringLiteral(")]}\"'`");
     const bool vba = m_lang == QLatin1String("vba");
     if (ch == '\'' && vba) return false;
-    if (ch == '`' && m_lang != QLatin1String("javascript")) return false;
+    if (ch == '`' && m_lang != QLatin1String("javascript") && m_lang != QLatin1String("r")) return false;
     QTextCursor c = textCursor();
     const QString line = c.block().text();
     const int p = c.positionInBlock();
@@ -2141,9 +2145,10 @@ void CodeEditor::keyPressEvent(QKeyEvent *e)
 
     // ---- suggestions while typing
     const QString text = e->text();
-    const bool arrow = text == QLatin1String(">") && textCursor().positionInBlock() > 1
+    const bool rCode = m_lang == QLatin1String("r");
+    const bool arrow = !rCode && text == QLatin1String(">") && textCursor().positionInBlock() > 1
                        && textCursor().block().text().mid(textCursor().positionInBlock() - 2, 2) == QLatin1String("->");
-    const bool typedWord = !ctrl && !text.isEmpty() && (isWordChar(text.at(0)) || text == QLatin1String(".") || arrow);
+    const bool typedWord = !ctrl && !text.isEmpty() && (isWordChar(text.at(0)) || text == QLatin1String(rCode ? "$" : ".") || arrow || (rCode && text == QLatin1String(".")));
     const bool editKey = key == Qt::Key_Backspace || key == Qt::Key_Delete;
     if (typedWord || (editKey && completionVisible()) || (text == QLatin1String(":") && m_lang == QLatin1String("cpp") && contextAt().prefix.endsWith(QLatin1String("::")))) {
         popupCompletions(false, false);

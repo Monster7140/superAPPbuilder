@@ -497,6 +497,9 @@ void convertCasts(QString &t)
         t.replace(m.capturedStart(), m.capturedLength(), fn);
         from = m.capturedStart() + fn.size();
     }
+    // the rows of a widget get get(), containsKey(), keySet() like the rows of a query
+    static const QRegularExpression rowsOf(QStringLiteral("(?<![\\w.])((?:\\w+\\.)?\\w+\\.(?:[sS]electedRows?|[rR]ows)\\(\\s*\\))"));
+    t.replace(rowsOf, QStringLiteral("__rows(\\1)"));
 }
 
 void convertCout(QString &t)
