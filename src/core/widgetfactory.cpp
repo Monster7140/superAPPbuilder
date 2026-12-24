@@ -66,6 +66,15 @@ QString KpiCard::title() const { return m_title->text(); }
 void KpiCard::setValueText(const QString &v) { m_value->setText(v); }
 QString KpiCard::valueText() const { return m_value->text(); }
 
+void KpiCard::setValue(const QVariant &v)
+{
+    const int t = int(v.type());
+    const bool number = t == int(QVariant::Double) || t == int(QVariant::Int) || t == int(QVariant::LongLong) || t == int(QVariant::UInt) || t == int(QVariant::ULongLong);
+    if (!number || (m_prefix.isEmpty() && m_suffix.isEmpty() && m_decimals <= 0)) { setValueText(v.toString()); return; }
+    const QLocale loc(QLocale::English);
+    setValueText(m_prefix + (m_decimals > 0 ? loc.toString(v.toDouble(), 'f', m_decimals) : loc.toString(qRound64(v.toDouble()))) + m_suffix);
+}
+
 void KpiCard::setAccent(const QColor &c)
 {
     setStyleSheet(QStringLiteral("KpiCard { background: white; border: 1px solid #dfe3e8; border-left: 5px solid %1; border-radius: 6px; }"
@@ -502,6 +511,7 @@ void applyProperties(QWidget *w, const WidgetItem &item, bool designMode)
     } else if (t == QLatin1String("KpiCard")) {
         KpiCard *k = static_cast<KpiCard *>(w);
         k->setTitle(PROP("title").toString());
+        k->setFormat(PROP("prefix").toString(), PROP("suffix").toString(), PROP("decimals").toInt());
         k->setValueText(PROP("prefix").toString() + PROP("value").toString() + PROP("suffix").toString());
         QColor accent(PROP("accent").toString());
         k->setAccent(accent.isValid() ? accent : QColor("#2E86DE"));
@@ -694,7 +704,7 @@ static bool applyValue(QWidget *w, const QVariant &v)
     }
     if (QSlider *s = qobject_cast<QSlider *>(w)) { s->setValue(v.toInt()); return true; }
     if (QProgressBar *p = qobject_cast<QProgressBar *>(w)) { p->setValue(v.toInt()); return true; }
-    if (KpiCard *k = qobject_cast<KpiCard *>(w)) { k->setValueText(v.toString()); return true; }
+    if (KpiCard *k = qobject_cast<KpiCard *>(w)) { k->setValue(v); return true; }
     if (QTextBrowser *b = qobject_cast<QTextBrowser *>(w)) { b->setHtml(v.toString()); return true; }
     if (TimerWidget *tw = qobject_cast<TimerWidget *>(w)) { if (v.toBool()) tw->timer()->start(); else tw->timer()->stop(); return true; }
     return false;

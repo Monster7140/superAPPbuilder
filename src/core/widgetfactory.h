@@ -16,6 +16,8 @@ public:
     QString title() const;
     void setValueText(const QString &v);
     QString valueText() const;
+    void setFormat(const QString &prefix, const QString &suffix, int decimals) { m_prefix = prefix; m_suffix = suffix; m_decimals = decimals; }
+    void setValue(const QVariant &v);   // a number gets the prefix, suffix and decimals of the card; text is shown as it is
     void setAccent(const QColor &c);
 signals:
     void clicked();
@@ -24,6 +26,8 @@ protected:
 private:
     QLabel *m_title;
     QLabel *m_value;
+    QString m_prefix, m_suffix;
+    int m_decimals = 0;
 };
 
 class RecordNavigator : public QWidget {

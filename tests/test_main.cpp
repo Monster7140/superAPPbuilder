@@ -1433,6 +1433,49 @@ private slots:
         if (PythonBridge::isAvailable()) QCOMPARE(errorsOf(rt.data()), QString());
     }
 
+    void timeClockExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("time_clock", tmp));
+        QVERIFY(rt);
+        Database *db = rt->database();
+        QCOMPARE(rt->currentForm(), QStringLiteral("Login"));
+        QVERIFY(!rt->canOpenForm("Clock"));
+        // sample weeks: only the past, no weekends
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE Date >= date('now', 'localtime') OR strftime('%w', Date) IN ('0', '6')").toInt(), 0);
+        QVERIFY(db->scalar("SELECT MAX(Date) >= date('now', 'localtime', '-4 days') FROM Punches").toInt() == 1);
+
+        QString err;
+        QVERIFY2(rt->login("kim", "Kim-2024!", &err), qPrintable(err));
+        QCOMPARE(rt->currentForm(), QStringLiteral("Clock"));
+        QVERIFY(!rt->canOpenForm("Team"));
+        QCOMPARE(WidgetAdapter::text(rt->widget("btnClock")), QStringLiteral("Clock in"));
+        QCOMPARE(WidgetAdapter::text(rt->widget("kpiToday")), QStringLiteral("0.0 h"));
+        foreach (const QVariant &r, rt->binder()->gridRows(rt->widget("gridMine"))) QVERIFY(r.toMap().contains("Hours"));
+        WidgetAdapter::setText(rt->widget("txtNote"), "Early shift");
+        press(rt.data(), "btnClock");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE End IS NULL AND User = 'kim' AND Note = 'Early shift'").toInt(), 1);
+        QCOMPARE(WidgetAdapter::text(rt->widget("btnClock")), QStringLiteral("Clock out"));
+        rt->logout();
+
+        QVERIFY2(rt->login("sam", "Sam-2024!", &err), qPrintable(err));
+        QCOMPARE(WidgetAdapter::text(rt->widget("btnClock")), QStringLiteral("Clock in"));   // Sam's own state
+        rt->showForm("Team");
+        QCOMPARE(rt->currentForm(), QStringLiteral("Team"));
+        QCOMPARE(qobject_cast<QListWidget *>(rt->widget("listIn"))->count(), 1);
+        rt->queueAnswer(tmp.filePath("sheet.xlsx"));
+        barAction(rt.data(), "barTeam", "Time sheet to Excel");
+        WorkbookData wb;
+        QVERIFY2(Xlsx::read(tmp.filePath("sheet.xlsx"), wb, &err), qPrintable(err));
+        QCOMPARE(wb.sheetNames(), QStringList() << "Per day" << "Entries");
+        rt->logout();
+
+        QVERIFY(rt->login("kim", "Kim-2024!", &err));
+        press(rt.data(), "btnClock");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE End IS NULL").toInt(), 0);
+        QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
     // An unknown icon name would show as an empty tile
     void exampleIconsExist()
     {

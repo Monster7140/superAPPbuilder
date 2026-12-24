@@ -1,0 +1,484 @@
+{
+  "format": "sgab-project",
+  "formatVersion": 1,
+  "name": "Time Clock",
+  "version": "1.0",
+  "author": "Super GUI App Builder",
+  "database": "time_clock.db",
+  "startForm": "Clock",
+  "showFormTabs": true,
+  "showConsole": false,
+  "aiAssistant": true,
+  "forms": [
+    {
+      "name": "Login",
+      "title": "Sign in",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0153",
+          "type": "Icon",
+          "name": "icoBrand",
+          "x": 506,
+          "y": 24,
+          "w": 40,
+          "h": 40,
+          "props": {
+            "icon": "clock",
+            "accent": "#C2410C",
+            "tile": "soft"
+          }
+        },
+        {
+          "id": "w0154",
+          "type": "Label",
+          "name": "lblBrand",
+          "x": 552,
+          "y": 26,
+          "w": 300,
+          "h": 36,
+          "props": {
+            "text": "Time Clock",
+            "fontSize": 18,
+            "bold": true,
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0155",
+          "type": "LoginPanel",
+          "name": "loginPanel",
+          "x": 400,
+          "y": 88,
+          "w": 380,
+          "h": 520,
+          "props": {
+            "title": "Good to see you",
+            "subtitle": "Look into the camera, touch the reader or type your password.",
+            "buttonText": "Sign in",
+            "accent": "#C2410C",
+            "icon": "lock",
+            "rememberUser": true,
+            "showPasswordToggle": true,
+            "faceSignIn": true,
+            "fingerprintSignIn": true
+          }
+        },
+        {
+          "id": "w0156",
+          "type": "Label",
+          "name": "lblDemo",
+          "x": 330,
+          "y": 632,
+          "w": 520,
+          "h": 44,
+          "props": {
+            "text": "Demo accounts: admin / Admin-2024!  (administrator)   sam / Sam-2024!  (manager)   kim / Kim-2024!  (user)",
+            "alignment": "center",
+            "wordWrap": true,
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0157",
+          "type": "Label",
+          "name": "lblHint",
+          "x": 330,
+          "y": 682,
+          "w": 520,
+          "h": 56,
+          "props": {
+            "alignment": "center",
+            "wordWrap": true,
+            "textColor": "#94A3B8",
+            "text": "New here? Create an account, then set up your face or fingerprint. Nothing leaves this PC and no picture is saved."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Clock",
+      "title": "My time",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0158",
+          "type": "AppBar",
+          "name": "barClock",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Time Clock",
+            "subtitle": "Come, go, done",
+            "icon": "clock",
+            "actions": [],
+            "accent": "#C2410C"
+          }
+        },
+        {
+          "id": "w0159",
+          "type": "UserMenu",
+          "name": "userMenu",
+          "x": 886,
+          "y": 11,
+          "w": 286,
+          "h": 46,
+          "props": {
+            "accent": "#C2410C"
+          }
+        },
+        {
+          "id": "w0160",
+          "type": "Card",
+          "name": "cardNow",
+          "x": 24,
+          "y": 88,
+          "w": 368,
+          "h": 336,
+          "props": {
+            "title": "Now",
+            "subtitle": "",
+            "icon": "user",
+            "accent": "#C2410C"
+          }
+        },
+        {
+          "id": "w0161",
+          "type": "Label",
+          "name": "lblTime",
+          "x": 44,
+          "y": 168,
+          "w": 328,
+          "h": 64,
+          "props": {
+            "text": "00:00",
+            "fontSize": 34,
+            "bold": true,
+            "alignment": "center",
+            "textColor": "#0F172A"
+          }
+        },
+        {
+          "id": "w0162",
+          "type": "Label",
+          "name": "lblState",
+          "x": 44,
+          "y": 236,
+          "w": 328,
+          "h": 24,
+          "props": {
+            "text": "",
+            "alignment": "center",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0163",
+          "type": "LineEdit",
+          "name": "txtNote",
+          "x": 44,
+          "y": 276,
+          "w": 328,
+          "h": 34,
+          "props": {
+            "placeholder": "Note (optional)"
+          }
+        },
+        {
+          "id": "w0164",
+          "type": "Button",
+          "name": "btnClock",
+          "x": 44,
+          "y": 326,
+          "w": 328,
+          "h": 52,
+          "props": {
+            "text": "Clock in",
+            "variant": "success",
+            "icon": "play",
+            "fontSize": 12
+          }
+        },
+        {
+          "id": "w0165",
+          "type": "Label",
+          "name": "lblSignIn",
+          "x": 44,
+          "y": 386,
+          "w": 328,
+          "h": 24,
+          "props": {
+            "text": "",
+            "alignment": "center",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0166",
+          "type": "KpiCard",
+          "name": "kpiToday",
+          "x": 412,
+          "y": 88,
+          "w": 236,
+          "h": 92,
+          "props": {
+            "title": "Today",
+            "suffix": " h",
+            "decimals": 1,
+            "accent": "#C2410C"
+          }
+        },
+        {
+          "id": "w0167",
+          "type": "KpiCard",
+          "name": "kpiWeek",
+          "x": 666,
+          "y": 88,
+          "w": 236,
+          "h": 92,
+          "props": {
+            "title": "This week",
+            "suffix": " h",
+            "decimals": 1,
+            "accent": "#1D4ED8"
+          }
+        },
+        {
+          "id": "w0168",
+          "type": "KpiCard",
+          "name": "kpiMonth",
+          "x": 920,
+          "y": 88,
+          "w": 236,
+          "h": 92,
+          "props": {
+            "title": "Last 30 days",
+            "suffix": " h",
+            "decimals": 1,
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0169",
+          "type": "Chart",
+          "name": "chartMine",
+          "x": 412,
+          "y": 200,
+          "w": 744,
+          "h": 224,
+          "props": {
+            "chartType": "bar",
+            "title": "My hours per day"
+          }
+        },
+        {
+          "id": "w0170",
+          "type": "DataGrid",
+          "name": "gridMine",
+          "x": 24,
+          "y": 444,
+          "w": 1132,
+          "h": 292,
+          "props": {
+            "editable": false
+          }
+        },
+        {
+          "id": "w0171",
+          "type": "Timer",
+          "name": "tmrClock",
+          "x": 1100,
+          "y": 700,
+          "w": 40,
+          "h": 30,
+          "props": {
+            "interval": 5000,
+            "running": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "Team",
+      "title": "Team",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0172",
+          "type": "AppBar",
+          "name": "barTeam",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Team",
+            "subtitle": "Who is in, who worked how long",
+            "icon": "users",
+            "actions": [
+              "Time sheet to Excel|download"
+            ],
+            "accent": "#C2410C"
+          }
+        },
+        {
+          "id": "w0173",
+          "type": "Card",
+          "name": "cardIn",
+          "x": 24,
+          "y": 88,
+          "w": 320,
+          "h": 648,
+          "props": {
+            "title": "In the house",
+            "subtitle": "Clocked in right now",
+            "icon": "house",
+            "accent": "#0F766E"
+          }
+        },
+        {
+          "id": "w0174",
+          "type": "CardList",
+          "name": "listIn",
+          "x": 36,
+          "y": 164,
+          "w": 296,
+          "h": 560,
+          "props": {
+            "leading": "avatar",
+            "accent": "#0F766E",
+            "bindQuery": "SELECT Person, 'since ' || Start || CASE WHEN Date < date('now', 'localtime') THEN ' (' || Date || ')' ELSE '' END, '' FROM Punches WHERE End IS NULL ORDER BY Person"
+          }
+        },
+        {
+          "id": "w0175",
+          "type": "Chart",
+          "name": "chartTeam",
+          "x": 364,
+          "y": 88,
+          "w": 792,
+          "h": 260,
+          "props": {
+            "chartType": "hbar",
+            "title": "Hours in the last 7 days",
+            "bindQuery": "SELECT Person, ROUND(SUM(((CAST(strftime('%s', '2000-01-01 ' || IFNULL(End, strftime('%H:%M', 'now', 'localtime'))) AS INTEGER) - CAST(strftime('%s', '2000-01-01 ' || Start) AS INTEGER) + 86400) % 86400) / 3600.0), 1) FROM Punches WHERE Date > date('now', 'localtime', '-7 days') GROUP BY 1 ORDER BY 2 DESC"
+          }
+        },
+        {
+          "id": "w0176",
+          "type": "SearchBox",
+          "name": "txtFindPunch",
+          "x": 364,
+          "y": 364,
+          "w": 300,
+          "h": 34,
+          "props": {
+            "placeholder": "Search person, date, note...",
+            "targetGrid": "gridAll"
+          }
+        },
+        {
+          "id": "w0177",
+          "type": "Label",
+          "name": "lblFix",
+          "x": 684,
+          "y": 364,
+          "w": 472,
+          "h": 34,
+          "props": {
+            "text": "Forgotten to clock out? Double-click a time to correct it.",
+            "textColor": "#64748B"
+          }
+        },
+        {
+          "id": "w0178",
+          "type": "DataGrid",
+          "name": "gridAll",
+          "x": 364,
+          "y": 410,
+          "w": 792,
+          "h": 326,
+          "props": {
+            "bindTable": "Punches",
+            "columns": [
+              "Person",
+              "Date",
+              "Start",
+              "End",
+              "Note"
+            ],
+            "editable": true
+          }
+        }
+      ],
+      "roles": "admin, manager"
+    },
+    {
+      "name": "Users",
+      "title": "Users",
+      "width": 1180,
+      "height": 760,
+      "background": "#F4F6FA",
+      "widgets": [
+        {
+          "id": "w0179",
+          "type": "AppBar",
+          "name": "barUsers",
+          "x": 0,
+          "y": 0,
+          "w": 1180,
+          "h": 68,
+          "props": {
+            "title": "Users",
+            "subtitle": "Accounts, roles, faces and fingerprints",
+            "icon": "shield",
+            "actions": [],
+            "accent": "#C2410C"
+          }
+        },
+        {
+          "id": "w0180",
+          "type": "UserManager",
+          "name": "userManager",
+          "x": 24,
+          "y": 88,
+          "w": 1132,
+          "h": 648,
+          "props": {
+            "title": "Accounts",
+            "roles": [
+              "admin",
+              "manager",
+              "user"
+            ],
+            "showHistory": true
+          }
+        }
+      ],
+      "roles": "admin"
+    }
+  ],
+  "scripts": [
+    {
+      "name": "Main",
+      "language": "javascript",
+      "code": "// Time Clock: everyone sees their own hours after signing in; managers see the team.\nvar WORKED = \"((CAST(strftime('%s', '2000-01-01 ' || IFNULL(End, strftime('%H:%M', 'now', 'localtime'))) AS INTEGER) - CAST(strftime('%s', '2000-01-01 ' || Start) AS INTEGER) + 86400) % 86400) / 3600.0\";\n\n// First start: the sample weeks move by whole weeks (so weekends stay weekends) and end yesterday.\nfunction app_start() {\n    var base = db.scalar(\"SELECT Value FROM Settings WHERE Name = 'demo_date'\");\n    if (!base) return;\n    var days = 7 * Math.ceil(Number(db.scalar(\"SELECT julianday('now', 'localtime', 'start of day') - julianday(?)\", [base])) / 7);\n    db.begin();\n    db.exec(\"UPDATE Punches SET Date = date(Date, ?)\", [days + \" days\"]);\n    db.exec(\"DELETE FROM Punches WHERE Date >= date('now', 'localtime')\");\n    db.exec(\"DELETE FROM Settings WHERE Name = 'demo_date'\");\n    db.commit();\n}\n\nfunction app_login(user, role) {\n    app.showForm(\"Clock\");\n    showMine();\n}\n\nfunction openPunch() {\n    return db.query(\"SELECT * FROM Punches WHERE User = ? AND End IS NULL ORDER BY _id DESC LIMIT 1\", [auth.user])[0];\n}\nfunction hours(where) {\n    return db.scalar(\"SELECT IFNULL(SUM(\" + WORKED + \"), 0) FROM Punches WHERE User = ? AND \" + where, [auth.user]);\n}\n\nfunction showMine() {\n    if (!auth.signedIn) return;\n    var open = openPunch(), me = \"'\" + String(auth.user).replace(/'/g, \"''\") + \"'\";\n    cardNow.title = auth.fullName || auth.user;\n    cardNow.set(\"subtitle\", open ? \"Clocked in\" : \"Not clocked in\");\n    btnClock.text = open ? \"Clock out\" : \"Clock in\";\n    btnClock.set(\"variant\", open ? \"danger\" : \"success\");\n    btnClock.set(\"icon\", open ? \"log-out\" : \"play\");\n    lblSignIn.text = auth.hasFace() || auth.hasFingerprint() ? \"\" : \"Tip: Account > Face and fingerprint signs you in faster\";\n    chartMine.set(\"bindQuery\", \"SELECT substr(Date, 6), ROUND(SUM(\" + WORKED + \"), 1) FROM Punches WHERE User = \" + me + \" AND Date > date('now', 'localtime', '-14 days') GROUP BY Date ORDER BY Date\");\n    gridMine.set(\"bindQuery\", \"SELECT Date, Start, IFNULL(End, '') AS End, ROUND(\" + WORKED + \", 2) AS Hours, Note FROM Punches WHERE User = \" + me + \" ORDER BY Date DESC, Start DESC\");\n    showTime();\n}\n\nfunction showTime() {\n    lblTime.text = db.scalar(\"SELECT strftime('%H:%M', 'now', 'localtime')\");\n    if (!auth.signedIn) return;\n    var open = openPunch();\n    lblState.text = open ? \"In since \" + open.Start + (open.Date < app.today() ? \" (\" + open.Date + \")\" : \"\") : \"Have a good day\";\n    kpiToday.value = hours(\"Date = date('now', 'localtime')\");\n    kpiWeek.value = hours(\"Date >= date('now', 'localtime', 'weekday 0', '-6 days')\");\n    kpiMonth.value = hours(\"Date > date('now', 'localtime', '-30 days')\");\n}\nfunction tmrClock_timeout() { showTime(); }\n\nfunction btnClock_clicked() {\n    var open = openPunch(), now = db.scalar(\"SELECT strftime('%H:%M', 'now', 'localtime')\");\n    if (open) db.update(\"Punches\", { End: now, Note: txtNote.text || open.Note }, \"_id = ?\", [open._id]);\n    else db.insert(\"Punches\", { User: auth.user, Person: auth.fullName || auth.user, Date: app.today(), Start: now, Note: txtNote.text });\n    txtNote.text = \"\";\n    app.setStatus(open ? \"Clocked out at \" + now : \"Clocked in at \" + now);\n    showMine();\n}\n\nfunction barTeam_action() {\n    var path = app.saveFile(\"Excel workbook (*.xlsx)\", \"time_sheet.xlsx\");\n    if (path && excel.writeSheets(path, [\n        [\"Per day\", db.table(\"SELECT Person, Date, ROUND(SUM(\" + WORKED + \"), 2) AS Hours FROM Punches GROUP BY 1, 2 ORDER BY 1, 2\")],\n        [\"Entries\", db.table(\"SELECT Person, Date, Start, End, Note FROM Punches ORDER BY Date, Person, Start\")]])) app.setStatus(\"Saved \" + path);\n}\n"
+    }
+  ],
+  "login": {
+    "required": true,
+    "form": "Login",
+    "minPasswordLength": 8,
+    "allowSignUp": true,
+    "signUpRole": "user",
+    "autoSignOutMinutes": 5
+  }
+}

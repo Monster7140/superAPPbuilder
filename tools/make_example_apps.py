@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generates three complete example apps in examples/ (each a .sgab project and its .db):
+"""Generates four complete example apps in examples/ (each a .sgab project and its .db):
 
     stock_manager.sgab     products, suppliers, stock movements, reorder list (JavaScript + VBA)
     invoice_studio.sgab    customers, invoices with lines, printable invoices, payments (JavaScript + C#)
     project_tracker.sgab   task board, projects, team workload (JavaScript + Python)
+    time_clock.sgab        clock in and out after signing in with face, fingerprint or password (JavaScript)
 
-    python3 tools/make_example_apps.py
+    python3 tools/make_example_apps.py [path/to/SuperGUIAppBuilder]
 
 Only the Python standard library is needed. The data is made up and the same on every run. The
 dates are moved up to today the first time an app starts (see DEMO_DATES), so nothing looks old.
@@ -16,6 +17,8 @@ import json
 import os
 import random
 import sqlite3
+import subprocess
+import sys
 
 OUT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "examples"))
 BASE = datetime.date(2026, 6, 30)   # "today" in the generated data
@@ -42,7 +45,7 @@ def day(offset):
     return (BASE + datetime.timedelta(days=offset)).isoformat()
 
 
-def write(file_name, title, forms, scripts, tables, ai_tables=None):
+def write(file_name, title, forms, scripts, tables, login=None):
     """tables: {name: (columns with types, rows)}"""
     db_path = os.path.join(OUT, file_name + ".db")
     if os.path.exists(db_path):
@@ -60,6 +63,9 @@ def write(file_name, title, forms, scripts, tables, ai_tables=None):
     project = {"format": "sgab-project", "formatVersion": 1, "name": title, "version": "1.0", "author": "Super GUI App Builder",
                "database": file_name + ".db", "startForm": forms[0]["name"], "showFormTabs": True, "showConsole": False,
                "aiAssistant": True, "forms": forms, "scripts": scripts}
+    if login:
+        project["login"] = login
+        project["startForm"] = forms[1]["name"]
     with open(os.path.join(OUT, file_name + ".sgab"), "w", encoding="utf-8") as f:
         json.dump(project, f, indent=2, ensure_ascii=False)
         f.write("\n")
@@ -830,7 +836,160 @@ def barTeam_action(name):
         "Settings": SETTINGS})
 
 
+# =================================================================== Time Clock
+WORKED = "((CAST(strftime('%s', '2000-01-01 ' || IFNULL(End, strftime('%H:%M', 'now', 'localtime'))) AS INTEGER) - CAST(strftime('%s', '2000-01-01 ' || Start) AS INTEGER) + 86400) % 86400) / 3600.0"
+CLOCK_ACCOUNTS = [("admin", "Admin-2024!", "admin", "Alex Morgan"), ("sam", "Sam-2024!", "manager", "Sam Lee"), ("kim", "Kim-2024!", "user", "Kim Novak")]
+
+
+def time_clock(builder):
+    accent = "#C2410C"
+    rnd = random.Random(11)
+    people = [(u, n) for u, _, _, n in CLOCK_ACCOUNTS] + [("noor", "Noor Amin"), ("leo", "Leo Costa")]
+    punches = []
+    # four weeks up to the Sunday after BASE; what lies in the future is removed at the first start
+    monday = BASE - datetime.timedelta(days=BASE.weekday())
+    for d in range(-28, 5):
+        when = monday + datetime.timedelta(days=d)
+        if when.weekday() > 4:
+            continue
+        for user, person in people:
+            if rnd.random() < 0.06:
+                continue
+            start = 7 * 60 + 30 + rnd.randint(0, 80)
+            lunch = 12 * 60 + rnd.randint(-15, 30)
+            back = lunch + rnd.randint(25, 55)
+            end = back + rnd.randint(200, 290)
+            hm = lambda m: "%02d:%02d" % divmod(m, 60)
+            punches.append((user, person, when.isoformat(), hm(start), hm(lunch), rnd.choice(["", "", "", "Customer visit", "Home office"])))
+            punches.append((user, person, when.isoformat(), hm(back), hm(end), ""))
+
+    login = form("Login", "Sign in", [
+        W("Icon", "icoBrand", 506, 24, 40, 40, icon="clock", accent=accent, tile="soft"),
+        W("Label", "lblBrand", 552, 26, 300, 36, text="Time Clock", fontSize=18, bold=True, textColor=INK),
+        W("LoginPanel", "loginPanel", 400, 88, 380, 520, title="Good to see you", subtitle="Look into the camera, touch the reader or type your password.",
+          buttonText="Sign in", accent=accent, icon="lock", rememberUser=True, showPasswordToggle=True, faceSignIn=True, fingerprintSignIn=True),
+        W("Label", "lblDemo", 330, 632, 520, 44, text="Demo accounts: admin / Admin-2024!  (administrator)   sam / Sam-2024!  (manager)   kim / Kim-2024!  (user)",
+          alignment="center", wordWrap=True, textColor=MUTED),
+        W("Label", "lblHint", 330, 682, 520, 56, alignment="center", wordWrap=True, textColor="#94A3B8",
+          text="New here? Create an account, then set up your face or fingerprint. Nothing leaves this PC and no picture is saved."),
+    ])
+    clock = form("Clock", "My time", [
+        W("AppBar", "barClock", 0, 0, 1180, 68, title="Time Clock", subtitle="Come, go, done", icon="clock", actions=[], accent=accent),
+        W("UserMenu", "userMenu", 886, 11, 286, 46, accent=accent),
+        W("Card", "cardNow", 24, 88, 368, 336, title="Now", subtitle="", icon="user", accent=accent),
+        W("Label", "lblTime", 44, 168, 328, 64, text="00:00", fontSize=34, bold=True, alignment="center", textColor=INK),
+        W("Label", "lblState", 44, 236, 328, 24, text="", alignment="center", textColor=MUTED),
+        W("LineEdit", "txtNote", 44, 276, 328, 34, placeholder="Note (optional)"),
+        W("Button", "btnClock", 44, 326, 328, 52, text="Clock in", variant="success", icon="play", fontSize=12),
+        W("Label", "lblSignIn", 44, 386, 328, 24, text="", alignment="center", textColor=MUTED),
+        W("KpiCard", "kpiToday", 412, 88, 236, 92, title="Today", suffix=" h", decimals=1, accent=accent),
+        W("KpiCard", "kpiWeek", 666, 88, 236, 92, title="This week", suffix=" h", decimals=1, accent="#1D4ED8"),
+        W("KpiCard", "kpiMonth", 920, 88, 236, 92, title="Last 30 days", suffix=" h", decimals=1, accent="#0F766E"),
+        W("Chart", "chartMine", 412, 200, 744, 224, chartType="bar", title="My hours per day"),
+        W("DataGrid", "gridMine", 24, 444, 1132, 292, editable=False),
+        W("Timer", "tmrClock", 1100, 700, 40, 30, interval=5000, running=True),
+    ])
+    team = form("Team", "Team", [
+        W("AppBar", "barTeam", 0, 0, 1180, 68, title="Team", subtitle="Who is in, who worked how long", icon="users", actions=["Time sheet to Excel|download"], accent=accent),
+        W("Card", "cardIn", 24, 88, 320, 648, title="In the house", subtitle="Clocked in right now", icon="house", accent="#0F766E"),
+        W("CardList", "listIn", 36, 164, 296, 560, leading="avatar", accent="#0F766E",
+          bindQuery="SELECT Person, 'since ' || Start || CASE WHEN Date < date('now', 'localtime') THEN ' (' || Date || ')' ELSE '' END, '' FROM Punches WHERE End IS NULL ORDER BY Person"),
+        W("Chart", "chartTeam", 364, 88, 792, 260, chartType="hbar", title="Hours in the last 7 days",
+          bindQuery="SELECT Person, ROUND(SUM(" + WORKED + "), 1) FROM Punches WHERE Date > date('now', 'localtime', '-7 days') GROUP BY 1 ORDER BY 2 DESC"),
+        W("SearchBox", "txtFindPunch", 364, 364, 300, 34, placeholder="Search person, date, note...", targetGrid="gridAll"),
+        W("Label", "lblFix", 684, 364, 472, 34, text="Forgotten to clock out? Double-click a time to correct it.", textColor=MUTED),
+        W("DataGrid", "gridAll", 364, 410, 792, 326, bindTable="Punches", columns=["Person", "Date", "Start", "End", "Note"], editable=True),
+    ])
+    team["roles"] = "admin, manager"
+    users = form("Users", "Users", [
+        W("AppBar", "barUsers", 0, 0, 1180, 68, title="Users", subtitle="Accounts, roles, faces and fingerprints", icon="shield", actions=[], accent=accent),
+        W("UserManager", "userManager", 24, 88, 1132, 648, title="Accounts", roles=["admin", "manager", "user"], showHistory=True),
+    ])
+    users["roles"] = "admin"
+
+    js = r'''
+// Time Clock: everyone sees their own hours after signing in; managers see the team.
+var WORKED = "@WORKED@";
+
+// First start: the sample weeks move by whole weeks (so weekends stay weekends) and end yesterday.
+function app_start() {
+    var base = db.scalar("SELECT Value FROM Settings WHERE Name = 'demo_date'");
+    if (!base) return;
+    var days = 7 * Math.ceil(Number(db.scalar("SELECT julianday('now', 'localtime', 'start of day') - julianday(?)", [base])) / 7);
+    db.begin();
+    db.exec("UPDATE Punches SET Date = date(Date, ?)", [days + " days"]);
+    db.exec("DELETE FROM Punches WHERE Date >= date('now', 'localtime')");
+    db.exec("DELETE FROM Settings WHERE Name = 'demo_date'");
+    db.commit();
+}
+
+function app_login(user, role) {
+    app.showForm("Clock");
+    showMine();
+}
+
+function openPunch() {
+    return db.query("SELECT * FROM Punches WHERE User = ? AND End IS NULL ORDER BY _id DESC LIMIT 1", [auth.user])[0];
+}
+function hours(where) {
+    return db.scalar("SELECT IFNULL(SUM(" + WORKED + "), 0) FROM Punches WHERE User = ? AND " + where, [auth.user]);
+}
+
+function showMine() {
+    if (!auth.signedIn) return;
+    var open = openPunch(), me = "'" + String(auth.user).replace(/'/g, "''") + "'";
+    cardNow.title = auth.fullName || auth.user;
+    cardNow.set("subtitle", open ? "Clocked in" : "Not clocked in");
+    btnClock.text = open ? "Clock out" : "Clock in";
+    btnClock.set("variant", open ? "danger" : "success");
+    btnClock.set("icon", open ? "log-out" : "play");
+    lblSignIn.text = auth.hasFace() || auth.hasFingerprint() ? "" : "Tip: Account > Face and fingerprint signs you in faster";
+    chartMine.set("bindQuery", "SELECT substr(Date, 6), ROUND(SUM(" + WORKED + "), 1) FROM Punches WHERE User = " + me + " AND Date > date('now', 'localtime', '-14 days') GROUP BY Date ORDER BY Date");
+    gridMine.set("bindQuery", "SELECT Date, Start, IFNULL(End, '') AS End, ROUND(" + WORKED + ", 2) AS Hours, Note FROM Punches WHERE User = " + me + " ORDER BY Date DESC, Start DESC");
+    showTime();
+}
+
+function showTime() {
+    lblTime.text = db.scalar("SELECT strftime('%H:%M', 'now', 'localtime')");
+    if (!auth.signedIn) return;
+    var open = openPunch();
+    lblState.text = open ? "In since " + open.Start + (open.Date < app.today() ? " (" + open.Date + ")" : "") : "Have a good day";
+    kpiToday.value = hours("Date = date('now', 'localtime')");
+    kpiWeek.value = hours("Date >= date('now', 'localtime', 'weekday 0', '-6 days')");
+    kpiMonth.value = hours("Date > date('now', 'localtime', '-30 days')");
+}
+function tmrClock_timeout() { showTime(); }
+
+function btnClock_clicked() {
+    var open = openPunch(), now = db.scalar("SELECT strftime('%H:%M', 'now', 'localtime')");
+    if (open) db.update("Punches", { End: now, Note: txtNote.text || open.Note }, "_id = ?", [open._id]);
+    else db.insert("Punches", { User: auth.user, Person: auth.fullName || auth.user, Date: app.today(), Start: now, Note: txtNote.text });
+    txtNote.text = "";
+    app.setStatus(open ? "Clocked out at " + now : "Clocked in at " + now);
+    showMine();
+}
+
+function barTeam_action() {
+    var path = app.saveFile("Excel workbook (*.xlsx)", "time_sheet.xlsx");
+    if (path && excel.writeSheets(path, [
+        ["Per day", db.table("SELECT Person, Date, ROUND(SUM(" + WORKED + "), 2) AS Hours FROM Punches GROUP BY 1, 2 ORDER BY 1, 2")],
+        ["Entries", db.table("SELECT Person, Date, Start, End, Note FROM Punches ORDER BY Date, Person, Start")]])) app.setStatus("Saved " + path);
+}
+'''.replace("@WORKED@", WORKED)
+    write("time_clock", "Time Clock", [login, clock, team, users], [module("Main", "javascript", js)], {
+        "Punches": (["User TEXT", "Person TEXT", "Date DATE", "Start TEXT", "End TEXT", "Note TEXT"], punches),
+        "Settings": SETTINGS},
+        login={"required": True, "form": "Login", "minPasswordLength": 8, "allowSignUp": True, "signUpRole": "user", "autoSignOutMinutes": 5})
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    for user, password, role, full in CLOCK_ACCOUNTS:
+        subprocess.run([builder, "--add-user", os.path.join(OUT, "time_clock.sgab"), user, password, role, full], check=True, env=env)
+
+
 if __name__ == "__main__":
     stock_manager()
     invoice_studio()
     project_tracker()
+    if len(sys.argv) > 1:   # the builder writes the password hashes of the demo accounts
+        time_clock(sys.argv[1])
+    else:
+        print("time_clock.sgab not rebuilt: pass the path of SuperGUIAppBuilder")
