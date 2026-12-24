@@ -49,7 +49,7 @@ Exported apps include the same engine. Their AI Assistant widget works on any PC
 
 ## Sign-in
 
-Sign-in works in this edition exactly as in the main one (same code): *Form → Add login screen*, salted PBKDF2-SHA256 password hashes, lockout after wrong passwords, roles per form, the Login Panel, User Manager and User Menu widgets, and the `auth` object in all six languages. See [Sign-in and user accounts](../README.md#sign-in-and-user-accounts). The release's full example .exe is the Sales Manager with sign-in (demo accounts `admin` / `Admin-2024!`, `demo` / `Demo-2024!`, `viewer` / `Viewer-2024!`).
+Sign-in works in this edition exactly as in the main one (same code): *Form → Add login screen*, salted PBKDF2-SHA256 password hashes, lockout after wrong passwords, roles per form, the Login Panel, User Manager and User Menu widgets, and the `auth` object in all seven languages. See [Sign-in and user accounts](../README.md#sign-in-and-user-accounts). The release's full example .exe is the Sales Manager with sign-in (demo accounts `admin` / `Admin-2024!`, `demo` / `Demo-2024!`, `viewer` / `Viewer-2024!`).
 
 ## QR codes
 

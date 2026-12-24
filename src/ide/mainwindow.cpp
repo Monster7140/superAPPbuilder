@@ -131,7 +131,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     m_codeTabs->setDocumentMode(true);
     m_code = new CodePanel(m_codeTabs);
     m_layout = new LayoutCodePanel(m_codeTabs);
-    m_codeTabs->addTab(m_code, tr("Scripts (6 languages)"));
+    m_codeTabs->addTab(m_code, tr("Scripts (7 languages)"));
     m_codeTabs->addTab(m_layout, tr("Layout code (two-way)"));
     m_designSplit->addWidget(m_formTabs);
     m_designSplit->addWidget(m_codeTabs);
