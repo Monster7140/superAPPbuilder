@@ -1597,6 +1597,9 @@ private slots:
         QVERIFY(rt->setWidgetProperty("btnReceive", "x", designed["btnReceive"].x() + 1));
         QCOMPARE(rt->widgetProperty("btnReceive", "x").toInt(), designed["btnReceive"].x() + 1);
         QVERIFY(rt->widget("btnReceive")->x() > designed["btnReceive"].x() + 100);
+        const QRect stretched = rt->widget("badgeStock")->geometry();
+        QVERIFY(rt->setWidgetProperty("badgeStock", "variant", "danger"));
+        QCOMPARE(rt->widget("badgeStock")->geometry(), stretched);
         rt->fitForm("Products", QSize(600, 400));   // a smaller window scrolls
         QCOMPARE(rt->widget("gridProducts")->geometry(), designed["gridProducts"]);
         delete rt;

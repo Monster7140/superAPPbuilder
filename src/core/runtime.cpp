@@ -380,7 +380,9 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
         }
         w->blockSignals(true);
     }
+    const QRect shown = w->geometry();              // as stretched to the window
     WidgetFactory::applyProperties(w, item, false);
+    w->setGeometry(shown);
     if (!visible && !(wt && wt->prop(key) && key == QLatin1String("visible"))) w->setVisible(false);
     if (key.startsWith(QLatin1String("bind")) || key == QLatin1String("filter") || key == QLatin1String("labelColumn") ||
         key == QLatin1String("valueColumn") || key == QLatin1String("aggregate") || key == QLatin1String("targetGrid") ||

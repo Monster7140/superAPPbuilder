@@ -51,6 +51,10 @@ Exported apps include the same engine. Their AI Assistant widget works on any PC
 
 Sign-in works in this edition exactly as in the main one (same code): *Form → Add login screen*, salted PBKDF2-SHA256 password hashes, lockout after wrong passwords, roles per form, the Login Panel, User Manager and User Menu widgets, and the `auth` object in all six languages. See [Sign-in and user accounts](../README.md#sign-in-and-user-accounts). The release's full example .exe is the Sales Manager with sign-in (demo accounts `admin` / `Admin-2024!`, `demo` / `Demo-2024!`, `viewer` / `Viewer-2024!`).
 
+## QR codes
+
+The QR Code widget, the `qr` object and reading codes from pictures work as in the main edition, in black and white and in color. The webcam is left out here, like face sign-in. See [QR codes](../README.md#qr-codes-black-and-white-and-color).
+
 ## How it is checked
 
 - `tests/smart_eval.py` asks 74 questions (most of them misspelled) and compares every answer with ground truth computed in SQL. It runs against the builder and against an exported app on a clean Windows PC in CI, and **every question must pass** (the engine is deterministic). The main edition's question set (`../tests/ai_eval.py`, 27 questions) is run as well.

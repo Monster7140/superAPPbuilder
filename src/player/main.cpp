@@ -5,6 +5,7 @@
 // written even when the program is installed in a read-only location. Works fully offline.
 #include "compat.h"
 #include "payload.h"
+#include "qrwidgets.h"
 #include "runtime.h"
 #include "aiassistant.h"
 #include "aipanel.h"
@@ -15,6 +16,7 @@
 #include <QElapsedTimer>
 #endif
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
@@ -82,6 +84,19 @@ int main(int argc, char *argv[])
             if (f.open(QIODevice::WriteOnly)) { f.write(content.database); f.close(); }
         }
         if (args.contains(QStringLiteral("--data-path"))) { QTextStream(stdout) << dbPath << "\n"; return 0; }
+    }
+
+    // --check-qr picture: the text of the QR codes in a picture, one per line (support, CI)
+    const int qi = args.indexOf(QStringLiteral("--check-qr"));
+    if (qi >= 0) {
+        QTextStream o(stdout);
+        o.setCodec("UTF-8");
+        QString why;
+        const QImage picture = QrTools::loadPicture(args.value(qi + 1), &why);
+        const QVector<Qr::Found> found = Qr::read(picture);
+        foreach (const Qr::Found &f, found) o << (f.layered ? "three layers: " : "qr code: ") << f.text << "\n";
+        if (found.isEmpty()) o << (picture.isNull() ? why : QStringLiteral("no QR code in the picture")) << "\n";
+        return found.isEmpty() ? 6 : 0;
     }
 
 #ifndef SGAB_NO_LLM
@@ -174,6 +189,10 @@ int main(int argc, char *argv[])
         // --form name: show that form first
         int fi = args.indexOf(QStringLiteral("--form"));
         if (fi >= 0 && fi + 1 < args.size()) rt->showForm(args.at(fi + 1));
+        // --click button (repeatable): press buttons of the app before the picture is taken
+        for (int k = 0; k + 1 < args.size(); ++k)
+            if (args.at(k) == QLatin1String("--click"))
+                if (QAbstractButton *b = qobject_cast<QAbstractButton *>(rt->widget(args.at(k + 1)))) { QApplication::processEvents(); b->click(); }
         // the AI assistant: the AI Assistant widget of the shown form, else of another form (shown), else the dock
         auto assistant = [&]() -> AiPanel * {
             if (QWidget *f = rt->form(rt->currentForm())) if (AiPanel *p = f->findChild<AiPanel *>()) return p;

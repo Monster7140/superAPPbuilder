@@ -1030,7 +1030,7 @@ def event_checkin():
         W("KpiCard", "kpiOpen", 766, 200, 188, 92, title="Still to come", accent="#D97706", bindQuery="SELECT COUNT(*) FROM Guests WHERE Arrived IS NULL"),
         W("KpiCard", "kpiVip", 968, 200, 188, 92, title="VIPs here", accent=violet, bindQuery="SELECT COUNT(*) FROM Guests WHERE Arrived IS NOT NULL AND Type = 'VIP'"),
         W("DataGrid", "gridHere", 564, 308, 592, 428, bindQuery="SELECT Arrived, Name, Company, Type, Seat FROM Guests WHERE Arrived IS NOT NULL ORDER BY Arrived DESC, _id DESC", editable=False,
-          showStatusBar=True, columnSettings="Arrived | width=70\nName | width=150\nType | type=badge | width=90"),
+          showStatusBar=True, columnSettings="Arrived | width=88\nName | width=135\nCompany | width=110\nType | type=badge | width=88\nSeat | width=76"),
     ])
 
     tickets = form("Tickets", "Tickets", [
@@ -1075,7 +1075,10 @@ def event_checkin():
 // Event Check-in: scanning, tickets and badges. The Code maker form is in the C# module Maker.
 var tries = 0;
 
-function app_start() { showBadge(); }
+function app_start() {
+    showBadge();
+    cboMode.value = "Color";
+}
 
 // ---------------------------------------------------------------- the check-in desk
 // A ticket holds only its code; a three-layer badge holds everything about the guest.

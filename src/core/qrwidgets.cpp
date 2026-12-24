@@ -258,7 +258,7 @@ protected:
             p.drawImage(to, image);
             QColor soft(0x22, 0xC5, 0x5E);
             p.setPen(QPen(soft, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            soft.setAlpha(50);
+            soft.setAlpha(28);
             p.setBrush(soft);
             foreach (const QPolygonF &o, outlines) {
                 QPolygonF q;
@@ -281,9 +281,13 @@ protected:
             if (!live) {
                 const QString words = note.isEmpty() ? placeholder : note;
                 const double icon = qMin(44.0, side * 0.3);
-                const QRectF text(12, f.top() + side * 0.16 + icon + 8, r.width() - 24, r.height() - band - f.top() - side * 0.16 - icon - 12);
+                // icon and words in the middle of the frame
+                const double most = r.width() - 24, tall = qMin(r.height() - band - icon - 16,
+                    double(QFontMetrics(font()).boundingRect(QRect(0, 0, int(most), 2000), Qt::AlignHCenter | Qt::TextWordWrap, words).height()) + 4);
+                const double top = qMax(4.0, f.center().y() - (icon + 10 + tall) / 2);
+                const QRectF text(12, top + icon + 10, most, tall);
                 IconSet::paint(&p, note.isEmpty() ? QStringLiteral("qr-code") : QStringLiteral("camera-off"),
-                               QRectF(r.center().x() - icon / 2, f.top() + side * 0.16, icon, icon), QColor(0xCB, 0xD5, 0xE1), 1.6);
+                               QRectF(r.center().x() - icon / 2, top, icon, icon), QColor(0xCB, 0xD5, 0xE1), 1.6);
                 p.setPen(QColor(0xE2, 0xE8, 0xF0));
                 p.drawText(text, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, words);
             }
