@@ -5,6 +5,7 @@
 #include <QIconEngine>
 #include <QPainter>
 #include <QTextStream>
+#include <QToolButton>
 
 static void initSgabIconResources() { Q_INIT_RESOURCE(resources); }
 
@@ -221,4 +222,14 @@ QIcon IconSet::buttonIcon(const QString &name, const QColor &color, int size, in
         icon.addPixmap(pm);
     }
     return icon;
+}
+
+void IconSet::tint(QWidget *w, const QColor &color)
+{
+    if (w->property("sgabTint").value<QColor>() == color) return;
+    w->setProperty("sgabTint", color);
+    foreach (QToolButton *b, w->findChildren<QToolButton *>()) {
+        const QString name = b->property("sgabIcon").toString();
+        if (!name.isEmpty()) b->setIcon(icon(name, color));
+    }
 }

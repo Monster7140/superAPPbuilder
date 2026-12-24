@@ -1249,6 +1249,8 @@ void MainWindow::projectSettings()
     start->setCurrentIndex(qMax(0, start->findText(m_project.startForm)));
     QCheckBox *tabs = new QCheckBox(tr("Show a tab per form at run time"), &d);
     tabs->setChecked(m_project.showFormTabs);
+    QCheckBox *stretchForms = new QCheckBox(tr("Stretch the forms to fill larger windows"), &d);
+    stretchForms->setChecked(m_project.stretchForms);
     QCheckBox *console = new QCheckBox(tr("Show the output console at run time"), &d);
     console->setChecked(m_project.showConsole);
     QCheckBox *ai = new QCheckBox(tr("Add an \"AI Assistant\" menu to the app (not needed when a form has an AI Assistant widget)"), &d);
@@ -1291,6 +1293,7 @@ void MainWindow::projectSettings()
     f->addRow(tr("Author"), author);
     f->addRow(tr("Start form"), start);
     f->addRow(QString(), tabs);
+    f->addRow(QString(), stretchForms);
     f->addRow(QString(), console);
     f->addRow(QString(), ai);
     f->addRow(login);
@@ -1306,6 +1309,7 @@ void MainWindow::projectSettings()
     m_project.author = author->text().trimmed();
     m_project.startForm = start->currentText();
     m_project.showFormTabs = tabs->isChecked();
+    m_project.stretchForms = stretchForms->isChecked();
     m_project.showConsole = console->isChecked();
     m_project.aiAssistant = ai->isChecked();
     m_project.loginRequired = loginReq->isChecked();
@@ -1377,7 +1381,12 @@ QString MainWindow::addLoginScreen(bool askForAdmin, const QString &adminUser, c
     panel.props = wt ? wt->defaults() : QVariantMap();
     panel.props[QStringLiteral("title")] = m_project.name;
     panel.props[QStringLiteral("subtitle")] = tr("Sign in to continue.");
-    const QSize sz = wt ? wt->defaultSize : QSize(380, 430);
+    QSize sz = wt ? wt->defaultSize : QSize(380, 430);
+    if (Auth::keysSupported()) {
+        panel.props[QStringLiteral("faceSignIn")] = true;
+        panel.props[QStringLiteral("fingerprintSignIn")] = true;
+        sz.setHeight(qMin(500, f.height - 16));
+    }
     panel.geometry = QRect(qMax(8, (f.width - sz.width()) / 2), qMax(8, (f.height - sz.height()) / 2 - 10), sz.width(), sz.height());
     f.widgets << panel;
     WidgetItem foot;
@@ -1400,6 +1409,9 @@ QString MainWindow::addLoginScreen(bool askForAdmin, const QString &adminUser, c
     updateObjectTree();
     appendOutput(tr("Added the login form %1 and turned on \"Require sign-in\". Roles per form: the form's \"roles\" property. "
                     "Add a User Menu widget to a form so people can sign out.").arg(f.name), false);
+    if (Auth::keysSupported())
+        appendOutput(tr("People can also sign in with their face (webcam) or fingerprint (Windows Hello): they set it up after their first sign-in. "
+                        "Turn it off with the login panel's faceSignIn and fingerprintSignIn properties."), false);
 
     // the first administrator
     Auth::UserStore store(m_db);
@@ -1691,7 +1703,7 @@ void MainWindow::showReference()
         "<code>report.saveHtml(path)</code>, <code>report.savePdf(path)</code></td></tr></table>"
         "<h2>Widgets</h2><table><tr><td><code>w.text</code>, <code>w.value</code>, <code>w.checked</code>, <code>w.enabled</code>, <code>w.visible</code>, "
         "<code>w.items</code>, <code>w.setItems([..])</code>, <code>w.addItem(x)</code>, <code>w.clear()</code></td></tr>"
-        "<tr><td>Grids: <code>setTable(t)</code>, <code>setQuery(sql)</code>, <code>setFilter(where)</code>, <code>selectedRow()</code>, <code>rows()</code>, <code>refresh()</code></td></tr>"
+        "<tr><td>Grids: <code>setTable(t)</code>, <code>setQuery(sql)</code>, <code>setFilter(where)</code>, <code>selectedRow()</code>, <code>rows()</code>, <code>refresh()</code>, <code>sortBy('Amount desc')</code>, <code>filterColumn('Amount', '> 100')</code>, <code>setColumn('Amount', {format: '$#,##0.00', total: 'sum'})</code>, <code>highlight('Amount > 1000 : green')</code>, <code>total('Amount')</code>, <code>addRow({...})</code>, <code>undo()</code>, <code>exportTo(path)</code></td></tr>"
         "<tr><td>Charts: <code>setData(rows)</code>, <code>setQuery(sql)</code>, <code>setChartType('pie')</code>; Timer: <code>start()</code>, <code>stop()</code></td></tr></table>"
         "<h2>Languages</h2><table><tr><th>Language</th><th>How it runs</th></tr>"
         "<tr><td>JavaScript</td><td>Natively (ECMAScript 5 on Qt 5.7, newer syntax on newer Qt).</td></tr>"

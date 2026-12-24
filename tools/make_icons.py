@@ -46,7 +46,7 @@ id-card list-tree milestone notebook-pen picture-in-picture rectangle-horizontal
 step-forward gallery-vertical-end library-big circle-exclamation-point circle-question-mark triangle-exclamation-point
 octagon-exclamation-point face-slightly-smiling face-grinning text-align-center text-align-start text-align-end
 arrow-left-right panel-bottom panel-left-close list-filter-plus link-off list-sort-ascending list-sort-descending trash-off
-clock-3 grid-3x2 exclamation-mark question-mark
+clock-3 grid-3x2 exclamation-mark question-mark scan-face fingerprint-pattern
 """
 
 def num(v):
@@ -65,7 +65,7 @@ def to_path(tag, a):
         ry = float(a.get("ry", rx))
         return Path(Rect(float(a.get("x", 0)), float(a.get("y", 0)), float(a["width"]), float(a["height"]), rx, ry))
     if tag == "line":
-        return Path(Line((float(a["x1"]), float(a["y1"])), (float(a["x2"]), float(a["y2"]))))
+        return Path("M%s %sL%s %s" % (a["x1"], a["y1"], a["x2"], a["y2"]))   # Path(Line(...)) has no starting point
     if tag == "polyline":
         return Path(Polyline(a["points"]))
     if tag == "polygon":

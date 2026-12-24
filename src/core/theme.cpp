@@ -340,6 +340,7 @@ QString Theme::rules(const Tokens &t, const QString &scope)
         "~QAbstractSpinBox::up-button { subcontrol-position: top right; }"
         "~QAbstractSpinBox::down-button { subcontrol-position: bottom right; }"
         "~QAbstractSpinBox::up-button:hover, ~QAbstractSpinBox::down-button:hover { background: @surface2; }"
+        "~QDateTimeEdit::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 20px; border: none; background: transparent; }"
         "~QAbstractSpinBox::up-arrow { image: url(@arrowUp); width: 9px; height: 5px; }"
         "~QAbstractSpinBox::down-arrow { image: url(@arrowDown); width: 9px; height: 5px; }"
         "~QPlainTextEdit, ~QTextEdit { background: @base; color: @text; border: 1px solid @border; border-radius: 8px;"

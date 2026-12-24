@@ -1,8 +1,15 @@
 #include "theme.h"
 #include "runtime.h"
+#include "compat.h"
 #include "aipanel.h"
 #include "extrawidgets.h"
+#include "datagrid.h"
+#include "tablemanager.h"
 #include "loginwidgets.h"
+#include "winhello.h"
+#ifndef SGAB_NO_LLM
+#include "facedialog.h"
+#endif
 #include <QSettings>
 #include <QTimer>
 #include "modernwidgets.h"
@@ -44,6 +51,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
+#include <QVector>
+#include <QSet>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -51,6 +60,7 @@
 #include <QTabBar>
 #include <QTableView>
 #include <QVBoxLayout>
+#include <QtEndian>
 
 namespace {
 class ClickFilter : public QObject {
@@ -155,6 +165,96 @@ void AppRuntime::buildForms()
     }
 }
 
+void AppRuntime::fitForm(const QString &name, const QSize &available)
+{
+    m_formRoom.insert(name.toLower(), available);
+    placeForm(name);
+}
+
+void AppRuntime::placeForm(const QString &name)
+{
+    QWidget *f = form(name);
+    const FormModel *model = 0;
+    foreach (const FormModel &fm, m_project.forms) if (fm.name.compare(name, Qt::CaseInsensitive) == 0) model = &fm;
+    const QSize room = m_formRoom.value(name.toLower());
+    if (!f || !model || !room.isValid() || !m_project.stretchForms) return;
+    const QSize base(qMax(1, model->width), qMax(1, model->height));
+    const QSize size = base.expandedTo(room);
+
+    // Types that show more when they get more height, containers that may follow, and types that keep their size.
+    static const QSet<QString> tall = QSet<QString>() << "DataGrid" << "Spreadsheet" << "PivotTable" << "TreeView" << "Chart" << "TextEdit" << "ListBox"
+        << "CardList" << "Timeline" << "ReportView" << "Console" << "AiAssistant" << "UserManager" << "Accordion";
+    static const QSet<QString> container = QSet<QString>() << "Card" << "Panel" << "GroupBox";
+    static const QSet<QString> fixedWidth = QSet<QString>() << "Icon" << "Avatar" << "ToggleSwitch" << "CheckBox" << "RadioButton" << "Spinner" << "ColorPicker";
+
+    QList<QPair<QWidget *, WidgetItem> > items;
+    bool stretch = false;
+    for (QHash<QString, WidgetItem>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it) {
+        QWidget *w = m_widgets.value(it.key());
+        if (!w || w->parentWidget() != f) continue;
+        items << qMakePair(w, it.value());
+        if (tall.contains(it.value().type) || it.value().type == QLatin1String("AppBar")) stretch = true;
+    }
+    f->resize(size);
+    if (!stretch) {
+        const QPoint by((size.width() - base.width()) / 2, (size.height() - base.height()) / 2);
+        for (int i = 0; i < items.size(); ++i) items[i].first->setGeometry(items[i].second.geometry.translated(by));
+        return;
+    }
+
+    // Extra height goes to the horizontal bands that only hold tables, charts, lists and containers, so
+    // buttons and input fields keep their height and nothing starts to overlap.
+    const int extra = size.height() - base.height();
+    QVector<char> band;   // 1 = can grow, 2 = has something that cannot
+    int growing = 0;
+    // First choice: at least 40 pixels (less is mostly the gap between two rows of fields), and the space
+    // between a card's title and its first field stays as designed. Tight forms: settle for less.
+    for (int pass = 0; pass < 3 && !growing; ++pass) {
+        const int least = pass == 1 ? 16 : 40;
+        band = QVector<char>(base.height(), 0);
+        for (int i = 0; i < items.size(); ++i) {
+            const WidgetItem &it = items[i].second;
+            int from = it.geometry.top(), to = it.geometry.bottom();
+            char mark = tall.contains(it.type) ? 1 : 2;
+            if (container.contains(it.type)) {
+                if (pass == 2) continue;
+                int first = to + 1;
+                for (int k = 0; k < items.size(); ++k)
+                    if (k != i && it.geometry.contains(items[k].second.geometry)) first = qMin(first, items[k].second.geometry.top());
+                if (first > to) continue;
+                to = first - 1;
+                mark = 2;
+            }
+            for (int y = qMax(0, from); y <= qMin(base.height() - 1, to); ++y) band[y] = qMax(band[y], mark);
+        }
+        for (int y = 0; y < band.size();) {
+            int end = y;
+            while (end < band.size() && band[end] == band[y]) ++end;
+            const bool grows = band[y] == 1 && end - y >= least;
+            if (band[y] == 1 && !grows) for (int k = y; k < end; ++k) band[k] = 0;
+            if (grows) growing += end - y;
+            y = end;
+        }
+    }
+    QVector<int> top(base.height() + 1, 0);   // designed y -> y in the window
+    int grown = 0;
+    for (int y = 0; y < base.height(); ++y) {
+        top[y] = y + (growing ? int(qint64(extra) * grown / growing) : 0);
+        if (band[y] == 1) ++grown;
+    }
+    top[base.height()] = base.height() + (growing ? extra : 0);
+    const double sx = double(size.width()) / base.width();
+    for (int i = 0; i < items.size(); ++i) {
+        const WidgetItem &it = items[i].second;
+        const QRect g = it.geometry;
+        const int x1 = qRound(g.left() * sx), x2 = fixedWidth.contains(it.type) ? x1 + g.width() : qRound((g.left() + g.width()) * sx);
+        const int t = g.top(), b = g.top() + g.height();
+        const int y1 = t < 0 ? t : t > base.height() ? t + top[base.height()] - base.height() : top[t];
+        const int y2 = b < 0 ? b : b > base.height() ? b + top[base.height()] - base.height() : top[b];
+        items[i].first->setGeometry(x1, y1, qMax(1, x2 - x1), qMax(1, y2 - y1));
+    }
+}
+
 QWidget *AppRuntime::createWidget(const QString &type, const QString &nameIn, const QRect &geometry, const QVariantMap &props,
                                   const QString &formIn, QString *error)
 {
@@ -188,6 +288,7 @@ QWidget *AppRuntime::createWidget(const QString &type, const QString &nameIn, co
     if (m_binder) m_binder->bind(w, item);
     connectEvents(w, item);
     if (m_scripts) m_scripts->registerWidget(name);
+    placeForm(form);
     w->show();
     w->raise();
     return w;
@@ -205,6 +306,27 @@ bool AppRuntime::removeWidget(const QString &name)
     if (w) w->deleteLater();
     if (w) w->hide();
     return true;
+}
+
+// The property that holds what the user enters in a widget
+static QString contentProperty(const QString &type)
+{
+    static const QHash<QString, QString> keys = []() {
+        QHash<QString, QString> h;
+        foreach (const char *t, QList<const char *>() << "LineEdit" << "TextEdit" << "FilePicker") h.insert(QLatin1String(t), QStringLiteral("text"));
+        foreach (const char *t, QList<const char *>() << "SpinBox" << "DoubleSpinBox" << "Slider" << "Dial" << "ProgressBar" << "Rating" << "ColorPicker"
+                                                      << "TimeEdit" << "DateTimeEdit" << "ProgressRing" << "Gauge" << "LcdNumber")
+            h.insert(QLatin1String(t), QStringLiteral("value"));
+        foreach (const char *t, QList<const char *>() << "CheckBox" << "RadioButton" << "ToggleSwitch") h.insert(QLatin1String(t), QStringLiteral("checked"));
+        foreach (const char *t, QList<const char *>() << "TabBar" << "Steps") h.insert(QLatin1String(t), QStringLiteral("current"));
+        h.insert(QStringLiteral("Accordion"), QStringLiteral("open"));
+        h.insert(QStringLiteral("Tags"), QStringLiteral("selected"));
+        h.insert(QStringLiteral("DateEdit"), QStringLiteral("date"));
+        h.insert(QStringLiteral("ComboBox"), QStringLiteral("items"));
+        h.insert(QStringLiteral("ListBox"), QStringLiteral("items"));
+        return h;
+    }();
+    return keys.value(type);
 }
 
 bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, const QVariant &value)
@@ -225,7 +347,37 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
     else if (l == QLatin1String("height") || l == QLatin1String("h")) item.geometry.setHeight(qMax(1, value.toInt()));
     else if (wt && wt->prop(key)) item.props.insert(key, value);
     else return false;
+    if (m_binder) m_binder->updateItem(w, item);
+    if (l == QLatin1String("x") || l == QLatin1String("y") || l == QLatin1String("w") || l == QLatin1String("h") ||
+        l == QLatin1String("width") || l == QLatin1String("height")) {
+        w->setGeometry(item.geometry);
+        if (w->parentWidget()) placeForm(w->parentWidget()->objectName());
+        return true;
+    }
     const bool visible = w->isVisible() || !w->isHidden();
+    // What the user typed or picked stays when code changes the look of a widget (a red border, another font...).
+    const QString contentKey = contentProperty(item.type);
+    const bool keepContent = !contentKey.isEmpty() && key != contentKey;
+    const bool isList = item.type == QLatin1String("ComboBox") || item.type == QLatin1String("ListBox");
+    const QVariant content = isList ? WidgetAdapter::value(w) : QVariant();
+    const bool blocked = w->signalsBlocked();
+    if (keepContent) {
+        if (isList) {
+            if (key != QLatin1String("addAllItem") && key != QLatin1String("itemsQuery") && key != QLatin1String("itemsTable") && key != QLatin1String("itemsColumn")) {
+                QVariantList items = WidgetAdapter::items(w);
+                if (item.prop("addAllItem", false).toBool() && !items.isEmpty()) items.removeFirst();
+                item.props.insert(contentKey, items);
+            }
+        } else if (contentKey == QLatin1String("current") || contentKey == QLatin1String("open")) {
+            item.props.insert(contentKey, WidgetAdapter::currentIndex(w));
+        } else if (contentKey == QLatin1String("selected")) {
+            if (item.prop("selectable", QStringLiteral("none")).toString() != QLatin1String("none"))
+                item.props.insert(contentKey, WidgetAdapter::value(w).toString().split(QStringLiteral(", "), SGAB_SKIP_EMPTY));
+        } else {
+            item.props.insert(contentKey, qobject_cast<QAbstractButton *>(w) ? QVariant(static_cast<QAbstractButton *>(w)->isChecked()) : WidgetAdapter::value(w));
+        }
+        w->blockSignals(true);
+    }
     WidgetFactory::applyProperties(w, item, false);
     if (!visible && !(wt && wt->prop(key) && key == QLatin1String("visible"))) w->setVisible(false);
     if (key.startsWith(QLatin1String("bind")) || key == QLatin1String("filter") || key == QLatin1String("labelColumn") ||
@@ -236,6 +388,8 @@ bool AppRuntime::setWidgetProperty(const QString &name, const QString &keyIn, co
     } else if (m_binder) {
         m_binder->refreshWidget(w);
     }
+    if (keepContent && isList && WidgetAdapter::items(w).contains(content.toString())) WidgetAdapter::setValue(w, content);
+    w->blockSignals(blocked);
     return true;
 }
 
@@ -246,7 +400,7 @@ void AppRuntime::rememberProperty(const QString &name, const QString &key, const
     WidgetItem &item = m_items[lname];
     const WidgetType *wt = WidgetRegistry::instance().type(item.type);
     if (!wt) return;
-    if (wt->prop(key)) { item.props.insert(key, value); return; }
+    if (wt->prop(key)) { item.props.insert(key, value); if (m_binder) m_binder->updateItem(m_widgets.value(lname), item); return; }
     // .value / .text of widgets that keep it under another name (Badge text, Card title...)
     if (key == QLatin1String("value") && wt->prop(QStringLiteral("text"))) item.props.insert(QStringLiteral("text"), value);
     else if ((key == QLatin1String("text") || key == QLatin1String("value")) && wt->prop(QStringLiteral("title"))) item.props.insert(QStringLiteral("title"), value);
@@ -260,9 +414,8 @@ QVariant AppRuntime::widgetProperty(const QString &name, const QString &key) con
     const QString lname = name.toLower();
     if (!m_items.contains(lname)) return QVariant();
     const WidgetItem &item = m_items[lname];
-    QWidget *w = m_widgets.value(lname);
     const QString l = key.toLower();
-    QRect g = w ? w->geometry() : item.geometry;
+    const QRect g = item.geometry;   // as designed or set by code, not as stretched to the window
     if (l == QLatin1String("x")) return g.x();
     if (l == QLatin1String("y")) return g.y();
     if (l == QLatin1String("width") || l == QLatin1String("w")) return g.width();
@@ -321,14 +474,65 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
             lp->setBusy(false);
             lp->clearPassword();
             if (ok) {
+                const bool keys = lp->setUpKeysNext();
                 lp->setMode(LoginPanel::SignIn);
+                if (keys && !m_headless) QTimer::singleShot(0, this, [this]() { promptSignInKeys(true); });
                 if (remember) QSettings().setValue(QStringLiteral("sgab/lastUser/") + m_project.name, m_user.name);
                 dispatch(name, QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
             } else {
                 lp->showError(err);
             }
         });
+        auto withKey = [this, lp, name, remember](Auth::KeyKind kind) {
+            QString err;
+            if (loginWithKey(kind, &err)) {
+                if (remember) QSettings().setValue(QStringLiteral("sgab/lastUser/") + m_project.name, m_user.name);
+                dispatch(name, QStringLiteral("login"), QVariantList() << m_user.name << m_user.role);
+            } else if (!err.isEmpty()) {
+                lp->showError(err);
+                dispatch(name, QStringLiteral("failed"), QVariantList() << QString() << err);
+            }
+        };
+        connect(lp, &LoginPanel::faceRequested, this, [withKey]() { withKey(Auth::FaceKey); });
+        connect(lp, &LoginPanel::fingerprintRequested, this, [withKey]() { withKey(Auth::FingerprintKey); });
         if (remember) lp->setUserName(QSettings().value(QStringLiteral("sgab/lastUser/") + m_project.name).toString());
+        return;
+    }
+    if (DataGridView *g = qobject_cast<DataGridView *>(w)) {
+        connect(g, &DataGridView::cellEdited, this, [this, name](int row, const QString &column, const QVariant &value, const QVariant &before) {
+            dispatch(name, QStringLiteral("cellEdited"), QVariantList() << row + 1 << column << value << before);
+        });
+        connect(g, &DataGridView::rowAdded, this, [this, name](const QVariant &id) { dispatch(name, QStringLiteral("rowAdded"), QVariantList() << id); });
+        connect(g, &DataGridView::rowsDeleted, this, [this, name](int n) { dispatch(name, QStringLiteral("rowsDeleted"), QVariantList() << n); });
+        connect(g, &DataGridView::filterChanged, this, [this, name, g]() { dispatch(name, QStringLiteral("filtered"), QVariantList() << (g->model() ? g->model()->rowCount() : 0)); });
+        connect(g, &DataGridView::doubleClicked, this, [this, name, g](const QModelIndex &i) {
+            dispatch(name, QStringLiteral("doubleClicked"), QVariantList() << m_binder->gridRow(g, i.row()) << g->columnNames().value(i.column()));
+        });
+        return;
+    }
+    if (TableManagerWidget *tm = qobject_cast<TableManagerWidget *>(w)) {
+        connect(tm, &TableManagerWidget::tableSelected, this, [this, name](const QString &t) { dispatch(name, QStringLiteral("selected"), QVariantList() << t); });
+        connect(tm, &TableManagerWidget::tablesChanged, this, [this, name, tm]() { dispatch(name, QStringLiteral("changed"), QVariantList() << tm->currentTable()); });
+        connect(tm, &TableManagerWidget::importRequested, this, [this, name, tm]() {
+            const QString path = openFile(QStringLiteral("Excel and CSV files (*.xlsx *.xlsm *.csv *.tsv *.txt)"), QStringLiteral("Import into the app"));
+            if (path.isEmpty()) return;
+            // never replace a table the app already has: files with the same sheet names get a prefix
+            QString err, prefix;
+            WorkbookData wb;
+            if (!Importer::readAny(path, wb, &err)) { message(err, QStringLiteral("Import")); return; }
+            foreach (const SheetData &s, wb.sheets) if (m_db->hasTable(Importer::sanitizeName(s.name))) prefix = Importer::sanitizeName(QFileInfo(path).completeBaseName()) + '_';
+            for (int k = 2; !prefix.isEmpty(); ++k) {
+                bool taken = false;
+                foreach (const SheetData &s, wb.sheets) if (m_db->hasTable(prefix + Importer::sanitizeName(s.name))) taken = true;
+                if (!taken) break;
+                prefix = Importer::sanitizeName(QFileInfo(path).completeBaseName()) + QStringLiteral("_%1_").arg(k);
+            }
+            const QStringList t = importExcel(path, QStringList(), prefix, true, &err);
+            if (t.isEmpty()) { message(err, QStringLiteral("Import")); return; }
+            tm->refresh();
+            tm->setCurrentTable(t.first());
+            dispatch(name, QStringLiteral("changed"), QVariantList() << t.first());
+        });
         return;
     }
     if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) {
@@ -339,6 +543,7 @@ void AppRuntime::connectEvents(QWidget *w, const WidgetItem &item)
     if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) {
         connect(mu, &UserMenuWidget::signOutRequested, this, [this, name]() { logout(); dispatch(name, QStringLiteral("signedOut")); });
         connect(mu, &UserMenuWidget::changePasswordRequested, this, [this]() { promptChangePassword(false); });
+        connect(mu, &UserMenuWidget::keysRequested, this, [this]() { promptSignInKeys(); });
         return;
     }
     if (QPushButton *b = qobject_cast<QPushButton *>(w)) {
@@ -690,7 +895,10 @@ void AppRuntime::updateSecurityWidgets()
     const int users = m_project.loginRequired || !m_loginForm.isEmpty() ? userCount() : -1;
     for (QHash<QString, QPointer<QWidget> >::const_iterator it = m_widgets.constBegin(); it != m_widgets.constEnd(); ++it) {
         QWidget *w = it.value().data();
-        if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) mu->setUser(m_user.name, m_user.fullName, m_user.role);
+        if (UserMenuWidget *mu = qobject_cast<UserMenuWidget *>(w)) {
+            mu->setUser(m_user.name, m_user.fullName, m_user.role);
+            mu->setKeysVisible(keyOffered(Auth::FaceKey) || keyOffered(Auth::FingerprintKey));
+        }
         else if (UserManagerWidget *um = qobject_cast<UserManagerWidget *>(w)) um->refresh();
         else if (LoginPanel *lp = qobject_cast<LoginPanel *>(w)) {
             lp->clearPassword();
@@ -712,6 +920,13 @@ bool AppRuntime::login(const QString &user, const QString &password, QString *er
         print(QStringLiteral("Sign-in failed for %1").arg(user.trimmed().left(64)));
         return false;
     }
+    return enter(r, error);
+}
+
+// Somebody was recognised (password, face or fingerprint): open the app for them.
+bool AppRuntime::enter(const Auth::LoginResult &r, QString *error)
+{
+    if (!r.ok) { if (error) *error = r.error; return false; }
     const bool switched = m_user.isValid() && m_user.name.compare(r.user.name, Qt::CaseInsensitive) != 0;
     if (switched) logout();
     m_user = r.user;
@@ -791,6 +1006,232 @@ void AppRuntime::logout(const QString &reason)
     }
 }
 
+// ---------------------------------------------------------------- face and fingerprint
+bool AppRuntime::keyOffered(Auth::KeyKind kind) const
+{
+    if (!Auth::keysSupported()) return false;
+    const QString key = kind == Auth::FaceKey ? QStringLiteral("faceSignIn") : QStringLiteral("fingerprintSignIn");
+    for (QHash<QString, WidgetItem>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it)
+        if (it.value().type == QLatin1String("LoginPanel") && it.value().prop(key, false).toBool()) return true;
+    return false;
+}
+
+bool AppRuntime::hasKey(Auth::KeyKind kind, const QString &user)
+{
+    const QString u = user.trimmed().isEmpty() ? m_user.name : user.trimmed();
+    return !u.isEmpty() && !Auth::UserStore(m_db).keys(kind, u).isEmpty();
+}
+
+QString AppRuntime::keyProblem(Auth::KeyKind kind) const
+{
+#ifdef SGAB_NO_LLM
+    Q_UNUSED(kind);
+    return QStringLiteral("Face and fingerprint sign-in are part of the LLM edition.");
+#else
+    QString why;
+    if (kind == Auth::FaceKey) {
+        if (!m_faceAsker) Face::ready(&why);
+        return why;
+    }
+    const Hello::Status s = Hello::status();
+    return s.available ? QString() : s.reason;
+#endif
+}
+
+#ifndef SGAB_NO_LLM
+namespace {
+
+// faces of one account <-> bytes: 128 floats each, little endian
+QByteArray packFaces(const QList<Face::Template> &faces)
+{
+    QByteArray b;
+    foreach (const Face::Template &t, faces) foreach (float f, t) {
+        quint32 i;
+        memcpy(&i, &f, 4);
+        uchar le[4];
+        qToLittleEndian<quint32>(i, le);
+        b.append(reinterpret_cast<const char *>(le), 4);
+    }
+    return b;
+}
+
+QList<Face::Template> unpackFaces(const QByteArray &b)
+{
+    QList<Face::Template> out;
+    for (int at = 0; at + 512 <= b.size(); at += 512) {
+        Face::Template t(128);
+        for (int i = 0; i < 128; ++i) {
+            const quint32 v = qFromLittleEndian<quint32>(reinterpret_cast<const uchar *>(b.constData()) + at + 4 * i);
+            memcpy(&t[i], &v, 4);
+        }
+        out << t;
+    }
+    return out;
+}
+
+// key id length (2 bytes), key id, public key
+QByteArray packKey(const Hello::Key &k)
+{
+    uchar n[2];
+    qToBigEndian<quint16>(quint16(k.id.size()), n);
+    return QByteArray(reinterpret_cast<const char *>(n), 2) + k.id + k.publicKey;
+}
+
+Hello::Key unpackKey(const QByteArray &b)
+{
+    Hello::Key k;
+    if (b.size() < 2) return k;
+    const int n = qFromBigEndian<quint16>(reinterpret_cast<const uchar *>(b.constData()));
+    k.id = b.mid(2, n);
+    k.publicKey = b.mid(2 + n);
+    return k;
+}
+
+QList<Face::Person> knownFaces(Auth::UserStore &store, const QString &except = QString())
+{
+    QList<Face::Person> out;
+    foreach (const Auth::SignInKey &k, store.keys(Auth::FaceKey)) {
+        if (k.user.compare(except, Qt::CaseInsensitive) == 0) continue;
+        Face::Person p;
+        p.user = k.user;
+        p.faces = unpackFaces(k.data);
+        out << p;
+    }
+    return out;
+}
+
+Face::State askCamera(const Face::Session &session, const QString &title, QWidget *parent)
+{
+    Face::FaceDialog d(session, title, parent);
+    d.exec();
+    return d.result();
+}
+
+} // namespace
+#endif
+
+bool AppRuntime::loginWithKey(Auth::KeyKind kind, QString *error)
+{
+    QString err;
+    if (!m_db || !m_db->isOpen()) { if (error) *error = QStringLiteral("The app is not running."); return false; }
+    if (m_askingKey) return false;          // a second click while the camera or the Windows prompt is open
+    bool ok = false;
+#ifdef SGAB_NO_LLM
+    err = keyProblem(kind);
+#else
+    if (!keyOffered(kind)) {
+        if (error) *error = QStringLiteral("This app does not offer %1 sign-in (Login Panel).").arg(kind == Auth::FaceKey ? QStringLiteral("face") : QStringLiteral("fingerprint"));
+        return false;
+    }
+    m_askingKey = true;
+    Auth::UserStore store(m_db);
+    QString user;
+    err = keyProblem(kind);
+    if (!err.isEmpty()) {
+        // said below
+    } else if (kind == Auth::FaceKey) {
+        const QList<Face::Person> people = knownFaces(store);
+        if (people.isEmpty()) {
+            err = QStringLiteral("No face is set up on this PC yet. Sign in with your password, then open Face and fingerprint in the Account menu.");
+        } else if (store.faceBlocked()) {
+            err = QStringLiteral("Face sign-in is paused for a few minutes after too many unknown faces. Use your password.");
+        } else {
+            const Face::Session session(Face::Session::SignIn, people);
+            const Face::State s = m_faceAsker ? m_faceAsker(session, m_project.name, m_dialogParent)
+                                              : m_headless ? session.state() : askCamera(session, m_project.name, m_dialogParent);
+            if (s.step == Face::State::Done) user = s.user;
+            else err = s.step == Face::State::Failed ? s.instruction : QStringLiteral("Cancelled.");
+            if (s.stranger) store.strangerSeen();
+        }
+    } else {
+        QList<Hello::Key> keys;
+        QStringList users;
+        foreach (const Auth::SignInKey &k, store.keys(Auth::FingerprintKey)) { keys << unpackKey(k.data); users << k.user; }
+        QByteArray used;
+        if (keys.isEmpty())
+            err = QStringLiteral("No fingerprint is set up on this PC yet. Sign in with your password, then open Face and fingerprint in the Account menu.");
+        else if (Hello::verify(m_dialogParent, keys, &used, &err))
+            for (int i = 0; i < keys.size(); ++i) if (keys.at(i).id == used) user = users.at(i);
+    }
+    m_askingKey = false;
+    // the app may have been closed while the camera or the Windows prompt was open
+    if (!m_db->isOpen()) return false;
+    if (!user.isEmpty()) ok = enter(store.loginWithKey(user, kind), &err);
+#endif
+    if (!ok) {
+        if (error) *error = err;
+        print(QStringLiteral("Sign-in failed: %1").arg(err));
+    }
+    return ok;
+}
+
+bool AppRuntime::setUpKey(Auth::KeyKind kind, QWidget *parent, QString *error)
+{
+    QString err;
+    if (!m_user.isValid()) err = QStringLiteral("Sign in first.");
+    else if (!keyOffered(kind)) err = QStringLiteral("This app does not offer it (Login Panel).");
+    else err = keyProblem(kind);
+    bool ok = false;
+#ifndef SGAB_NO_LLM
+    if (err.isEmpty() && !m_askingKey) {
+        m_askingKey = true;
+        Auth::UserStore store(m_db);
+        const QString user = m_user.name;
+        QWidget *over = parent ? parent : m_dialogParent.data();
+        QByteArray data;
+        if (kind == Auth::FaceKey) {
+            const Face::Session session(Face::Session::SetUp, knownFaces(store, user));
+            const QString title = QStringLiteral("Set up face sign-in");
+            const Face::State s = m_faceAsker ? m_faceAsker(session, title, over) : m_headless ? session.state() : askCamera(session, title, over);
+            if (s.step == Face::State::Done) data = packFaces(s.faces);
+            else err = s.step == Face::State::Failed ? s.instruction : QStringLiteral("Cancelled.");
+        } else {
+            Hello::Key key;
+            if (Hello::create(over, m_project.name, user, &key, &err)) data = packKey(key);
+        }
+        m_askingKey = false;
+        // still the same person? (automatic sign-out may have come in between)
+        if (!data.isEmpty() && m_user.name != user) err = QStringLiteral("You were signed out. Sign in and try again.");
+        else if (!data.isEmpty()) ok = store.setKey(user, kind, data, &err);
+        if (ok) {
+            print(QStringLiteral("Set up %1 sign-in for %2").arg(kind == Auth::FaceKey ? QStringLiteral("face") : QStringLiteral("fingerprint"), user));
+            updateSecurityWidgets();
+        }
+    }
+#else
+    Q_UNUSED(parent);
+#endif
+    if (!ok && error) *error = err;
+    return ok;
+}
+
+bool AppRuntime::removeKey(Auth::KeyKind kind)
+{
+    if (!m_user.isValid()) return false;
+    const bool ok = Auth::UserStore(m_db).removeKeys(m_user.name, kind);
+    if (ok) updateSecurityWidgets();
+    return ok;
+}
+
+void AppRuntime::promptSignInKeys(bool passwordKnown)
+{
+    if (!m_user.isValid()) { message(QStringLiteral("Sign in first.")); return; }
+    QList<Auth::KeyKind> offered;
+    if (keyOffered(Auth::FaceKey)) offered << Auth::FaceKey;
+    if (keyOffered(Auth::FingerprintKey)) offered << Auth::FingerprintKey;
+    if (offered.isEmpty() || m_headless) return;
+    const QString user = m_user.name;
+    SignInKeysDialog::Handlers h;
+    if (!passwordKnown) h.confirm = [this, user](const QString &password, QString *error) { return Auth::UserStore(m_db).checkPassword(user, password, error); };
+    h.isSetUp = [this](Auth::KeyKind k) { return hasKey(k); };
+    h.problem = [this](Auth::KeyKind k) { return keyProblem(k); };
+    h.setUp = [this](Auth::KeyKind k, QWidget *parent, QString *error) { return setUpKey(k, parent, error); };
+    h.remove = [this](Auth::KeyKind k) { removeKey(k); };
+    SignInKeysDialog d(m_dialogParent, m_user.fullName.isEmpty() ? m_user.name : m_user.fullName, offered, h);
+    connect(this, &AppRuntime::authChanged, &d, &QDialog::reject);       // signed out meanwhile
+    d.exec();
+}
+
 QWidget *AppRuntime::widget(const QString &name) const
 {
     return m_widgets.value(name.toLower()).data();
@@ -805,8 +1246,15 @@ const WidgetItem *AppRuntime::item(const QString &name) const
 QStringList AppRuntime::widgetNames() const
 {
     QStringList n;
-    foreach (const FormModel &f, m_project.forms) foreach (const WidgetItem &w, f.widgets) n << w.name;
-    return n;
+    foreach (const FormModel &f, m_project.forms)
+        foreach (const WidgetItem &w, f.widgets)
+            if (!m_started || m_items.contains(w.name.toLower())) n << w.name;
+    // widgets created by code
+    QStringList created;
+    for (QHash<QString, WidgetItem>::const_iterator it = m_items.constBegin(); it != m_items.constEnd(); ++it)
+        if (!n.contains(it.value().name)) created << it.value().name;
+    created.sort();
+    return n + created;
 }
 
 void AppRuntime::print(const QString &text)
@@ -915,11 +1363,7 @@ bool AppRuntime::exportExcel(const QStringList &tables, const QString &sql, cons
         wb.sheets << Importer::queryToSheet(*m_db, sql, QStringLiteral("Query"), &err);
         if (!err.isEmpty()) { if (error) *error = err; return false; }
     }
-    if (QFileInfo(path).suffix().compare(QLatin1String("csv"), Qt::CaseInsensitive) == 0) {
-        if (wb.sheets.isEmpty()) return false;
-        return Importer::exportTables(*m_db, tables.mid(0, 1), path, error);
-    }
-    bool ok = Xlsx::write(path, wb, true, error);
+    bool ok = Importer::writeWorkbook(path, wb, error);
     if (ok) print(QStringLiteral("Exported %1 sheet(s) to %2").arg(wb.sheets.size()).arg(path));
     return ok;
 }
@@ -934,6 +1378,23 @@ void AppRuntime::showReport(const ReportBuilder &report)
 }
 
 // ================================================================ RuntimeWindow
+namespace {
+// Shows a form and tells the runtime how much room it has
+class FormArea : public QScrollArea {
+public:
+    FormArea(AppRuntime *rt, const QString &form, QWidget *parent) : QScrollArea(parent), m_rt(rt), m_form(form) {}
+protected:
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QScrollArea::resizeEvent(e);
+        if (m_rt) m_rt->fitForm(m_form, maximumViewportSize());
+    }
+private:
+    QPointer<AppRuntime> m_rt;
+    QString m_form;
+};
+}
+
 RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow(parent), m_runtime(runtime)
 {
     runtime->setParent(this);
@@ -952,7 +1413,7 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
     foreach (const QString &name, runtime->formNames()) {
         QWidget *f = runtime->form(name);
         if (!f) continue;
-        QScrollArea *sa = new QScrollArea(m_stack);
+        QScrollArea *sa = new FormArea(runtime, name, m_stack);
         sa->setWidget(f);
         sa->setWidgetResizable(false);
         sa->setFrameShape(QFrame::NoFrame);
@@ -1018,6 +1479,8 @@ RuntimeWindow::RuntimeWindow(AppRuntime *runtime, QWidget *parent) : QMainWindow
             m_accountMenu->addAction(QStringLiteral("Signed in as %1 (%2)").arg(u.fullName.isEmpty() ? u.name : u.fullName, u.role))->setEnabled(false);
             m_accountMenu->addSeparator();
             m_accountMenu->addAction(QStringLiteral("Change password..."), this, [this]() { changePassword(false); });
+            if (m_runtime->keyOffered(Auth::FaceKey) || m_runtime->keyOffered(Auth::FingerprintKey))
+                m_accountMenu->addAction(QStringLiteral("Face and fingerprint..."), this, [this]() { m_runtime->promptSignInKeys(); });
             if (u.isAdmin()) m_accountMenu->addAction(QStringLiteral("Manage users..."), this, SLOT(manageUsers()));
             m_accountMenu->addSeparator();
             m_accountMenu->addAction(QStringLiteral("Sign out"), this, [this]() { m_runtime->logout(); });

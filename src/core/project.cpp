@@ -129,6 +129,7 @@ QJsonObject Project::toJson() const
     o["database"] = database;
     o["startForm"] = startForm;
     o["showFormTabs"] = showFormTabs;
+    if (!stretchForms) o["stretchForms"] = false;
     o["showConsole"] = showConsole;
     o["aiAssistant"] = aiAssistant;
     if (loginRequired || !loginForm.isEmpty()) {
@@ -163,6 +164,7 @@ Project Project::fromJson(const QJsonObject &o)
     p.database = o.value("database").toString();
     p.startForm = o.value("startForm").toString();
     p.showFormTabs = o.value("showFormTabs").toBool(true);
+    p.stretchForms = o.value("stretchForms").toBool(true);
     p.showConsole = o.value("showConsole").toBool(false);
     p.aiAssistant = o.value("aiAssistant").toBool(true);
     const QJsonObject l = o.value("login").toObject();
@@ -266,7 +268,7 @@ QString Project::uniqueWidgetName(const QString &type) const
         {"Label", "lbl"}, {"Button", "btn"}, {"LineEdit", "txt"}, {"TextEdit", "memo"}, {"SpinBox", "spn"},
         {"DoubleSpinBox", "num"}, {"CheckBox", "chk"}, {"RadioButton", "opt"}, {"ComboBox", "cbo"}, {"ListBox", "lst"},
         {"DateEdit", "dte"}, {"Calendar", "cal"}, {"Slider", "sld"}, {"ProgressBar", "prg"}, {"GroupBox", "grp"},
-        {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"RecordNavigator", "nav"},
+        {"Panel", "pnl"}, {"Line", "line"}, {"Image", "img"}, {"DataGrid", "grid"}, {"TableManager", "tables"}, {"RecordNavigator", "nav"},
         {"Chart", "chart"}, {"KpiCard", "kpi"}, {"SearchBox", "search"}, {"ExcelImport", "btnImport"},
         {"ExcelExport", "btnExport"}, {"ReportButton", "btnReport"}, {"ReportView", "report"}, {"Console", "console"},
         {"Timer", "timer"}, {"AiAssistant", "aiAssistant"}, {"Spreadsheet", "sheet"}, {"PivotTable", "pivot"},

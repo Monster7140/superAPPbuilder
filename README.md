@@ -27,9 +27,10 @@ All downloads are in the [windows-latest release](https://github.com/monster7140
 | **Excel → SQLite** | Import any number of workbooks and sheets (`.xlsx`, `.xlsm`, `.csv`, `.tsv`). The importer finds the header row (it skips title rows and blank rows), cleans up column names, detects column types (integer, real, date, datetime, text) and converts numeric text such as `1,234.50`, `45%` or `$12`. Choose *replace* or *append* (append adds new columns automatically). Each table remembers the file and sheet it came from. For irregular sheets: a **cell range** (`B4:H200`), **multi-row headers** (`2024` above `Q1` becomes `2024_Q1`), **merged cells** filled down or across, empty columns skipped, **stop at the first blank row** (notes below a table), and **combine many tabs from many files into one table** with `_file` / `_sheet` columns. |
 | **Visual designer** | A WYSIWYG form designer like Qt Designer. Drag widgets from the palette, move them, resize with 8 handles, snap to the grid, rubber-band select, align and distribute, bring to front or send to back, copy, paste and duplicate, use the keyboard, and undo or redo. A project can have several forms, and each form shows live data from the database while you design. |
 | **Design with AI (for non-programmers)** | *Form → Design with AI* (Ctrl+Shift+D, toolbar *Design with AI*): describe the form in your own words, spelling mistakes included (*"form to add new custmers with name, city and credit limt, name is requird, and a list of them with serch"*). The designer builds it with **your real tables and columns**: the widgets, the layout, the data bindings and the **working handler code** (saving a record with required-field checks, clearing the boxes, deleting the selected row after asking, filters that narrow the grid, cards and charts together, calculated values such as `[Quantity] * [Unit_Price]`). You see a **live preview with your data**, a plain-language list of what each part does, the code (in any of the six languages) and the layout code. Refine it by chatting (*"add a delete button"*, *"make the chart a pie"*, *"make city required"*, *"call it 'Customer desk'"*), step back with *Undo last change*, **Try it** as a running app on a copy of your data, then **Apply to my app**; *Undo applied design* restores the forms and code. Existing forms can be changed too (hand-made widgets keep their place). With the offline AI pack (the same local llama.cpp engine, model and settings as the AI data assistant) a local model writes the design; without it (weak PC, AI turned off) a built-in designer understands the common requests at once. Either way the model only writes a small JSON *app spec* that is forced into a JSON schema by a grammar, and every name, widget type, property, SQL condition, calculation and piece of code is checked and repaired against the widget registry and the database before anything is shown, so the result is always a working form. |
-| **61 widgets** | Basic: Label, Button (variants primary, secondary, outline, text, success, danger, warning, with an icon), Image, Progress Bar, Timer, LCD Number, Hyperlink. Input: Text Box, Multi-line Text, Integer Box, Number Box, Check Box, Option Button, Drop-down List, List Box, Date Picker, Time Picker, Date-Time Picker, Calendar, Slider, Dial, Toggle Switch, File Picker, **Rating**, **Color Picker**. Layout: Group Box, Panel, Line, **Card**. Data: **Data Grid**, **Record Navigator**, **Chart** (bar, horizontal bar, line, area, pie), **KPI Card**, **Search Box**, **Pivot Table** (rows × columns with sum/avg/count/min/max and totals), **Tree View** (grouped by columns), **Gauge**, **Card List**, **AI Assistant**. Display: **Tags / Chips**, **Badge**, **Avatar**, **Icon**, **Alert**, **Progress Ring**, **Busy Indicator**, **Timeline**. Navigation: **App Bar**, **Tab Bar**, **Steps**, **Breadcrumb**, **Accordion**. Excel and reports: **Spreadsheet** (Excel files shown directly, see below), **Excel Import Button**, **Excel Export Button**, **Report Button**, **Report View**, **Output Console**. Security: **Login Panel**, **User Manager**, **User Menu** (see [Sign-in](#sign-in-and-user-accounts)). |
+| **62 widgets** | Basic: Label, Button (variants primary, secondary, outline, text, success, danger, warning, with an icon), Image, Progress Bar, Timer, LCD Number, Hyperlink. Input: Text Box, Multi-line Text, Integer Box, Number Box, Check Box, Option Button, Drop-down List, List Box, Date Picker, Time Picker, Date-Time Picker, Calendar, Slider, Dial, Toggle Switch, File Picker, **Rating**, **Color Picker**. Layout: Group Box, Panel, Line, **Card**. Data: **Data Grid**, **Record Navigator**, **Chart** (bar, horizontal bar, line, area, pie), **KPI Card**, **Search Box**, **Pivot Table** (rows × columns with sum/avg/count/min/max and totals), **Tree View** (grouped by columns), **Gauge**, **Card List**, **AI Assistant**, **Table Manager**. Display: **Tags / Chips**, **Badge**, **Avatar**, **Icon**, **Alert**, **Progress Ring**, **Busy Indicator**, **Timeline**. Navigation: **App Bar**, **Tab Bar**, **Steps**, **Breadcrumb**, **Accordion**. Excel and reports: **Spreadsheet** (Excel files shown directly, see below), **Excel Import Button**, **Excel Export Button**, **Report Button**, **Report View**, **Output Console**. Security: **Login Panel**, **User Manager**, **User Menu** (see [Sign-in](#sign-in-and-user-accounts)). |
 | **Modern widgets** | The Display, Navigation and new Data widgets give exported apps a modern look without any styling work: rounded **tags / filter chips** (single or multi select, removable, add by typing), status **badges** (soft, filled, outline, dot), **avatars** with initials or a picture and an online dot, 400 line **icons** (Lucide), closable **alerts**, **progress rings**, **busy indicators**, **timelines**, shadowed **cards**, a gradient **app bar** with action buttons, **tabs, pills or a segmented control**, a **stepper** for wizards and order status, **breadcrumbs**, an **accordion**, a **star rating** and a **card list** with avatars, subtitles and values. Every one works in the designer (with live data), from code in all six languages (`tags1.selected`, `badge1.variant = "success"`, `steps1.current = 2`, `list1.set("bindQuery", ...)`, events such as `tags1_changed(value)`, `tab1_changed(text, index)`, `list1_selected(title, index, row)`, `bar1_action(text)`), in the two-way layout code, in Design with AI (*"a page with an app bar, tags by region, a card list and a progress ring"*, typos included) and in the exported .exe. Lists, rings, badges, timelines and card lists can be bound to a SQL query; tags and tabs can be filled from a column. The *Team* form of the example app shows them working together. |
-| **Spreadsheet widget** | Shows Excel workbooks as they are: one or **many files** at once (`filePath` = `a.xlsx;b.xlsx;c.csv`), **every tab** of each file, merged cells, numbers and dates. Cells can be edited, the workbook saved back to `.xlsx`, and any tab sent to SQLite as a table. It can also show any table or custom sheet (`bindTable`). Code: `ss.load([...])`, `ss.sheets()`, `ss.selectSheet("Budget")`, `ss.cell("B2")`, `ss.setCell(2, 4, 999)`, `ss.rowCount()`, `ss.toTable("Budget2026")`, `ss.save(path)`. |
+| **Tables like Excel** | Data Grids filter, sort, total, calculate, format, undo, copy, paste and fill like Excel; the Spreadsheet widget calculates about 190 Excel functions; a Table Manager lets the users of an app make their own tables. [Details](#tables-like-excel). |
+| **Spreadsheet widget** | Shows Excel workbooks as they are: one or **many files** at once (`filePath` = `a.xlsx;b.xlsx;c.csv`), **every tab** of each file, merged cells, formulas, number formats, fonts and colours. Cells can be edited, the workbook saved back to `.xlsx`, and any tab sent to SQLite as a table. It can also show any table or custom sheet (`bindTable`). Code: `ss.load([...])`, `ss.sheets()`, `ss.selectSheet("Budget")`, `ss.cell("B2")`, `ss.setCell(2, 4, 999)`, `ss.rowCount()`, `ss.toTable("Budget2026")`, `ss.save(path)`. |
 | **Code controls the UI** | Code is not limited to the widgets you drew. From any of the six languages it can **create, change, move and remove** widgets while the app runs: `app.createWidget("Button", "btnNew", x, y, w, h, {text: "Go"})`, `b.x = 200`, `b.fontSize = 14`, `k.set("bindQuery", "SELECT ...")`, `app.removeWidget("btnOld")`. Widgets created by code are bound to data and fire their own handlers (`btnNew_clicked`). |
 | **Two-way layout code** | The *Layout code* tab under the designer shows the current form as code: `add("Button", "btnSave", 24, 16, 120, 32, {text: "Save"})`. Move or edit a widget in the designer and the code is rewritten. Edit the code (loops, variables and maths are allowed) and press *Apply* (Ctrl+Return) to rebuild the form; deleting a line deletes the widget. Pending edits are applied before Run and Save, and Undo works across both. |
 | **Custom sheets** | *Data → Design custom sheet* builds your own sheet from imported Excel data: choose and order columns from tables that came from **different files and tabs**, join tables, add **Excel-style formulas** (`=ROUND([Amount]*1.2, 2)`, `=IF([Qty]>10, "Big", "Small")`, `=[First] & " " & [Last]`, `=YEAR([Date])`, `=SUM([Amount])` to group), filter, sort and limit, with a live preview. The result is a normal table that every widget and every language can use and that exports to Excel. Its definition is kept in the database, so it is rebuilt when the data is re-imported (also inside exported apps). From code: `db.buildSheet({...})`, `db.rebuildSheets()`. |
@@ -40,7 +41,7 @@ All downloads are in the [windows-latest release](https://github.com/monster7140
 | **Code panel** | Write the code in **JavaScript, Python, VBA, C#, Java or C++**. Each script module can use a different language, and all modules share the widgets, the database and global functions. The editor works like VS Code in every language: suggestions while you type (`db.`, `grid1.`) with the parameters and a description of each call, **snippets** with fields you fill in with Tab (type `dbq`, `fore`, `msg`... and press Tab, or Ctrl+J for the list), a searchable snippet explorer, folding, find and replace, matching brackets and line commands. [Details](#the-code-editor-vs-code-style). *Code blocks* inserts ready-made code for Excel, database, widget, chart and report tasks in the module's language. *Event handler* creates a handler or jumps to it. *Check* reports errors with line numbers, and *Show JavaScript* shows how a module was translated. |
 | **Script API** | `app` (messages, input, file dialogs, forms, status), `db` (query, exec, insert, update, remove, transactions, current record), `excel` (read sheets, import, export tables or queries, write several sheets, export back to the source layout), `analysis` (statistics, outliers, correlations, insights, recommendations), `report` (KPIs, tables, charts, analysis, then show, save as HTML or save as PDF), plus every widget by name (`grid1.setFilter(...)`, `chart1.setData(...)`, `lblTotal.text = ...`). |
 | **Run, analyze, report** | Press F5 to run the app. The *Output* window shows `print()` output and errors (double-click an error to jump to its line), and the *Immediate* window evaluates code against the running app. Every app can produce an analysis report with an overview, per-column statistics, outliers, duplicates, inconsistent spellings, correlations, plain-language insights and **recommendations**. Reports can be saved as one self-contained HTML file or as a PDF, or printed. |
-| **Sign-in and user accounts** | *Form → Add login screen* puts a sign-in screen in front of the app: nothing else can be seen until someone signs in. Passwords are stored only as salted **PBKDF2-SHA256** hashes (600,000 iterations), repeated wrong passwords lock the account, each form can be limited to **roles** (`admin`, `manager`, ...), and administrators manage the users in the app itself. Works in the designer, in the exported .exe and in both editions. [Details](#sign-in-and-user-accounts). |
+| **Sign-in and user accounts** | *Form → Add login screen* puts a sign-in screen in front of the app: nothing else can be seen until someone signs in. Passwords are stored only as salted **PBKDF2-SHA256** hashes (600,000 iterations), repeated wrong passwords lock the account, each form can be limited to **roles** (`admin`, `manager`, ...), and administrators manage the users in the app itself. In the LLM edition people can also create an account and then sign in with their **face** (any webcam, fully offline) or **fingerprint** (Windows Hello). Works in the designer, in the exported .exe and in both editions. [Details](#sign-in-and-user-accounts). |
 | **Export as one .exe** | *File → Export app as executable* makes **one single .exe file**, with no DLLs or folders next to it. The file holds your app (forms, scripts and optionally the database), the runtime player, the Qt DLLs and plugins, the Visual C++ runtime and, if the app has Python modules, a portable Python, all compressed. On its first start it unpacks itself once into the user's local app-data folder (`%LOCALAPPDATA%\SGAB Apps\<app>`), which takes a few seconds; later starts are immediate. A new export unpacks into a new folder, so it never runs old files. The app copies its database to the user's data folder, so every user keeps their own data. Copy the .exe to any Windows PC: it runs without Qt, without the builder, without an installer and without internet. Untick *One single .exe file* (or pass `--folder`) to get the program plus its runtime files in a folder instead. |
 
 ### Screenshots
@@ -76,6 +77,83 @@ All downloads are in the [windows-latest release](https://github.com/monster7140
 | ![Analysis](docs/screenshots/analysis.png) | ![Exported](docs/screenshots/exported_app.png) |
 
 These screenshots were generated by the builder itself (`SuperGUIAppBuilder --screenshots docs/screenshots examples/sales_manager.sgab`) and are regenerated by CI.
+
+### Example apps
+
+*File → Open example* lists complete apps to try, change and export. Their sample dates move to the current day at the first start, so nothing looks out of date.
+
+| Example | What it does | Languages |
+|---|---|---|
+| **Stock Manager** | Products with search and category chips, goods in and out with a history, low-stock warnings, a reorder list per supplier that is booked in with one click, stock report, Excel import and export | JavaScript, VBA |
+| **Invoice Studio** | Invoices with open, overdue and paid status, a three-step form for new invoices with tax, a printable invoice saved as PDF, customers with their own chart and timeline | JavaScript, C# |
+| **Project Tracker** | A task board (to do, in progress, done), progress per project, planned and spent hours, and a balance check that suggests who could take over a task | JavaScript, Python |
+| **Time Clock** | Clock in and out after signing in with **face, fingerprint or password**; own hours per day, week and month; managers see who is in, correct entries and export the time sheet | JavaScript |
+| **Table Studio** | Tables that work like Excel: an order list with filters, totals, a calculated column, drop-down lists and colour rules, a budget with live formulas, and a page where users make their own tables | JavaScript |
+| **Sales Manager** | Dashboard, record editor, reports, sheets with VBA macros, AI insights | all six |
+| **Sales Manager with sign-in** | The same app behind a login screen, with roles and user management | all six |
+
+| Stock Manager: overview | Stock Manager: products and bookings |
+|---|---|
+| ![Stock overview](docs/screenshots/example_stock.png) | ![Stock products](docs/screenshots/example_stock_products.png) |
+| **Invoice Studio: money in, money due** | **Invoice Studio: an invoice, ready for PDF** |
+| ![Invoices home](docs/screenshots/example_invoices.png) | ![Invoice](docs/screenshots/example_invoices_view.png) |
+| **Project Tracker: the board** | **Project Tracker: progress** |
+| ![Board](docs/screenshots/example_projects.png) | ![Projects](docs/screenshots/example_projects_progress.png) |
+| **Time Clock: my time** | **Time Clock: the team** |
+| ![My time](docs/screenshots/example_time_clock.png) | ![Team](docs/screenshots/example_time_clock_team.png) |
+| **Table Studio: orders** | **Table Studio: a budget with formulas** |
+| ![Orders](docs/screenshots/example_tables_grid.png) | ![Budget](docs/screenshots/example_tables_formula.png) |
+
+The forms of an app fill the window: in a larger or maximized window the columns get wider and the tables, charts and lists get taller. *Project settings → Stretch the forms to fill larger windows* turns this off.
+
+---
+
+## Tables like Excel
+
+![Columns of a table](docs/screenshots/table_columns.png)
+
+**Data Grid.** Bind it to a table with `bindTable`. The person using the app can then work as in Excel:
+
+* **Filter and sort** from the arrow in each column title: tick values, or use a condition (*greater than*, *contains*, *between*, *top 10*). Sort on several columns with Shift+click.
+* **Edit** in the cells, with drop-down lists, dates, check boxes and stars. Undo and redo (Ctrl+Z, Ctrl+Y), copy and paste blocks to and from Excel (Ctrl+C, Ctrl+V), drag the corner of a selection to fill, find and replace (Ctrl+F, Ctrl+H).
+* **Totals row** (sum, average, count, minimum, maximum) that follows the filter, and a status line with the average, count and sum of the selected cells.
+* **Columns**: freeze, hide, move, resize, format. The layout can be remembered for the next start.
+* **Export** what is shown to Excel or CSV.
+
+In the builder, press **...** beside `columnSettings` or `conditionalFormats` to set up the columns in a window. The same settings are plain text, one line per column or rule.
+
+| Property | What it does |
+|---|---|
+| `columnSettings` | Title, type (text, number, badge, progress, rating, check box...), number format, total, width, drop-down list, formula and input checks per column |
+| `conditionalFormats` | Colour rules, such as `Amount > 1000 : green bold`, `Amount : bar blue`, `Status = Late : red row` |
+| `sort`, `frozenColumns` | The order at the start, and the number of columns that stay in view |
+| `editable`, `allowAdd`, `allowDelete`, `allowCustomize` | What users may change |
+| `sortable`, `filterButtons`, `showToolbar`, `showTotals`, `showStatusBar` | Which Excel-like tools are shown |
+| `selectionMode`, `showId`, `showRowNumbers`, `showGridLines`, `alternatingRows`, `rowHeight`, `wrapText` | Selection and look |
+| `rememberLayout` | Keeps widths, order, sorting and hidden columns for the next start |
+
+Events: `selected`, `edited`, `cellEdited(row, column, value, before)`, `rowAdded(id)`, `rowsDeleted(count)`, `doubleClicked(row, column)`, `filtered(rows)`.
+
+**Spreadsheet.** A formula bar, a name box, about 190 Excel functions (`SUMIFS`, `XLOOKUP`, `INDEX`, `FILTER`, `PMT`, `TEXT`...), references to other sheets, `$` references, a fill handle, AutoSum, sorting, merged cells, number formats, bold, colours, and rows, columns and sheets that can be added, renamed and removed. Click cells while you type a formula to put in their address. Formulas and formats are kept when a workbook is opened and saved as `.xlsx`. `showFormulaBar` and `showToolbar` turn the tools off. Charts, pivot tables and macros inside an Excel file are not shown and are not kept when the file is saved.
+
+**Table Manager.** Gives the users of an app their own tables: make a table, add, rename, retype and remove columns, import an Excel file, and edit the data. `tables` limits it to certain tables, and `editable`, `allowStructure` and `allowImport` set what users may do.
+
+![Table Manager](docs/screenshots/example_tables_manager.png)
+
+**From code** (all six languages; rows count from 1):
+
+```js
+grid1.filterColumn("Status", "Late");
+grid1.sortBy("Amount desc, Name");
+app.setStatus(grid1.total("Amount", "sum"));
+grid1.highlight("Amount > 1000 : green bold");
+grid1.exportTo("late.xlsx");
+
+ss.setCell("B10", "=SUM(B2:B9)");
+ss.setFormat("B2:B10", {format: "$#,##0", bold: true});
+```
+
+In VBA macros, `Range("C2:C9").Formula = "=A2*B2"`, `.Font.Bold`, `.Interior.Color` and `.NumberFormat` work as in Excel.
 
 ---
 
@@ -122,9 +200,36 @@ Any app can require its users to sign in, in the main edition and in the no-LLM 
 
 **Who can open what.** Until someone signs in, only the login form is shown: the other forms, the form tabs, the App menu (import, export, report) and the AI assistant are locked, and `app.showForm(...)` refuses. Each form has a **roles** property (for example `admin, manager`); empty means every signed-in user, and administrators can open every form. Tabs show only the forms the signed-in person may open. The *Account* menu has *Change password*, *Manage users* (administrators) and *Sign out*.
 
+### Face and fingerprint sign-in (LLM edition)
+
+| Face and Fingerprint buttons | Create an account |
+|---|---|
+| ![Sign in](docs/screenshots/login_screen.png) | ![Sign up](docs/screenshots/sign_up.png) |
+| **Looking into the camera (the person here is a drawing)** | **Setting it up, after the password** |
+| ![Face](docs/screenshots/face_sign_in.png) | ![Set up](docs/screenshots/face_fingerprint_setup.png) |
+
+**Turning it on.** *Form → Add login screen* puts both buttons on the login form. On an existing Login Panel tick **faceSignIn** and **fingerprintSignIn**. *Design with AI* understands *"a login page with face recognition and fingerprint"*. To let people make their own account, tick *People may create their own account* in *Project settings → Sign-in*.
+
+**Using it.** Create an account (or sign in once with the password), then set up a face or a finger; later this is under *Account → Face and fingerprint*, which asks for the password first. From then on one click on *Face* or *Fingerprint* signs in, without typing a user name. The password always keeps working.
+
+| | Face | Fingerprint |
+|---|---|---|
+| Needs | Any webcam | A fingerprint reader set up in Windows (*Settings → Accounts → Sign-in options*), Windows 10 version 1903 or newer |
+| How | The app finds the face, compares it with the accounts of this PC, and asks for a slow head turn to the left or right (chosen by chance), so a photo held in front of the camera does not get in | Windows Hello checks the finger and signs a random number with a key from the PC's security chip; the app checks the signature |
+| What is kept | 5 × 128 numbers that describe the face, encrypted for the Windows user. No picture is ever saved | A public key. The app never sees a fingerprint |
+
+**Good to know.**
+
+* It is set up per PC and per Windows user, and is never part of an export: accounts travel with the exported app, faces and fingerprint keys do not.
+* An ordinary webcam sees no depth. The head turn stops photos, but a video of the person turning the right way might get through. Treat face sign-in as a convenience, and leave it off for apps where that is not good enough.
+* Windows Hello may also accept its own face recognition or the Windows PIN in place of the finger. That is decided by Windows, not by the app.
+* A face can belong to one account only. Five unknown faces within five minutes pause face sign-in; disabled and locked accounts stay out. When an administrator resets a password, the face and fingerprint of that account are removed. *Users* shows who uses them and can remove them (*Face / finger*).
+* The face model (`face.sgm`, 10 MB) goes into exported apps that have the Face button. In our test with 1,100 picture pairs of the same person and 1,100 of different people (Labeled Faces in the Wild), no two different people were taken for each other at the setting the app uses.
+* `YourApp.exe --check-signin` lists what the PC has: face model, cameras, Windows Hello, fingerprint reader.
+
 **Widgets** (palette category *Security*):
 
-* **Login Panel**: the sign-in card; title, subtitle, button text, icon, accent colour, *remember the user name* (never the password). Events `loginPanel_login(user, role)` and `loginPanel_failed(user, message)`.
+* **Login Panel**: the sign-in card; title, subtitle, button text, icon, accent colour, *remember the user name* (never the password). *faceSignIn* and *fingerprintSignIn* add the Face and Fingerprint buttons (LLM edition). Events `loginPanel_login(user, role)` and `loginPanel_failed(user, message)`.
 * **User Manager**: for administrators: add users, reset passwords (optionally *must change at next sign-in*), change roles, disable, unlock, remove, and the sign-in history. Other users see a notice instead.
 * **User Menu**: initials, name and role of the signed-in person, *Change password* and *Sign out*.
 * A Button with the built-in action `signOut` or `changePassword`, and a Text Box with `password` on for a login form of your own.
@@ -141,13 +246,15 @@ function app_login(user, role) {                  // also: app_logout(user)
 auth.login(name, password); auth.logout(); auth.changePassword(oldPassword, newPassword);
 auth.addUser("sam", "Blue-river-7", "user", "Sam Lee"); auth.setRole("sam", "manager"); auth.setPassword("sam", "...", true);
 auth.setActive("sam", false); auth.unlock("sam"); auth.removeUser("sam"); auth.users(); auth.history(50); auth.canOpen("Admin");
+auth.loginWithFace(); auth.loginWithFingerprint();   // true, or false with auth.lastError()
+auth.setUpSignIn(); auth.hasFace(); auth.hasFingerprint();
 ```
 
 VBA: `Auth.User`, `Auth.HasRole("manager")`, `Sub App_Login(ByVal user, ByVal role)`; Python: `auth.user`, `auth.login(name, password)`. Accounts can also be added from the command line: `SuperGUIAppBuilder --add-user app.sgab sam Blue-river-7 user "Sam Lee"`.
 
 **Design with AI** understands it too: *"a login page"*, *"sign in screen with a logout button"* (typos included) builds a login form and turns sign-in on.
 
-**The full example with sign-in.** `examples/sales_manager_secure.sgab` (made by `tools/make_secure_example.py`) is the Sales Manager behind a login screen, with a *Users* form for administrators and three demo accounts: `admin` / `Admin-2024!` (administrator), `demo` / `Demo-2024!` (user: no *Sheets*, no *Users*) and `viewer` / `Viewer-2024!` (viewer: no record editor either). Both editions' releases have it as one .exe. An exported app that requires sign-in also needs it on the command line: `--login <user> <password>` before `--screenshot` or `--ai-ask`.
+**The full example with sign-in.** `examples/sales_manager_secure.sgab` (made by `tools/make_secure_example.py`) is the Sales Manager behind a login screen, with a *Users* form for administrators and sign-up, Face and Fingerprint buttons, and three demo accounts: `admin` / `Admin-2024!` (administrator), `demo` / `Demo-2024!` (user: no *Sheets*, no *Users*) and `viewer` / `Viewer-2024!` (viewer: no record editor either). Both editions' releases have it as one .exe. An exported app that requires sign-in also needs it on the command line: `--login <user> <password>` before `--screenshot` or `--ai-ask`.
 
 ---
 
@@ -340,7 +447,7 @@ The build produces:
 * `SuperGUIAppBuilder`: the builder (IDE).
 * `sgab_player`: the runtime that exported apps are built from. It must stay next to the builder.
 * `sgab_launcher`: the start-up part of a single-file app (plain C++, no Qt). It must stay next to the builder.
-* `sgab_tests`, `sgab_ide_tests`, `sgab_ai_tests` and `sgab_aidesigner_tests`: the test suites.
+* `sgab_tests`, `sgab_auth_tests`, `sgab_table_tests`, `sgab_ide_tests`, `sgab_ai_tests` and `sgab_aidesigner_tests`: the test suites.
 
 **Windows deployment.** Run `windeployqt SuperGUIAppBuilder.exe` and `windeployqt sgab_player.exe` in the output folder. Then *Export app as executable* packs the Qt runtime from that folder into each exported .exe (or copies it next to the app with `--folder`), so the exported app runs on any Windows PC with no installation and no internet. `sgab_launcher.exe` (the small start-up part of a single-file app, built with the static C runtime so it needs no DLL) must also stay next to the builder. CI builds this folder for you with Qt 5.9: download `SuperGUIAppBuilder-Qt5.9-windows-x64.zip` from the [windows-latest release](https://github.com/Monster7140/superAPPbuilder/releases/tag/windows-latest). It includes the Qt and Visual C++ runtimes and a portable Python, so it runs offline with no installation.
 
@@ -366,7 +473,7 @@ This is the build that needs nothing but the Qt installer: no CMake, no internet
 **1. Install Qt 5.9.9 (offline).**
 1. Run `qt-opensource-windows-x86-5.9.9.exe`. If it asks for a Qt account, unplug the network (or turn Wi-Fi off) and start it again: offline, the installer skips the account page.
 2. Install folder: keep `C:\Qt\Qt5.9.9` (a short path with no spaces avoids MinGW trouble).
-3. On *Select Components* tick **Qt 5.9.9 > MinGW 5.3.0 32 bit** and **Tools > MinGW 5.3.0**. Qt Creator is always installed. Nothing else is needed (the app uses Core, Gui, Widgets, Sql, Qml, PrintSupport and Test, all part of that kit).
+3. On *Select Components* tick **Qt 5.9.9 > MinGW 5.3.0 32 bit** and **Tools > MinGW 5.3.0**. Qt Creator is always installed. Nothing else is needed (the app uses Core, Gui, Widgets, Sql, Qml, Multimedia, PrintSupport and Test, all part of that kit).
 4. Finish. Start menu now has *Qt Creator* and the prompt *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)*.
 
 **2. Put the source in a short folder,** for example unzip it to `C:\src\superappbuilder` (no spaces, no accents in the path).
@@ -376,7 +483,7 @@ This is the build that needs nothing but the Qt installer: no CMake, no internet
 2. On *Configure Project* tick the kit **Desktop Qt 5.9.9 MinGW 32bit** and click *Configure Project*. If the kit shows a red or yellow mark, open *Tools > Options > Kits* and check that its compiler is *MinGW 5.3.0 32bit* and its Qt version is *Qt 5.9.9 MinGW 32bit*.
 3. Bottom-left, set the build type to **Release** (the computer icon above the green Run arrow).
 
-**4. Build.** *Build > Build All* (Ctrl+Shift+B). The first build takes a few minutes. The programs are in the build folder Qt Creator made next to the source, in `bin`, for example `C:\src\build-superappbuilder-Desktop_Qt_5_9_9_MinGW_32bit-Release\bin`: `SuperGUIAppBuilder.exe` (the builder), `sgab_player.exe` (the runtime of exported apps) and `sgab_launcher.exe` (the start-up part of single-file apps). Keep the three together.
+**4. Build.** *Build > Build All* (Ctrl+Shift+B). The first build takes a few minutes. The programs are in the build folder Qt Creator made next to the source, in `bin`, for example `C:\src\build-superappbuilder-Desktop_Qt_5_9_9_MinGW_32bit-Release\bin`: `SuperGUIAppBuilder.exe` (the builder), `sgab_player.exe` (the runtime of exported apps), `sgab_launcher.exe` (the start-up part of single-file apps) and `face.sgm` (the face model for face sign-in, LLM edition). Keep them together.
 
 **5. Run the tests (optional).** In the *Qt 5.9.9 for Desktop (MinGW 5.3.0 32 bit)* prompt: `cd` to the build folder and run `mingw32-make check`. Every suite must print `0 failed`. To build faster without tests, add `CONFIG+=sgab_no_tests` under *Projects > Build > qmake > Additional arguments*.
 
@@ -437,9 +544,10 @@ SuperGUIAppBuilder --ai-ask project.sgab "question" ...   check the AI assistant
 
 ## Tests
 
-`ctest` runs five suites, and all pass: 68 core test cases; the sign-in tests (`sgab_auth_tests`: SHA-256, HMAC and PBKDF2 against the RFC test vectors, salts, tampered hashes, password rules, lockout and unlock, disabled accounts, the last administrator, no password anywhere in the database file, locked forms and roles, the Login Panel, first administrator and sign-up, the script API in all six languages, Design with AI making a login form); 20 designer and export tests that drive the real main window with simulated mouse and keyboard input (including switching between light and dark mode, and the code editor); 13 AI assistant tests; and 18 AI app designer tests.
+`ctest` runs six suites: core tests; the table tests (`sgab_table_tests`, see below); the sign-in tests (`sgab_auth_tests`: SHA-256, HMAC and PBKDF2 against the RFC test vectors, salts, tampered hashes, password rules, lockout and unlock, disabled accounts, the last administrator, no password anywhere in the database file, locked forms and roles, the Login Panel, first administrator and sign-up, the script API in all six languages, Design with AI making a login form); designer and export tests that drive the real main window with simulated mouse and keyboard input (including switching between light and dark mode, and the code editor); AI assistant tests; and AI app designer tests.
 
-* **Core**: ZIP inflate and deflate, reading an `.xlsx` written by openpyxl, xlsx write/read round trip, cell references, CSV, numeric text parsing, header detection on sheets with title rows, dynamic import with type inference, append mode with new columns, export back to the source workbook layout, analyzer findings (outliers, missing values, inconsistent spelling), report building, chart rendering, project save/load, the exe payload, creation of all 61 widget types, **code building the UI in all six languages** (create, change, move, remove widgets, new widgets firing their handlers), the layout-code round trip, the Spreadsheet widget with several files and tabs (JavaScript, VBA, Python), Pivot Table, Tree View, Gauge and the other new widgets bound to data, custom sheets built from several tables with joins and formulas (JavaScript, VBA, Python) and rebuilt after data changes, VBA macros on Spreadsheet tabs and custom sheets (run from a button and from code), irregular sheet import (range, two-row header, merged cells, notes below the table) and combining tabs from two files, data-binding synchronization (grid ↔ fields ↔ KPI), and one test per language (JavaScript, VBA, C#, Java, C++ and Python, each controlling widgets and the database). **Code conversion**: the whole example app converted to each of the six languages runs with exactly the same checks; every module goes through all 30 language pairs in a row (210 conversions, each result valid code of its language) and still behaves the same; common constructs (loops, if/else, switch, try/catch, functions with return values) run correctly after converting to each language; Python-only code is kept as TODO comments. It also covers the Excel and report API from scripts, handler naming, the runtime helpers, the built-in Import, Export and Report buttons, **the whole example app run headless in all six languages**, and the six code samples in this README.
+* **Core**: ZIP inflate and deflate, reading an `.xlsx` written by openpyxl, xlsx write/read round trip, cell references, CSV, numeric text parsing, header detection on sheets with title rows, dynamic import with type inference, append mode with new columns, export back to the source workbook layout, analyzer findings (outliers, missing values, inconsistent spelling), report building, chart rendering, project save/load, the exe payload, creation of all 62 widget types, **code building the UI in all six languages** (create, change, move, remove widgets, new widgets firing their handlers), the layout-code round trip, the Spreadsheet widget with several files and tabs (JavaScript, VBA, Python), Pivot Table, Tree View, Gauge and the other new widgets bound to data, custom sheets built from several tables with joins and formulas (JavaScript, VBA, Python) and rebuilt after data changes, VBA macros on Spreadsheet tabs and custom sheets (run from a button and from code), irregular sheet import (range, two-row header, merged cells, notes below the table) and combining tabs from two files, data-binding synchronization (grid ↔ fields ↔ KPI), and one test per language (JavaScript, VBA, C#, Java, C++ and Python, each controlling widgets and the database). **Code conversion**: the whole example app converted to each of the six languages runs with exactly the same checks; every module goes through all 30 language pairs in a row (210 conversions, each result valid code of its language) and still behaves the same; common constructs (loops, if/else, switch, try/catch, functions with return values) run correctly after converting to each language; Python-only code is kept as TODO comments. It also covers the Excel and report API from scripts, handler naming, the runtime helpers, the built-in Import, Export and Report buttons, **the whole example app run headless in all six languages**, and the six code samples in this README.
+* **Tables** (`sgab_table_tests`): formulas checked against expected results, references that move when cells are copied and rows are inserted, circular references, number formats, formulas and styles written to and read from `.xlsx`, typing in the spreadsheet, undo and redo, grid filters, sorting on several columns, totals, calculated columns, input checks, paste and fill, colour rules, remembered layouts, the script calls in JavaScript and VBA, making and changing tables, and a table of 50,000 rows.
 * **Designer**: adding a widget, moving and resizing it with the mouse, keyboard nudging, undo and redo, rubber-band selection, align, copy and paste with unique names, renaming a widget (its handlers are renamed in the code too), property edits, Check, then Run and clicking the button, saving and reopening a project, opening the example in the designer, two-way layout code (designer edits rewrite the code; code with loops creates, moves and deletes widgets; errors leave the form unchanged; undo; pending code applied before Run), the custom-sheet dialog plus a VBA macro run from the designer, switching a module's language in the language box (converted at once, Ctrl+Z goes back, unreadable code left unchanged, and the converted Python macro run in the app), and the single-file .exe (every file unpacked byte for byte, arguments passed on, the cache reused, damaged files refused, and the exported example started from it), and the **code editor**: every snippet of every language translated and parsed (Python with Python's own parser), the API catalog against the real API classes, suggestions after `db.` and widget names in all six languages, nothing suggested inside strings and comments, snippet fields with Tab, Shift+Tab and mirrored fields, prefix + Tab, auto-closing pairs, comment toggling in each comment style, moving, copying and deleting lines, find and replace, folding, and the snippet explorer.
 
 A third suite tests the **AI assistant** without a model. It uses a stand-in for `llama-server` (`tests/data/mock_llama_server.py`) and covers: spelling fixes, refusing off-topic questions, rejecting SQL that would change data, fixing misspelled values and names in the model's SQL, retrying after an SQL error, the "no matching rows" alert, analysis answers, replacing an answer that invents a number, choosing a model for each hardware tier, and the panel itself. CI also checks the **real model**. `tests/ai_eval.py` asks 15 questions, most with typos, and compares the answers with values computed directly in SQL. The report is uploaded with the screenshots. On Windows the exported app with its `ai` folder is also run on a simulated clean PC.
@@ -453,14 +561,16 @@ CI (`.github/workflows/build.yml`) builds and tests on Linux with Qt 5.15, Linux
 ## Project layout
 
 ```
-src/core/       engine: zip, xlsx, csv, database, importer, analyzer, report, widgets, data binding, sign-in (auth),
+src/core/       engine: zip, xlsx, csv, database, importer, analyzer, report, widgets, data binding, sign-in (auth, facesession, winhello),
                 transpilers (VBA/C#/Java/C++ → JS), script API, Python bridge, runtime, exe payload
 src/ide/        designer: main window, form canvas, widget palette, property editor, code editor/panel,
                 code blocks, data workspace, Excel import wizard, executable export
 src/player/     runtime player used for exported apps
 src/launcher/   single-file launcher (unpacks and starts a one-file exported app)
 src/resources/  JavaScript runtime shims (prelude.js) and the Python bridge (sgab_bridge.py)
-examples/       sales_data.xlsx, sales_manager.sgab (+ .db): complete demo app;
+examples/       stock_manager, invoice_studio, project_tracker, time_clock (made by tools/make_example_apps.py);
+                table_studio (made by tools/make_table_example.py);
+                sales_data.xlsx, sales_manager.sgab (+ .db): complete demo app;
                 sales_manager_secure.sgab (+ .db): the same app with sign-in, roles and demo accounts
 tests/          core and designer test suites, test workbooks
 tools/          scripts that generate the sample workbooks and the example project
@@ -469,5 +579,7 @@ tools/          scripts that generate the sample workbooks and the example proje
 Project files (`.sgab`) are readable JSON (forms, widgets, properties and script modules). The database is stored next to the project as `<name>.db`.
 
 ## Credits
+
+Face sign-in uses two public models from the [OpenCV Zoo](https://github.com/opencv/opencv_zoo): YuNet (MIT) finds the face and SFace (Apache 2.0) describes it. `tools/make_face_model.py` packs them into `src/resources/face/face.sgm`; the licences are in `src/resources/face/LICENSE-face-models.txt`.
 
 The line icons are [Lucide](https://lucide.dev) (ISC license, see `src/resources/icons/LICENSE-lucide.txt`); `tools/make_icons.py` converts the chosen icons into the built-in icon set, which is drawn without the Qt SVG module. The user-interface font is [Inter](https://rsms.me/inter/) (SIL Open Font License 1.1, see `src/resources/fonts/LICENSE-Inter.txt`), embedded in the builder and in exported apps.

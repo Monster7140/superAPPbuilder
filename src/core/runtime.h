@@ -8,8 +8,10 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QQueue>
+#include <functional>
 
 class AiPanel;
+namespace Face { class Session; struct State; }
 class DataBinder;
 class ScriptHost;
 class QDockWidget;
@@ -43,6 +45,10 @@ public:
     QStringList formNames() const;
     QString currentForm() const { return m_currentForm; }
     void showForm(const QString &name);
+    // Fits a form into a window larger than it was designed: columns widen, tables, charts and lists also
+    // get taller; forms without any of those (a sign-in box...) are centred. Scripts keep seeing the designed
+    // positions and sizes.
+    void fitForm(const QString &name, const QSize &available);
     QWidget *widget(const QString &name) const;
     const WidgetItem *item(const QString &name) const;
     QStringList widgetNames() const;
@@ -101,6 +107,21 @@ public:
     bool promptChangePassword(bool forced = false);   // the Change password dialog (not in headless mode)
     int userCount();
 
+    // Face and fingerprint (LLM edition; see facesession.h and winhello.h). Offered when a Login Panel
+    // has faceSignIn / fingerprintSignIn turned on. A person sets them up after signing in with the
+    // password; it works on the PC where it was set up.
+    bool keyOffered(Auth::KeyKind kind) const;
+    bool hasKey(Auth::KeyKind kind, const QString &user = QString());     // empty = the signed-in user
+    QString keyProblem(Auth::KeyKind kind) const;                         // why this PC cannot do it, empty = it can
+    bool loginWithKey(Auth::KeyKind kind, QString *error = 0);            // opens the camera or the Windows prompt
+    bool setUpKey(Auth::KeyKind kind, QWidget *parent = 0, QString *error = 0);
+    bool removeKey(Auth::KeyKind kind);
+    // The "Face and fingerprint sign-in" window. passwordKnown: the person has just typed it (new account).
+    void promptSignInKeys(bool passwordKnown = false);
+    // Tests answer in place of the camera window.
+    typedef std::function<Face::State(const Face::Session &session, const QString &title, QWidget *parent)> FaceAsker;
+    void setFaceAsker(const FaceAsker &asker) { m_faceAsker = asker; }
+
 signals:
     void authChanged();                     // signed in, signed out or changed user
     void passwordChangeRequired();          // the signed-in user must choose a new password
@@ -112,11 +133,13 @@ signals:
 
 private:
     void buildForms();
+    void placeForm(const QString &name);
     void connectEvents(QWidget *w, const WidgetItem &item);
     void connectModernEvents(QWidget *w, const QString &name);
     void dispatch(const QString &widget, const QString &event, const QVariantList &args = QVariantList());
     void runBuiltinAction(QWidget *w, const WidgetItem &item);
     void prepareLogin();
+    bool enter(const Auth::LoginResult &r, QString *error);
     void updateSecurityWidgets();
     QString homeForm() const;
 
@@ -127,6 +150,7 @@ private:
     QHash<QString, QPointer<QWidget> > m_widgets;     // lower-case name -> widget
     QHash<QString, WidgetItem> m_items;               // lower-case name -> item
     QList<QPair<QString, QPointer<QWidget> > > m_forms;
+    QHash<QString, QSize> m_formRoom;                 // lower-case form name -> size of the window area it is shown in
     QString m_currentForm;
     bool m_headless = false;
     QQueue<QVariant> m_answers;
@@ -137,6 +161,8 @@ private:
     bool m_started = false;
     Auth::User m_user;
     QString m_loginForm;
+    FaceAsker m_faceAsker;
+    bool m_askingKey = false;
 };
 
 // Main window of a running user app (IDE preview and exported executable).

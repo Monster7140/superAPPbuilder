@@ -231,9 +231,13 @@ QJSValue ScriptHost::invoke(QJSValue fn, const QJSValueList &args)
 {
     QJSValue wrapper = m_engine->globalObject().property(QStringLiteral("__sgabInvoke"));
     if (!wrapper.isCallable()) return fn.call(args);
+    const bool wasOpen = m_rt->database()->inTransaction();
     QJSValue arr = m_engine->newArray(args.size());
     for (int i = 0; i < args.size(); ++i) arr.setProperty(i, args.at(i));
-    return wrapper.call(QJSValueList() << fn << arr);
+    QJSValue r = wrapper.call(QJSValueList() << fn << arr);
+    // a handler that failed between db.begin() and db.commit(): undo it, or nothing would be saved from now on
+    if (r.isError() && !wasOpen && m_rt->database()->inTransaction()) m_db->rollback();
+    return r;
 }
 
 bool ScriptHost::dispatch(const QString &widget, const QString &event, const QVariantList &args)
@@ -283,7 +287,6 @@ QString ScriptHost::evaluate(const QString &code, const QString &language, bool 
             m_python = new PythonBridge(this);
             m_python->setResolver(&resolveTarget, this);
             m_python->setJsCaller(&callJs);
-        m_python->setJsCaller(&callJs);
             connect(m_python, SIGNAL(output(QString,bool)), this, SIGNAL(output(QString,bool)));
             QString err;
             if (!m_python->start(QVariantList(), m_rt->widgetNames(), &err) || !m_python->waitForReady()) {

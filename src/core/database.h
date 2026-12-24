@@ -55,9 +55,12 @@ public:
     bool dropTable(const QString &table);
     bool renameTable(const QString &from, const QString &to);
 
+    // Nested transactions join the outer one. dataChanged is held back while one is open, so a
+    // script that writes a thousand rows between begin() and commit() refreshes the forms once.
     bool transaction();
     bool commit();
     bool rollback();
+    bool inTransaction() const { return m_txDepth > 0; }
 
     // Source tracking for Excel round-trips.
     void recordSource(const QString &table, const QString &file, const QString &sheet, int headerRow, int rows);
@@ -66,7 +69,7 @@ public:
     static QString quoteIdent(const QString &ident);
     static bool isReadOnlySql(const QString &sql);
 
-    void notifyChanged(const QString &table = QString()) { emit dataChanged(table); }
+    void notifyChanged(const QString &table = QString()) { if (m_txDepth == 0) emit dataChanged(table); }
 
 signals:
     void dataChanged(const QString &table);   // empty = unknown/all
@@ -75,4 +78,5 @@ private:
     QString m_connName;
     QString m_path;
     QString m_lastError;
+    int m_txDepth = 0;
 };

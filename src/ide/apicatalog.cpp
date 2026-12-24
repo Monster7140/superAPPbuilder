@@ -54,6 +54,7 @@ const Doc kDocs[] = {
     { "db.query", "list of row objects", "Runs a SELECT and returns the rows as objects (row['Column']). Use ? for parameters." },
     { "db.rows", "list of lists", "Runs a SELECT and returns the rows as plain lists, header first (for charts and excel.write)." },
     { "db.table", "table", "Runs a SELECT and returns { columns, rows }." },
+    { "db.queryColumns", "list", "Column names of the last db.query(), in the order of the SELECT." },
     { "db.scalar", "value", "Runs a query and returns the first value of the first row." },
     { "db.exec", "rows changed", "Runs INSERT / UPDATE / DELETE / CREATE statements." },
     { "db.insert", "new id", "Inserts a row from an object { Column: value }; returns the new _id." },
@@ -90,7 +91,7 @@ const Doc kDocs[] = {
     { "excel.exportQuery", "bool", "Writes the result of a query to a workbook." },
     { "excel.exportSource", "bool", "Writes edited data back into the layout of the original workbook." },
     { "excel.write", "bool", "Writes a list of rows to a workbook." },
-    { "excel.writeSheets", "bool", "Writes several sheets: { 'Sheet name': rows, ... }." },
+    { "excel.writeSheets", "bool", "Writes several sheets: { 'Sheet name': rows, ... }, or [['Sheet name', rows], ...] for a fixed order of the sheets." },
     { "excel.sources", "list", "The workbooks the tables came from: { file, sheet, table }." },
     { "excel.lastError", "text", "Message of the last Excel error." },
     // analysis
@@ -147,6 +148,11 @@ const Doc kDocs[] = {
     { "auth.userCount", "number", "Number of accounts." },
     { "auth.history", "list", "Recent sign-in events." },
     { "auth.checkPassword", "text", "Empty when the password is strong enough, otherwise why not." },
+    { "auth.loginWithFace", "bool", "Opens the camera and signs in the person who set up their face; false with auth.lastError()." },
+    { "auth.loginWithFingerprint", "bool", "Signs in with the fingerprint reader (Windows Hello); false with auth.lastError()." },
+    { "auth.setUpSignIn", "", "Shows the window where the signed-in user sets up or removes face and fingerprint sign-in." },
+    { "auth.hasFace", "bool", "True when the user (empty = the signed-in one) set up face sign-in on this PC." },
+    { "auth.hasFingerprint", "bool", "True when the user (empty = the signed-in one) set up fingerprint sign-in on this PC." },
     { "auth.lastError", "text", "Why the last call failed." },
     // widgets
     { "widget.name", "text", "Name of the widget." },
@@ -196,6 +202,24 @@ const Doc kDocs[] = {
     { "widget.refresh", "", "Reloads the widget's data." },
     { "widget.next", "", "Moves to the next record." },
     { "widget.previous", "", "Moves to the previous record." },
+    { "widget.selectedRows", "list", "The selected rows of a grid as objects." },
+    { "widget.sortBy", "", "Sorts a grid, e.g. 'Amount desc, Name'; '' = original order." },
+    { "widget.filterColumn", "", "Filters one column: a list of values or a condition such as '> 100', 'contains north', 'top 10'; nothing = no filter." },
+    { "widget.clearFilters", "", "Removes every column filter." },
+    { "widget.column", "object", "Settings of a grid column: title, format, type, total, formula, hidden, width ..." },
+    { "widget.setColumn", "", "Changes a grid column, e.g. setColumn('Amount', {format: '$#,##0.00', total: 'sum'})." },
+    { "widget.highlight", "", "Adds a conditional format, e.g. 'Amount > 1000 : green bold' or 'Amount : bar blue'; '' removes all." },
+    { "widget.total", "value", "Total of a column over the rows shown: sum, avg, count, min, max, distinct." },
+    { "widget.addRow", "id", "Adds a row, e.g. addRow({Name: 'Ann'}); returns its id." },
+    { "widget.deleteSelected", "number", "Deletes the selected rows (undo brings them back)." },
+    { "widget.undo", "bool", "Undoes the last change made in the grid." },
+    { "widget.redo", "bool", "Repeats the change that was undone." },
+    { "widget.find", "bool", "Moves to the next cell that contains the text." },
+    { "widget.replaceAll", "number", "Replaces a text in every cell shown; returns the number of cells." },
+    { "widget.exportTo", "bool", "Saves what the grid shows as .xlsx or .csv, with titles, formats and totals." },
+    { "widget.formula", "text", "Formula of a cell, e.g. formula('B3') is '=SUM(B1:B2)'." },
+    { "widget.shiftFormula", "text", "The formula as it reads after copying it some rows down and columns right, e.g. shiftFormula('A1*2', 1, 0) is 'A2*2'." },
+    { "widget.setFormat", "", "Format of cells, e.g. setFormat('B2:B9', '#,##0.00') or setFormat('A1:C1', {bold: true, background: '#FFF2B3'})." },
     { "widget.load", "bool", "Loads Excel / CSV files into a spreadsheet (every tab)." },
     { "widget.sheets", "list", "Sheet names of a spreadsheet." },
     { "widget.currentSheet", "text", "Name of the sheet that is shown." },
@@ -330,6 +354,8 @@ bool typeUses(const WidgetType *t, const QString &id, const QString &group)
         return id.contains(QLatin1String("Grid")) || id.contains(QLatin1String("Pivot")) || id.contains(QLatin1String("Navigator"))
                || id.contains(QLatin1String("Tree")) || id == QLatin1String("CardList");
     if (group == QLatin1String("query")) return t->prop(QStringLiteral("bindQuery")) || typeUses(t, id, QStringLiteral("grid")) || id == QLatin1String("Chart");
+    if (group == QLatin1String("datagrid")) return id == QLatin1String("DataGrid") || id == QLatin1String("TableManager");
+    if (group == QLatin1String("cells")) return id == QLatin1String("DataGrid") || id == QLatin1String("TableManager") || id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("sheet")) return id == QLatin1String("Spreadsheet");
     if (group == QLatin1String("chart")) return id == QLatin1String("Chart") || id.contains(QLatin1String("Spark"));
     if (group == QLatin1String("timer")) return id == QLatin1String("Timer");
@@ -347,13 +373,16 @@ QString groupOf(const QString &member)
         const char *list[] = { "items", "currentIndex", "currentText", "addItem", "setItems", "count", 0 };
         const char *grid[] = { "selectedRow", "selectedIndex", "rows", "setTable", "setFilter", "next", "previous", 0 };
         const char *query[] = { "setQuery", 0 };
-        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "cell", "setCell", "rowCount", "columnCount",
+        const char *sheet[] = { "load", "sheets", "currentSheet", "selectSheet", "formula", "setFormat", "shiftFormula", "rowCount", "columnCount",
                                 "sheetRows", "addSheet", "save", "toTable", "files", 0 };
+        const char *cells[] = { "cell", "setCell", 0 };
+        const char *datagrid[] = { "selectedRows", "sortBy", "filterColumn", "clearFilters", "column", "setColumn", "highlight", "total", "addRow",
+                                   "deleteSelected", "undo", "redo", "find", "replaceAll", "exportTo", 0 };
         const char *chart[] = { "setData", "setChartType", 0 };
         const char *timer[] = { "start", "stop", 0 };
         const char *modern[] = { "subtitle", "accent", "variant", "icon", "current", "selected", "running", 0 };
         const char *click[] = { "click", 0 };
-        struct { const char *name; const char **m; } groups[] = { { "list", list }, { "grid", grid }, { "query", query }, { "sheet", sheet },
+        struct { const char *name; const char **m; } groups[] = { { "list", list }, { "grid", grid }, { "query", query }, { "sheet", sheet }, { "cells", cells }, { "datagrid", datagrid },
                                                                  { "chart", chart }, { "timer", timer }, { "modern", modern }, { "click", click } };
         for (unsigned i = 0; i < sizeof(groups) / sizeof(groups[0]); ++i)
             for (const char **m = groups[i].m; *m; ++m) g.insert(QString::fromLatin1(*m).toLower(), QString::fromLatin1(groups[i].name));

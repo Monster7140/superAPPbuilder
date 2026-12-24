@@ -518,7 +518,7 @@ QStringList completionWords(const QString &lang)
       << "auth.setRole" << "auth.setActive" << "auth.unlock" << "auth.users" << "auth.userInfo" << "auth.userCount" << "auth.history"
       << "auth.checkPassword" << "auth.lastError" << "app.currentUser" << "app.logout"
       << "text" << "value" << "checked" << "enabled" << "visible" << "items" << "setItems" << "addItem" << "clear" << "selectedRow"
-      << "setQuery" << "setTable" << "setFilter" << "refresh" << "setData" << "setChartType" << "start" << "stop"
+      << "setQuery" << "setTable" << "setFilter" << "selectedRows" << "sortBy" << "filterColumn" << "clearFilters" << "setColumn" << "highlight" << "total" << "addRow" << "deleteSelected" << "undo" << "redo" << "exportTo" << "refresh" << "setData" << "setChartType" << "start" << "stop"
       << "title" << "subtitle" << "accent" << "variant" << "icon" << "current" << "selected" << "running" << "bindQuery" << "get" << "set";
     if (lang == QLatin1String("vba"))
         w << "MsgBox" << "InputBox" << "Debug.Print" << "Format" << "Len" << "Left" << "Right" << "Mid" << "InStr" << "Replace" << "Split"

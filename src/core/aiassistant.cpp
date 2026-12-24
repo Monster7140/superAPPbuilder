@@ -1234,11 +1234,23 @@ QString AiAssistant::fixSqlValues(const QString &sql, const QList<AiText::Correc
     const AiCatalog &cat = catalog();
     QSet<QString> names, aliases;
     QStringList realNames;
-    for (QHash<QString, AiText::Correction>::const_iterator it = cat.vocabulary.constBegin(); it != cat.vocabulary.constEnd(); ++it)
-        if (it.value().kind == QLatin1String("table") || it.value().kind == QLatin1String("column")) {
-            if (!names.contains(it.value().to.toLower())) realNames << it.value().to;
-            names.insert(it.value().to.toLower());
+    // Only the columns of the tables this query reads count: a column of another table would silently become text, too.
+    QHash<QString, QString> labelOf;   // "product" in a query on Products whose names are in the column Name
+    foreach (const QString &t, cat.tables) {
+        if (!sql.contains(QRegularExpression(QStringLiteral("(?<![\\w])%1(?![\\w])").arg(QRegularExpression::escape(t)),
+                                             QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption))) continue;
+        QStringList cols;
+        foreach (const ColumnDef &c, m_db->columns(t)) cols << c.name;
+        foreach (const QString &n, QStringList(t) + cols)
+            if (!names.contains(n.toLower())) { names.insert(n.toLower()); realNames << n; }
+        const QString low = t.toLower();
+        foreach (const QString &label, QStringList() << "name" << "title" << "full_name" << low + "_name" << low.left(low.size() - 1) + "_name") {
+            const int i = cols.indexOf(QRegularExpression(QStringLiteral("^%1$").arg(QRegularExpression::escape(label)), QRegularExpression::CaseInsensitiveOption));
+            if (i < 0 || !low.endsWith(QLatin1Char('s'))) continue;
+            labelOf.insert(low.left(low.size() - 1), cols.at(i));
+            break;
         }
+    }
     names.insert(QStringLiteral("_id"));
     QRegularExpressionMatchIterator ai = QRegularExpression(QStringLiteral("\\bAS\\s+(?:\"([^\"]+)\"|(\\w+))"),
                                                            QRegularExpression::CaseInsensitiveOption).globalMatch(sql);
@@ -1263,8 +1275,8 @@ QString AiAssistant::fixSqlValues(const QString &sql, const QList<AiText::Correc
             const QString name = sql.mid(i + 1, j - i - 1);
             QString fixedName = name;
             if (!names.contains(name.toLower()) && !aliases.contains(name.toLower())) {
-                QString best;
-                int bestD = 3;
+                QString best = labelOf.value(name.toLower());
+                int bestD = best.isEmpty() ? 3 : 0;
                 foreach (const QString &n, realNames) {
                     int d = AiText::editDistance(name.toLower(), n.toLower());
                     if (d < bestD) { bestD = d; best = n; }

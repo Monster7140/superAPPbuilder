@@ -624,9 +624,10 @@ function __Row() {}
     def('keySet', function () { return Object.keys(this); });
     def('Item', function (k) { return this[k]; });
 })();
-function __rowify(o) {
+function __rowify(o, cols) {
     if (o === null || typeof o !== 'object' || __isArray(o)) return o;
     var r = new __Row();
+    if (cols) for (var i = 0; i < cols.length; i++) if (Object.prototype.hasOwnProperty.call(o, cols[i])) r[cols[i]] = o[cols[i]];   // the order of the query
     for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r[k] = o[k];
     return r;
 }
@@ -639,10 +640,29 @@ function __rowify(o) {
                  'BuildSheet', 'PreviewSheet', 'RebuildSheet', 'RebuildSheets'];
     for (var k in raw) if (typeof raw[k] === 'function' && names.indexOf(k) < 0 && k !== 'query' && k !== 'current') names.push(k);
     names.forEach(function (n) { if (typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); }; });
-    wrapped.query = function () { return raw.query.apply(raw, arguments).map(__rowify); };
+    wrapped.query = function () { 
+        var rows = raw.query.apply(raw, arguments);
+        var cols = rows.length ? raw.queryColumns() : null;
+        return rows.map(function (o) { return __rowify(o, cols); });
+     };
     wrapped.current = function (t) { return __rowify(raw.current(t)); };
-    wrapped.previewSheet = function () { return raw.previewSheet.apply(raw, arguments).map(__rowify); };
+    wrapped.previewSheet = function () { return raw.previewSheet.apply(raw, arguments).map(function (o) { return __rowify(o); }); };
     db = wrapped;
+})();
+// excel.writeSheets(path, {name: rows}): the sheets stay in the order of the object's keys
+// (Qt before 5.12 sorts the keys of an object literal; [[name, rows], ...] keeps the order everywhere)
+(function () {
+    if (typeof excel === 'undefined' || excel === null) return;
+    var raw = excel, wrapped = {};
+    Object.keys(raw).concat(['sheets', 'read', 'readObjects', 'importFile', 'importSheet', 'exportTable', 'exportTables', 'exportQuery', 'exportSource',
+                             'write', 'sources', 'lastError']).forEach(function (n) {
+        if (!wrapped[n] && typeof raw[n] === 'function') wrapped[n] = function () { return raw[n].apply(raw, arguments); };
+    });
+    wrapped.writeSheets = function (path, sheets) {
+        if (sheets && typeof sheets === 'object' && !__isArray(sheets)) sheets = Object.keys(sheets).map(function (k) { return [k, sheets[k]]; });
+        return raw.writeSheets(path, sheets);
+    };
+    excel = wrapped;
 })();
 
 // Used by the host to call handlers: returns undefined, or the error the handler threw.
@@ -771,7 +791,36 @@ Object.defineProperty(__Range.prototype, 'Value', {
     }
 });
 Object.defineProperty(__Range.prototype, 'Value2', Object.getOwnPropertyDescriptor(__Range.prototype, 'Value'));
-Object.defineProperty(__Range.prototype, 'Formula', Object.getOwnPropertyDescriptor(__Range.prototype, 'Value'));
+// Formula: "=SUM(B2:B9)". One formula for many cells moves its references along, like in Excel.
+Object.defineProperty(__Range.prototype, 'Formula', {
+    get: function () {
+        var w = this.__ws.__b.__w, i = this.__ws.__b.__i, v = this.__single() && w ? w.formula(this.__r1, this.__c1, i) : '';
+        return v || this.Value;
+    },
+    set: function (v) {
+        var b = this.__ws.__b;
+        if (!b.__w || __isArray(v) || String(v).charAt(0) !== '=') { this.Value = v; return; }
+        for (var r = this.__r1; r <= this.__r2; r++) for (var c = this.__c1; c <= this.__c2; c++)
+            b.__set(r, c, '=' + b.__w.shiftFormula(String(v).slice(1), r - this.__r1, c - this.__c1));
+    }
+});
+// Looks: Range("A1").Font.Bold = True, .Interior.Color = RGB(255, 242, 179), .NumberFormat = "#,##0.00"
+__Range.prototype.__look = function (key, value) {
+    var b = this.__ws.__b, f = {};
+    if (!b.__w) return;                 // tables have no cell formats
+    f[key] = value;
+    b.__w.setFormat(__colName(this.__c1) + this.__r1 + ':' + __colName(this.__c2) + this.__r2, f, b.__i);
+};
+function RGB(r, g, b) { return (r & 255) + (g & 255) * 256 + (b & 255) * 65536; }
+function __cssColor(v) {                // VBA colours are numbers: red + green * 256 + blue * 65536
+    if (typeof v !== 'number') return String(v);
+    function h(x) { x = (x & 255).toString(16); return x.length < 2 ? '0' + x : x; }
+    return '#' + h(v) + h(v >> 8) + h(v >> 16);
+}
+Object.defineProperty(__Range.prototype, 'NumberFormat', { get: function () { return ''; }, set: function (v) { this.__look('format', String(v) === 'General' ? '' : String(v)); } });
+Object.defineProperty(__Range.prototype, 'HorizontalAlignment', { get: function () { return ''; }, set: function (v) {
+    this.__look('align', v === -4108 ? 'center' : v === -4152 ? 'right' : v === -4131 ? 'left' : String(v)); } });
+var xlCenter = -4108, xlRight = -4152, xlLeft = -4131;
 Object.defineProperty(__Range.prototype, 'Text', { get: function () { var v = this.Value; return v === null || v === undefined ? '' : String(v); } });
 Object.defineProperty(__Range.prototype, 'Row', { get: function () { return this.__r1; } });
 Object.defineProperty(__Range.prototype, 'Column', { get: function () { return this.__c1; } });
@@ -783,8 +832,17 @@ Object.defineProperty(__Range.prototype, 'Address', { get: function () {
     return this.__single() ? a : a + ':$' + __colName(this.__c2) + '$' + this.__r2;
 } });
 Object.defineProperty(__Range.prototype, 'Worksheet', { get: function () { return this.__ws; } });
-Object.defineProperty(__Range.prototype, 'Font', { get: function () { return {}; } });       // formatting is accepted and ignored
-Object.defineProperty(__Range.prototype, 'Interior', { get: function () { return {}; } });
+Object.defineProperty(__Range.prototype, 'Font', { get: function () {
+    var range = this, font = {};
+    ['Bold', 'Italic', 'Underline'].forEach(function (k) { Object.defineProperty(font, k, { get: function () { return false; }, set: function (v) { range.__look(k.toLowerCase(), !!v); } }); });
+    Object.defineProperty(font, 'Color', { get: function () { return 0; }, set: function (v) { range.__look('color', __cssColor(v)); } });
+    return font;                        // name and size are accepted and ignored
+} });
+Object.defineProperty(__Range.prototype, 'Interior', { get: function () {
+    var range = this, fill = {};
+    Object.defineProperty(fill, 'Color', { get: function () { return 16777215; }, set: function (v) { range.__look('background', __cssColor(v)); } });
+    return fill;
+} });
 Object.defineProperty(__Range.prototype, '__items', { get: function () {
     var out = [];
     for (var r = this.__r1; r <= this.__r2; r++) for (var c = this.__c1; c <= this.__c2; c++) out.push(new __Range(this.__ws, r, c, r, c));

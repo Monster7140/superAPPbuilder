@@ -6,7 +6,7 @@
 #include <QPointer>
 
 class QAbstractItemModel;
-class QSqlTableModel;
+class GridTableModel;
 class QSqlQueryModel;
 class QTableView;
 class RecordNavigator;
@@ -26,6 +26,7 @@ public:
 
     void bind(QWidget *w, const WidgetItem &item);
     void unbindAll();
+    void updateItem(QWidget *w, const WidgetItem &item);   // properties changed by code: later refreshes use them
     void unbind(QWidget *w);              // also drops bindings of deleted widgets
     QWidget *widget(const QString &name) const;
 
@@ -42,6 +43,9 @@ public:
     void setGridTable(QWidget *grid, const QString &table);
     void setGridQuery(QWidget *grid, const QString &sql);
     void setGridFilter(QWidget *grid, const QString &where);
+    // A Data Grid wrote to its table: read these rows again (none = all of them) and refresh everything
+    // that depends on the table.
+    void gridWritten(QWidget *grid, const QList<int> &rows);
     QString gridTable(QWidget *grid) const;
     QVariantMap gridRow(QWidget *grid, int row) const;
     QVariantList gridRows(QWidget *grid) const;
@@ -62,10 +66,11 @@ signals:
 private slots:
     void onDatabaseChanged(const QString &table);
     void onFieldEdited();
+    void gridProblem(const QString &message);
 
 private:
     struct TableContext {
-        QSqlTableModel *model = 0;
+        GridTableModel *model = 0;
         int row = -1;
     };
     struct Binding {
@@ -73,6 +78,7 @@ private:
         WidgetItem item;
     };
     TableContext *context(const QString &table, bool create = true);
+    bool recalculateGrids();              // calculated columns; true when a table changed
     void reloadContext(const QString &table, TableContext *ctx);
     void updateFieldWidgets(const QString &table);
     void updateNavigators(const QString &table);
@@ -86,6 +92,7 @@ private:
     Database *m_db;
     bool m_design;
     bool m_updating = false;
+    bool m_refreshQueued = false;
     QString m_lastError;
     QHash<QString, TableContext *> m_contexts;   // lower-case table -> context
     QList<Binding> m_bindings;

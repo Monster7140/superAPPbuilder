@@ -95,12 +95,21 @@ public:
     Q_INVOKABLE QVariant history(const QVariant &max = QVariant());
     Q_INVOKABLE QVariant checkPassword(const QVariant &password, const QVariant &user = QVariant());   // "" = good enough, else why not
     Q_INVOKABLE QVariant lastError() { return m_lastError; }
+    // face and fingerprint (LLM edition; the Login Panel must offer them)
+    Q_INVOKABLE bool loginWithFace();
+    Q_INVOKABLE bool loginWithFingerprint();
+    Q_INVOKABLE void setUpSignIn();                               // the "Face and fingerprint sign-in" window
+    Q_INVOKABLE bool hasFace(const QVariant &user = QVariant());
+    Q_INVOKABLE bool hasFingerprint(const QVariant &user = QVariant());
     // VB / C# style names
     Q_INVOKABLE bool Login(const QVariant &u, const QVariant &p) { return login(u, p); }
     Q_INVOKABLE void Logout() { logout(); }
     Q_INVOKABLE QVariant CurrentUser() { return currentUser(); }
     Q_INVOKABLE QVariant CurrentRole() { return currentRole(); }
     Q_INVOKABLE QVariant IsLoggedIn() { return isLoggedIn(); }
+    Q_INVOKABLE bool LoginWithFace() { return loginWithFace(); }
+    Q_INVOKABLE bool LoginWithFingerprint() { return loginWithFingerprint(); }
+    Q_INVOKABLE void SetUpSignIn() { setUpSignIn(); }
     Q_INVOKABLE bool HasRole(const QVariant &r) { return hasRole(r); }
     Q_INVOKABLE bool AddUser(const QVariant &u, const QVariant &p, const QVariant &r = QVariant(), const QVariant &f = QVariant()) { return addUser(u, p, r, f); }
 private:
@@ -114,6 +123,7 @@ class DbApi : public QObject {
 public:
     explicit DbApi(AppRuntime *rt, QObject *parent = 0) : QObject(parent), m_rt(rt) {}
     Q_INVOKABLE QVariant query(const QVariant &sql, const QVariant &params = QVariant());
+    Q_INVOKABLE QVariant queryColumns() { return m_queryColumns; }   // of the last query(), in the order of the SELECT
     Q_INVOKABLE QVariant rows(const QVariant &sql, const QVariant &params = QVariant());
     Q_INVOKABLE QVariant table(const QVariant &sql, const QVariant &params = QVariant());
     Q_INVOKABLE QVariant scalar(const QVariant &sql, const QVariant &params = QVariant());
@@ -150,6 +160,7 @@ public:
 private:
     AppRuntime *m_rt;
     QString m_lastError;
+    QStringList m_queryColumns;
 };
 
 class ExcelApi : public QObject {
@@ -324,12 +335,48 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
+    // data grids: rows are 1-based, columns by name or number
+    Q_INVOKABLE QVariant selectedRows();
+    Q_INVOKABLE void sortBy(const QVariant &order);
+    Q_INVOKABLE void filterColumn(const QVariant &column, const QVariant &valuesOrCondition = QVariant());
+    Q_INVOKABLE void clearFilters();
+    Q_INVOKABLE QVariant column(const QVariant &column);
+    Q_INVOKABLE void setColumn(const QVariant &column, const QVariant &settings);
+    Q_INVOKABLE void highlight(const QVariant &rule);
+    Q_INVOKABLE QVariant total(const QVariant &column, const QVariant &function = QVariant());
+    Q_INVOKABLE QVariant addRow(const QVariant &values = QVariant());
+    Q_INVOKABLE QVariant deleteSelected();
+    Q_INVOKABLE bool undo();
+    Q_INVOKABLE bool redo();
+    Q_INVOKABLE bool find(const QVariant &text);
+    Q_INVOKABLE QVariant replaceAll(const QVariant &text, const QVariant &with);
+    Q_INVOKABLE bool exportTo(const QVariant &path);
+    Q_INVOKABLE QVariant SelectedRows() { return selectedRows(); }
+    Q_INVOKABLE void SortBy(const QVariant &o) { sortBy(o); }
+    Q_INVOKABLE void FilterColumn(const QVariant &c, const QVariant &v = QVariant()) { filterColumn(c, v); }
+    Q_INVOKABLE void ClearFilters() { clearFilters(); }
+    Q_INVOKABLE QVariant Column(const QVariant &c) { return column(c); }
+    Q_INVOKABLE void SetColumn(const QVariant &c, const QVariant &s) { setColumn(c, s); }
+    Q_INVOKABLE void Highlight(const QVariant &r) { highlight(r); }
+    Q_INVOKABLE QVariant Total(const QVariant &c, const QVariant &f = QVariant()) { return total(c, f); }
+    Q_INVOKABLE QVariant AddRow(const QVariant &v = QVariant()) { return addRow(v); }
+    Q_INVOKABLE QVariant DeleteSelected() { return deleteSelected(); }
+    Q_INVOKABLE bool Undo() { return undo(); }
+    Q_INVOKABLE bool Redo() { return redo(); }
+    Q_INVOKABLE bool Find(const QVariant &t) { return find(t); }
+    Q_INVOKABLE QVariant ReplaceAll(const QVariant &t, const QVariant &r) { return replaceAll(t, r); }
+    Q_INVOKABLE bool ExportTo(const QVariant &p) { return exportTo(p); }
     // spreadsheets (Excel sheets shown directly); sheet = name or index, default = current tab.
     // Cells: (row, col) are 1-based like Excel, col can be a letter; or one "B3" reference.
     Q_INVOKABLE bool load(const QVariant &paths, const QVariant &sheets = QVariant());
     Q_INVOKABLE QVariant sheets();
     Q_INVOKABLE QVariant currentSheet();
     Q_INVOKABLE void selectSheet(const QVariant &sheet);
+    Q_INVOKABLE QVariant formula(const QVariant &a, const QVariant &b = QVariant(), const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant shiftFormula(const QVariant &formula, const QVariant &rows, const QVariant &columns);
+    Q_INVOKABLE void setFormat(const QVariant &range, const QVariant &format, const QVariant &sheet = QVariant());
+    Q_INVOKABLE QVariant Formula(const QVariant &a, const QVariant &b = QVariant(), const QVariant &s = QVariant()) { return formula(a, b, s); }
+    Q_INVOKABLE void SetFormat(const QVariant &r, const QVariant &f, const QVariant &s = QVariant()) { setFormat(r, f, s); }
     Q_INVOKABLE QVariant cell(const QVariant &a, const QVariant &b = QVariant(), const QVariant &sheet = QVariant());
     Q_INVOKABLE void setCell(const QVariant &a, const QVariant &b, const QVariant &c = QVariant(), const QVariant &sheet = QVariant());
     Q_INVOKABLE QVariant rowCount(const QVariant &sheet = QVariant());
@@ -434,6 +481,11 @@ namespace ScriptApi {
 // Normalizes values coming from QJSEngine (QJSValue wrapped in QVariant) to plain QVariant.
 QVariant normalize(const QVariant &v);
 QVariantList toList(const QVariant &v);
+void rememberColumns(const QStringList &columns);      // column order of a query whose rows go to a script
+QStringList orderedKeys(const QVariantMap &row);
+// Rows given by a script (objects, arrays or the result of db.table()); columns stays empty for plain arrays
+void tabular(const QVariant &value, QStringList *columns, QList<QVariantList> *rows);
+QVariantList chartRows(const QVariant &value, QStringList *series);
 // Calls a Q_INVOKABLE method by name with QVariant arguments (used by the Python bridge).
 bool invoke(QObject *target, const QString &method, const QVariantList &args, QVariant *result, QString *error);
 }

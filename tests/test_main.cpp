@@ -18,7 +18,11 @@
 #include "csv.h"
 #include "database.h"
 #include "databinder.h"
+#include "datagrid.h"
+#include "gridcolumns.h"
+#include "iconset.h"
 #include "importer.h"
+#include "modernwidgets.h"
 #include "payload.h"
 #include "formcode.h"
 #include "extrawidgets.h"
@@ -423,7 +427,7 @@ private slots:
             QCOMPARE(WidgetFactory::typeOf(w), t.id);
             QVERIFY(!WidgetRegistry::icon(t).isNull());
         }
-        QCOMPARE(WidgetRegistry::instance().types().size(), 61);   // 41 classic + 17 modern + 3 sign-in
+        QCOMPARE(WidgetRegistry::instance().types().size(), 62);   // 42 classic + 17 modern + 3 sign-in
     }
 
     // ------------------------------------------------------------ binding
@@ -771,6 +775,119 @@ private slots:
         QVERIFY(rt->lastReportHtml().contains("Script report"));
         QVERIFY(rt->lastReportHtml().contains("By region"));
         delete rt;
+    }
+
+    // Rows written, charted and reported from scripts keep the columns of the query and the sheets of the code.
+    void scriptRowsKeepColumnOrder_data()
+    {
+        QTest::addColumn<QString>("language");
+        QTest::newRow("javascript") << "javascript";
+        QTest::newRow("python") << "python";
+    }
+
+    void scriptRowsKeepColumnOrder()
+    {
+        QFETCH(QString, language);
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>()));
+        const QString dir = m_tmp.filePath(QStringLiteral("order_") + language);
+        QDir().mkpath(dir);
+        const QString code = QStringLiteral(
+            "excel.writeSheets('%1/a.xlsx', [['Zeta', db.table('SELECT Region, COUNT(*) AS Orders, SUM(Amount) AS Amount FROM Sales GROUP BY Region')],"   // Qt before 5.12 sorts the keys of {...} literals
+            " ['Alpha', db.query('SELECT Region, Quantity, Amount FROM Sales LIMIT 2')]])\n"
+            "chart1.setData(db.query('SELECT Product, SUM(Amount) AS Amount FROM Sales GROUP BY Product'))\n"
+            "excel.exportQuery('SELECT Region, Amount FROM Sales LIMIT 2', '%1/q.csv')\n"
+            "report.table(db.query('SELECT Region, Amount FROM Sales LIMIT 2'), 'x')\n").arg(dir);
+        bool ok = false;
+        rt->scripts()->evaluate(code, language, &ok);
+        QVERIFY2(ok, qPrintable(rt->outputLog().join('\n')));
+        rt->scripts()->waitForPython();
+        WorkbookData wb;
+        QVERIFY(Importer::readAny(dir + "/a.xlsx", wb));
+        QCOMPARE(wb.sheetNames(), QStringList() << "Zeta" << "Alpha");
+        QCOMPARE(wb.sheets.at(0).cell(0, 0).toString(), QStringLiteral("Region"));
+        QCOMPARE(wb.sheets.at(0).cell(0, 1).toString(), QStringLiteral("Orders"));
+        QVERIFY(wb.sheets.at(0).cell(1, 2).toDouble() > 0);
+        QCOMPARE(wb.sheets.at(1).cell(0, 1).toString(), QStringLiteral("Quantity"));
+        QCOMPARE(wb.sheets.at(1).rows.size(), 3);
+        ChartWidget *c = qobject_cast<ChartWidget *>(rt->widget("chart1"));
+        QVERIFY(c->labels().contains(rt->database()->scalar("SELECT Product FROM Sales LIMIT 1").toString()));
+        QFile csv(dir + "/q.csv");
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        QVERIFY(csv.readAll().contains("Region,Amount"));   // a real CSV file, not a renamed workbook
+        const QString html = rt->report().toHtml(true);
+        QVERIFY(html.indexOf("<th>Region") >= 0 && html.indexOf("<th>Region") < html.indexOf("<th>Amount"));
+    }
+
+    void codeKeepsWhatTheUserEntered()
+    {
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>()));
+        auto run = [&](const QString &js) { bool ok = false; QString r = rt->scripts()->evaluate(js, "javascript", &ok); return ok ? r : "ERROR " + r; };
+        // styling a box from code (a validation message) keeps the text typed into it
+        qobject_cast<QLineEdit *>(rt->widget("txtInput"))->setText("typed by the user");
+        run("txtInput.set('background', '#FFE0E0'); txtInput.enabled = false; txtInput.set('fontSize', 14);");
+        QCOMPARE(run("txtInput.text"), QStringLiteral("typed by the user"));
+        QVERIFY(!rt->widget("txtInput")->isEnabled());
+        qobject_cast<QComboBox *>(rt->widget("cboProduct"))->setCurrentIndex(2);
+        const QString picked = run("cboProduct.value");
+        run("cboProduct.set('toolTip', 'x')");
+        QCOMPARE(run("cboProduct.value"), picked);
+        // properties set by code are used by later refreshes
+        run("kpiTotal.set('prefix', 'EUR '); chart1.title = 'Mine'; chart1.set('bindQuery', 'SELECT Region, SUM(Amount) FROM Sales GROUP BY 1'); chart1.title = 'Mine';"
+            "db.exec('UPDATE Sales SET Quantity = Quantity')");
+        QVERIFY(run("kpiTotal.text").startsWith("EUR "));
+        QCOMPARE(run("chart1.title"), QStringLiteral("Mine"));
+        // widgets without a text ignore it (this used to recurse until the app crashed)
+        foreach (const WidgetType &t, WidgetRegistry::instance().types())
+            QVERIFY2(!run(QStringLiteral("var w = app.createWidget('%1', 't%1', 0, 0); w.text = 'x'; w.value = 'x'; w.title = 'x'; w.remove(); 'ok'").arg(t.id)).startsWith("ERROR"), qPrintable(t.id));
+        run("app.createWidget('Label', 'lblNew', 0, 0)");
+        QCOMPARE(run("app.widgets().indexOf('lblNew') >= 0"), QStringLiteral("true"));
+    }
+
+    void untouchedFieldsAreNotWritten()
+    {
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>()));
+        Database *db = rt->database();
+        db->exec("UPDATE Sales SET Quantity = NULL WHERE _id = 1");
+        QSpinBox *q = qobject_cast<QSpinBox *>(rt->widget("spnQty"));
+        QMetaObject::invokeMethod(q, "editingFinished");   // tabbing through the field
+        QVERIFY(db->scalar("SELECT Quantity FROM Sales WHERE _id = 1").isNull());
+        q->setValue(7);
+        QMetaObject::invokeMethod(q, "editingFinished");
+        QCOMPARE(db->scalar("SELECT Quantity FROM Sales WHERE _id = 1").toInt(), 7);
+        // a record without a date shows a blank date field, not the date of the record before it
+        QVariantMap p;
+        p["bindTable"] = "Sales";
+        p["bindColumn"] = "Date";
+        QString err;
+        QVERIFY(rt->createWidget("DateEdit", "dtDate", QRect(0, 0, 120, 26), p, QString(), &err));
+        db->exec("UPDATE Sales SET Date = NULL WHERE _id = 2");
+        bool ok = false;
+        QVERIFY(!rt->scripts()->evaluate("dtDate.value", "javascript", &ok).isEmpty());
+        rt->binder()->setCurrentRow("Sales", 1);
+        QCOMPARE(rt->scripts()->evaluate("dtDate.value", "javascript", &ok), QString());
+        QMetaObject::invokeMethod(rt->widget("dtDate"), "editingFinished");
+        QVERIFY(db->scalar("SELECT Date FROM Sales WHERE _id = 2").isNull());
+    }
+
+    void transactionsRefreshOnceAndRollBack()
+    {
+        ScriptModule m;
+        m.name = "M";
+        m.language = "javascript";
+        m.code = "function btnCalc_clicked() { db.begin(); db.exec('DELETE FROM Sales'); throw new Error('stop'); }";
+        QScopedPointer<AppRuntime> rt(makeRuntime(QList<ScriptModule>() << m));
+        Database *db = rt->database();
+        const int n = db->scalar("SELECT COUNT(*) FROM Sales").toInt();
+        QSignalSpy spy(db, SIGNAL(dataChanged(QString)));
+        bool ok = false;
+        rt->scripts()->evaluate("db.begin(); for (var i = 0; i < 50; i++) db.insert('Sales', {Region: 'New'}); db.commit();", "javascript", &ok);
+        QVERIFY(ok);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Sales").toInt(), n + 50);
+        // a handler that fails half way changes nothing and leaves no transaction open
+        qobject_cast<QPushButton *>(rt->widget("btnCalc"))->click();
+        QVERIFY(!db->inTransaction());
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Sales").toInt(), n + 50);
     }
 
     void handlerKeys()
@@ -1152,7 +1269,315 @@ private slots:
         QVERIFY2(errs.isEmpty(), qPrintable(errs.join("\n") + "\n" + r.code));
     }
 
+    void stockManagerExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("stock_manager", tmp));
+        QVERIFY(rt);
+        Database *db = rt->database();
+        QCOMPARE(errorsOf(rt.data()), QString());
+        // the sample data ends today-ish, whenever the app is first started
+        QVERIFY(db->scalar("SELECT MAX(Date) >= date('now', '-10 days') AND MAX(Date) <= date('now', '+1 day') FROM Movements").toInt() == 1);
+
+        // a click on a low product opens it; receiving goods raises its stock and writes the history
+        QListWidget *low = qobject_cast<QListWidget *>(rt->widget("listLow"));
+        QVERIFY(low && low->count() == 4);
+        low->setCurrentRow(1);
+        QCOMPARE(rt->currentForm(), QStringLiteral("Products"));
+        const QString sku = rt->binder()->currentRecord("Products").value("SKU").toString();
+        QCOMPARE(sku, QStringLiteral("SA-114"));
+        QCOMPARE(WidgetAdapter::text(rt->widget("badgeStock")), QStringLiteral("Out of stock"));
+        const int moves = db->scalar("SELECT COUNT(*) FROM Movements").toInt();
+        WidgetAdapter::setValue(rt->widget("spnQty"), 12);
+        WidgetAdapter::setText(rt->widget("txtNote"), "Order 7");
+        press(rt.data(), "btnReceive");
+        QCOMPARE(db->scalar("SELECT Stock FROM Products WHERE SKU = 'SA-114'").toInt(), 12);
+        QCOMPARE(db->scalar("SELECT Type || Quantity || Note FROM Movements ORDER BY _id DESC LIMIT 1").toString(), QStringLiteral("In12Order 7"));
+        QCOMPARE(rt->binder()->currentRecord("Products").value("SKU").toString(), sku);
+        // more than there is: refused, nothing booked
+        WidgetAdapter::setValue(rt->widget("spnQty"), 13);
+        press(rt.data(), "btnIssue");
+        QCOMPARE(db->scalar("SELECT Stock FROM Products WHERE SKU = 'SA-114'").toInt(), 12);
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Movements").toInt(), moves + 1);
+        WidgetAdapter::setValue(rt->widget("spnQty"), 2);
+        press(rt.data(), "btnIssue");
+        QCOMPARE(db->scalar("SELECT Stock FROM Products WHERE SKU = 'SA-114'").toInt(), 10);
+
+        // the whole order at once
+        const int toOrder = db->scalar("SELECT COUNT(*) FROM Products WHERE Stock <= Reorder_Level").toInt();
+        QVERIFY(toOrder >= 3);
+        rt->queueAnswer(true);
+        press(rt.data(), "btnReceiveAll");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Products WHERE Stock <= Reorder_Level").toInt(), 0);
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Movements").toInt(), moves + 2 + toOrder);
+
+        rt->queueAnswer("Ladder");
+        barAction(rt.data(), "barProducts", "New product");
+        QCOMPARE(rt->binder()->currentRecord("Products").value("Name").toString(), QStringLiteral("Ladder"));
+        rt->queueAnswer(tmp.filePath("stock.xlsx"));
+        barAction(rt.data(), "barOverview", "Export");
+        rt->queueAnswer(tmp.filePath("order.xlsx"));
+        barAction(rt.data(), "barReorder", "Order list to Excel");
+        WorkbookData wb;
+        QString err;
+        QVERIFY2(Xlsx::read(tmp.filePath("stock.xlsx"), wb, &err), qPrintable(err));
+        QVERIFY(QFile::exists(tmp.filePath("order.xlsx")));
+        barAction(rt.data(), "barOverview", "Stock report");
+        QVERIFY(rt->lastReportHtml().contains("Reorder list"));
+        QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
+    void invoiceStudioExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("invoice_studio", tmp));
+        QVERIFY(rt);
+        Database *db = rt->database();
+        QCOMPARE(errorsOf(rt.data()), QString());
+        const int before = db->scalar("SELECT COUNT(*) FROM Invoices").toInt();
+
+        // new invoice: customer, two lines (one removed again), save
+        rt->showForm("NewInvoice");
+        QVERIFY(!rt->widget("btnSaveInvoice")->isEnabled());
+        WidgetAdapter::setValue(rt->widget("cboCustomer"), "Trey Research");
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        QCOMPARE(WidgetAdapter::value(rt->widget("dtDue")).toDate(), QDate::currentDate().addDays(45));
+        WidgetAdapter::setValue(rt->widget("spnLineQty"), 2);
+        WidgetAdapter::setValue(rt->widget("spnLinePrice"), 100.5);
+        press(rt.data(), "btnAddLine");
+        WidgetAdapter::setValue(rt->widget("spnLinePrice"), 7);
+        press(rt.data(), "btnAddLine");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Draft_Lines").toInt(), 2);
+        rt->binder()->setCurrentRow("Draft_Lines", 1);
+        qobject_cast<QTableView *>(rt->widget("gridDraft"))->selectRow(1);
+        press(rt.data(), "btnRemoveLine");
+        QCOMPARE(db->scalar("SELECT SUM(Quantity * Price) FROM Draft_Lines").toDouble(), 201.0);
+        WidgetAdapter::setValue(rt->widget("spnTax"), 10);
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        QVERIFY2(WidgetAdapter::text(rt->widget("lblTotals")).contains("221.10"), qPrintable(WidgetAdapter::text(rt->widget("lblTotals"))));
+        press(rt.data(), "btnSaveInvoice");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Invoices").toInt(), before + 1);
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Draft_Lines").toInt(), 0);
+        QCOMPARE(db->scalar("SELECT Total FROM Invoices ORDER BY _id DESC LIMIT 1").toDouble(), 221.1);
+        QCOMPARE(rt->currentForm(), QStringLiteral("Invoices"));
+        QCOMPARE(WidgetAdapter::text(rt->widget("badgeStatus")), QStringLiteral("Open"));
+
+        // PDF, paid, delete
+        rt->queueAnswer(tmp.filePath("invoice.pdf"));
+        press(rt.data(), "btnPdf");
+        QVERIFY(QFileInfo(tmp.filePath("invoice.pdf")).size() > 1000);
+        press(rt.data(), "btnPaid");
+        QCOMPARE(WidgetAdapter::text(rt->widget("badgeStatus")), QStringLiteral("Paid"));
+        QVERIFY(!rt->widget("btnPaid")->isEnabled());
+        rt->queueAnswer(true);
+        press(rt.data(), "btnDeleteInvoice");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Invoices").toInt(), before);
+
+        rt->queueAnswer(tmp.filePath("invoices.xlsx"));
+        barAction(rt.data(), "barHome", "Export");
+        WorkbookData wb;
+        QString err;
+        QVERIFY2(Xlsx::read(tmp.filePath("invoices.xlsx"), wb, &err), qPrintable(err));
+        rt->queueAnswer("O'Neill & Sons");
+        barAction(rt.data(), "barCustomers", "New customer");
+        QCOMPARE(WidgetAdapter::text(rt->widget("cardCustomer")), QStringLiteral("O'Neill & Sons"));
+        QListWidget *late = qobject_cast<QListWidget *>(rt->widget("listOverdue"));
+        QVERIFY(late && late->count() > 0);
+        late->setCurrentRow(0);
+        QCOMPARE(WidgetAdapter::text(rt->widget("badgeStatus")), QStringLiteral("Overdue"));
+        QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
+    void projectTrackerExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("project_tracker", tmp));
+        QVERIFY(rt);
+        Database *db = rt->database();
+        if (PythonBridge::isAvailable()) QCOMPARE(errorsOf(rt.data()), QString());
+        QListWidget *todo = qobject_cast<QListWidget *>(rt->widget("listTodo"));
+        QListWidget *doing = qobject_cast<QListWidget *>(rt->widget("listDoing"));
+        QVERIFY(todo && doing);
+        const int nTodo = todo->count(), nDoing = doing->count();
+
+        rt->queueAnswer("Write the manual");
+        barAction(rt.data(), "barBoard", "New task");
+        QCOMPARE(todo->count(), nTodo + 1);
+        QCOMPARE(WidgetAdapter::text(rt->widget("cardTask")), QStringLiteral("Write the manual"));
+        press(rt.data(), "btnForward");
+        QCOMPARE(todo->count(), nTodo);
+        QCOMPARE(doing->count(), nDoing + 1);
+        WidgetAdapter::setValue(rt->widget("spnSpent"), 4);
+        WidgetAdapter::setValue(rt->widget("cboWho"), "Ben Ortiz");
+        press(rt.data(), "btnSaveTask");
+        QCOMPARE(db->scalar("SELECT Person || Hours_Spent FROM Tasks WHERE Task = 'Write the manual'").toString(), QStringLiteral("Ben Ortiz4"));
+        press(rt.data(), "btnForward");
+        QVERIFY(!rt->widget("btnForward")->isEnabled());
+        QVERIFY(!db->scalar("SELECT Finished FROM Tasks WHERE Task = 'Write the manual'").isNull());
+        press(rt.data(), "btnBack");
+        QVERIFY(db->scalar("SELECT Finished FROM Tasks WHERE Task = 'Write the manual'").isNull());
+        rt->queueAnswer(true);
+        press(rt.data(), "btnDeleteTask");
+        QCOMPARE(doing->count(), nDoing);
+        WidgetAdapter::setValue(rt->widget("cboProject"), "Mobile app");
+        QVERIFY(rt->scripts()->waitForPython(20000));
+        QVERIFY(todo->count() < nTodo);
+
+        barAction(rt.data(), "barBoard", "Status report");
+        QVERIFY(rt->lastReportHtml().contains("Late tasks"));
+        rt->queueAnswer(tmp.filePath("projects.xlsx"));
+        barAction(rt.data(), "barProjects", "Export");
+        QVERIFY(QFile::exists(tmp.filePath("projects.xlsx")));
+        if (PythonBridge::isAvailable()) {
+            barAction(rt.data(), "barTeam", "Balance check");
+            QTRY_VERIFY2(rt->widgetProperty("alertTeam", "title").toString().contains("Ben Ortiz"), qPrintable(rt->outputLog().join("\n")));
+        }
+        if (PythonBridge::isAvailable()) QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
+    void timeClockExample()
+    {
+        QTemporaryDir tmp;
+        QScopedPointer<AppRuntime> rt(startExample("time_clock", tmp));
+        QVERIFY(rt);
+        Database *db = rt->database();
+        QCOMPARE(rt->currentForm(), QStringLiteral("Login"));
+        QVERIFY(!rt->canOpenForm("Clock"));
+        // sample weeks: only the past, no weekends
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE Date >= date('now', 'localtime') OR strftime('%w', Date) IN ('0', '6')").toInt(), 0);
+        QVERIFY(db->scalar("SELECT MAX(Date) >= date('now', 'localtime', '-4 days') FROM Punches").toInt() == 1);
+
+        QString err;
+        QVERIFY2(rt->login("kim", "Kim-2024!", &err), qPrintable(err));
+        QCOMPARE(rt->currentForm(), QStringLiteral("Clock"));
+        QVERIFY(!rt->canOpenForm("Team"));
+        QCOMPARE(WidgetAdapter::text(rt->widget("btnClock")), QStringLiteral("Clock in"));
+        QCOMPARE(WidgetAdapter::text(rt->widget("kpiToday")), QStringLiteral("0.0 h"));
+        foreach (const QVariant &r, rt->binder()->gridRows(rt->widget("gridMine"))) QVERIFY(r.toMap().contains("Hours"));
+        WidgetAdapter::setText(rt->widget("txtNote"), "Early shift");
+        press(rt.data(), "btnClock");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE End IS NULL AND User = 'kim' AND Note = 'Early shift'").toInt(), 1);
+        QCOMPARE(WidgetAdapter::text(rt->widget("btnClock")), QStringLiteral("Clock out"));
+        rt->logout();
+
+        QVERIFY2(rt->login("sam", "Sam-2024!", &err), qPrintable(err));
+        QCOMPARE(WidgetAdapter::text(rt->widget("btnClock")), QStringLiteral("Clock in"));   // Sam's own state
+        rt->showForm("Team");
+        QCOMPARE(rt->currentForm(), QStringLiteral("Team"));
+        QCOMPARE(qobject_cast<QListWidget *>(rt->widget("listIn"))->count(), 1);
+        rt->queueAnswer(tmp.filePath("sheet.xlsx"));
+        barAction(rt.data(), "barTeam", "Time sheet to Excel");
+        WorkbookData wb;
+        QVERIFY2(Xlsx::read(tmp.filePath("sheet.xlsx"), wb, &err), qPrintable(err));
+        QCOMPARE(wb.sheetNames(), QStringList() << "Per day" << "Entries");
+        rt->logout();
+
+        QVERIFY(rt->login("kim", "Kim-2024!", &err));
+        press(rt.data(), "btnClock");
+        QCOMPARE(db->scalar("SELECT COUNT(*) FROM Punches WHERE End IS NULL").toInt(), 0);
+        QCOMPARE(errorsOf(rt.data()), QString());
+    }
+
+    void exampleGridsAreSetUpRight()
+    {
+        foreach (const QString &name, QStringList() << "stock_manager" << "invoice_studio" << "project_tracker" << "time_clock") {
+            QTemporaryDir tmp;
+            QScopedPointer<AppRuntime> rt(startExample(name, tmp));
+            QVERIFY(rt);
+            foreach (const QString &w, rt->widgetNames()) {
+                DataGridView *g = qobject_cast<DataGridView *>(rt->widget(w));
+                if (!g || !g->model()) continue;
+                QCOMPARE(g->ruleErrors().join("; "), QString());
+                const QStringList names = g->columnNames();
+                foreach (const GridColumn &c, GridColumn::parse(rt->widgetProperty(w, "columnSettings").toString()))
+                    if (!names.isEmpty()) QVERIFY2(names.contains(c.name), qPrintable(name + " " + w + ": " + c.name + " is not in " + names.join(", ")));
+            }
+        }
+    }
+
+    // An unknown icon name would show as an empty tile
+    void exampleIconsExist()
+    {
+        const QDir dir(QStringLiteral(SGAB_TEST_DATA "/../../examples"));
+        foreach (const QString &f, dir.entryList(QStringList() << "*.sgab")) {
+            Project p;
+            QString err;
+            QVERIFY2(Project::load(dir.filePath(f), p, &err), qPrintable(err));
+            foreach (const FormModel &form, p.forms) foreach (const WidgetItem &w, form.widgets) {
+                QStringList icons(w.props.value("icon").toString());
+                if (w.type == "AppBar") foreach (const QString &a, w.props.value("actions").toStringList()) icons << a.section('|', 1, 1);
+                foreach (const QString &i, icons) QVERIFY2(i.isEmpty() || !IconSet::resolve(i).isEmpty(), qPrintable(f + " " + w.name + " " + i));
+            }
+        }
+    }
+
+    // Forms fill a window that is larger than their design; scripts keep working in designed positions.
+    void formsFillLargeWindows()
+    {
+        QTemporaryDir tmp;
+        AppRuntime *rt = startExample("stock_manager", tmp);
+        QVERIFY(rt);
+        QHash<QString, QRect> designed;
+        foreach (const QString &n, rt->widgetNames()) designed.insert(n, rt->widget(n)->geometry());
+        foreach (const QString &f, rt->formNames()) {
+            rt->fitForm(f, QSize(1900, 940));
+            QCOMPARE(rt->form(f)->size(), QSize(1900, 940));
+            const QList<QWidget *> all = rt->form(f)->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
+            for (int i = 0; i < all.size(); ++i) {
+                QVERIFY2(rt->form(f)->rect().contains(all[i]->geometry()), qPrintable(all[i]->objectName()));
+                for (int k = 0; k < i; ++k)
+                    if (designed.contains(all[i]->objectName()) && designed.contains(all[k]->objectName()) &&
+                        !designed[all[i]->objectName()].intersects(designed[all[k]->objectName()]))
+                        QVERIFY2(!all[i]->geometry().intersects(all[k]->geometry()), qPrintable(all[i]->objectName() + " " + all[k]->objectName()));
+            }
+        }
+        QCOMPARE(rt->widget("barOverview")->width(), 1900);
+        QVERIFY(rt->widget("gridProducts")->height() > designed["gridProducts"].height() + 100);
+        QCOMPARE(rt->widget("btnReceive")->height(), designed["btnReceive"].height());
+        QCOMPARE(rt->widgetProperty("gridProducts", "width").toInt(), designed["gridProducts"].width());
+        QVERIFY(rt->setWidgetProperty("btnReceive", "x", designed["btnReceive"].x() + 1));
+        QCOMPARE(rt->widgetProperty("btnReceive", "x").toInt(), designed["btnReceive"].x() + 1);
+        QVERIFY(rt->widget("btnReceive")->x() > designed["btnReceive"].x() + 100);
+        rt->fitForm("Products", QSize(600, 400));   // a smaller window scrolls
+        QCOMPARE(rt->widget("gridProducts")->geometry(), designed["gridProducts"]);
+        delete rt;
+    }
+
 private:
+    // Runs one of the example apps on a copy of its database and uses it the way a person would.
+    AppRuntime *startExample(const QString &name, QTemporaryDir &tmp)
+    {
+        const QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples/") + name;
+        Project p;
+        QString err;
+        if (!Project::load(dir + ".sgab", p, &err)) { qWarning("%s", qPrintable(err)); return 0; }
+        QFile::copy(dir + ".db", tmp.filePath("app.db"));
+        QFile::setPermissions(tmp.filePath("app.db"), QFile::ReadOwner | QFile::WriteOwner);
+        AppRuntime *rt = new AppRuntime(p);
+        rt->setHeadless(true);
+        if (!rt->start(&err, tmp.filePath("app.db")) || !rt->scripts()->waitForPython(20000)) { qWarning("%s", qPrintable(err)); delete rt; return 0; }
+        return rt;
+    }
+    static QString errorsOf(AppRuntime *rt)
+    {
+        QStringList l;
+        foreach (const QString &s, rt->outputLog()) if (s.startsWith(QLatin1String("ERROR"))) l << s;
+        return l.join("\n");
+    }
+    static void press(AppRuntime *rt, const char *button)
+    {
+        QPushButton *b = qobject_cast<QPushButton *>(rt->widget(button));
+        QVERIFY2(b && b->isEnabled(), button);
+        b->click();
+        QVERIFY(rt->scripts()->waitForPython(20000));
+    }
+    static void barAction(AppRuntime *rt, const char *bar, const char *action)
+    {
+        AppBarWidget *w = qobject_cast<AppBarWidget *>(rt->widget(bar));
+        QVERIFY2(w, bar);
+        emit w->actionClicked(QLatin1String(action));
+        QVERIFY(rt->scripts()->waitForPython(20000));
+    }
     void runExampleChecks(const Project &p)
     {
         QString dir = QStringLiteral(SGAB_TEST_DATA "/../../examples");
